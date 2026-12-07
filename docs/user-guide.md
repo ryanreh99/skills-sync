@@ -69,7 +69,7 @@ Search discoverable and installed content:
 
 ```bash
 skills-sync search skills --query design --scope discoverable
-skills-sync search skills --query spreadsheet --profile personal --scope installed
+skills-sync search skills --query notebook --profile personal --scope installed
 skills-sync search skills --query skill --profile personal --scope all --format json
 ```
 

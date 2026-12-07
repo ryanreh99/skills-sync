@@ -15,7 +15,7 @@
       "ref": "main",
       "paths": [
         "skills/.system/skill-creator",
-        "skills/.curated/spreadsheet"
+        "skills/.curated/jupyter-notebook"
       ],
       "destPrefix": "openai"
     },
