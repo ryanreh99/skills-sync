@@ -1,3 +1,8 @@
+## Unreleased
+
+Features
+- Added `doctor --memory [--format text|json]`: a read-only check that Claude Code memories which state rules appear in the owning repository's `AGENTS.md` or the global instructions file, flags stranded or oversized Claude memory, stale paths, and a global import of the wrong Codex memory store
+
 ## 1.3.0
 
 Global agent instructions, Claude hook/skill fixes, and MCP cleanup fixes.
@@ -6,7 +11,6 @@ Features
 - Added the `instructions` surface: an optional `packs/<profile>/instructions/AGENTS.md` is copied to each agent's global instructions file (Codex `~/.codex/AGENTS.md`, Claude Code `~/.claude/CLAUDE.md`, Gemini CLI `~/.gemini/GEMINI.md`, Copilot CLI `~/.copilot/copilot-instructions.md`)
 - Unmanaged instruction files are backed up to `<target>.skills-sync-backup-<timestamp>` before replacement and restored by `unlink`; managed copies are hash-tracked for drift
 - Added `list instructions`, `--entities instructions`, instructions inventory/drift reporting, a doctor check, and profile/workspace export support
-- Added `doctor --memory [--format text|json]`: a read-only check that Claude Code memories which state rules appear in the owning repository's `AGENTS.md` or the global instructions file, flags stranded or oversized Claude memory, stale paths, and a global import of the wrong Codex memory store
 
 Fixes
 - Claude Code hooks now merge into `~/.claude/settings.json`, where Claude Code reads user hooks, instead of `~/.claude.json`
