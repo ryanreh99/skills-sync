@@ -6,7 +6,7 @@ import { buildProfile } from "../../infra/internal/build.js";
 import { cmdUnlink } from "../../infra/internal/bindings.js";
 import { cmdAgentDrift, cmdAgentInventory, cmdListAgents } from "../../infra/internal/agents.js";
 import { cmdDetect } from "./commands/detect-command.js";
-import { cmdDoctor } from "./commands/doctor-command.js";
+import { cmdDoctor, cmdDoctorMemory } from "./commands/doctor-command.js";
 import { cmdInit } from "../../infra/internal/init.js";
 import {
   cmdCurrentProfile,
@@ -970,7 +970,18 @@ function createProgram() {
       "--profile <name>",
       "profile name for source/upstream validation (falls back to default profile)"
     )
-    .action(async (options) => cmdDoctor(options.profile ?? await readDefaultProfile()));
+    .option("--memory", "read-only check that Claude and Codex memories are reflected in shared instruction files")
+    .option("--format <format>", "output format for --memory: text|json", "text")
+    .action(async (options) => {
+      if (options.memory === true) {
+        const format = (options.format || "text").toLowerCase();
+        if (format !== "text" && format !== "json") {
+          throw new Error("Invalid --format value. Use text or json.");
+        }
+        return cmdDoctorMemory({ format });
+      }
+      return cmdDoctor(options.profile ?? await readDefaultProfile());
+    });
 
   program
     .command("detect")

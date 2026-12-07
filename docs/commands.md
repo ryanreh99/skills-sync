@@ -17,6 +17,7 @@ When TTY features are unavailable, use normal CLI commands directly instead of s
 - `sync [--profile <name>] [--entities <comma-list>] [--dry-run]`
 - `unlink [--entities <comma-list>] [--dry-run]`
 - `doctor [--profile <name>]`
+- `doctor --memory [--format text|json]` (read-only cross-agent memory parity check)
 - `detect [--format text|json]`
 - `use [name]`
 - `current`

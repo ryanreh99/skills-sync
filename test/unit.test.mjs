@@ -1927,3 +1927,146 @@ test("applyManagedMcpConfigForAgent sweeps orphaned skills-sync__ entries but ke
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+async function buildMemoryParityFixture(root) {
+  const claudeHome = path.join(root, "claude");
+  const codexHome = path.join(root, "codex");
+  const repoPath = path.join(root, "work", "demo-repo");
+  const gonePath = path.join(root, "work", "deleted-scratch");
+  const { encodeClaudeProjectKey } = await import("../src/infra/internal/memory-parity.js");
+
+  await fs.mkdir(path.join(repoPath, ".git"), { recursive: true });
+  await fs.writeFile(
+    path.join(repoPath, "AGENTS.md"),
+    "# Demo\n\n## Git Workflow\n\n- This repository is private: every change lands on `main`. Merge worktree branches into main and push origin.\n",
+    "utf8"
+  );
+
+  const writeProject = async (projectPath, memories, index) => {
+    const projectDir = path.join(claudeHome, "projects", encodeClaudeProjectKey(projectPath));
+    await fs.mkdir(path.join(projectDir, "memory"), { recursive: true });
+    await fs.writeFile(
+      path.join(projectDir, "session.jsonl"),
+      `${JSON.stringify({ type: "user", cwd: projectPath })}\n`,
+      "utf8"
+    );
+    for (const [name, body] of Object.entries(memories)) {
+      await fs.writeFile(path.join(projectDir, "memory", name), body, "utf8");
+    }
+    await fs.writeFile(path.join(projectDir, "memory", "MEMORY.md"), index, "utf8");
+  };
+  const memory = (name, type, description, body = "Body.") =>
+    `---\nname: ${name}\ndescription: ${description}\nmetadata:\n  type: ${type}\n---\n\n${body}\n`;
+
+  await writeProject(
+    repoPath,
+    {
+      "commit-to-main.md": memory("commit-to-main", "feedback", "All changes land on main; merge worktree branches and push origin"),
+      "release-checklist.md": memory(
+        "release-checklist",
+        "feedback",
+        "Before tagging a release run the changelog generator and attach the signed checksum file",
+        `See \`${path.join(root, "missing", "file.txt")}\` for details.`
+      ),
+      "about-user.md": memory("about-user", "user", "Prefers concise answers"),
+      "unindexed.md": memory("unindexed", "reference", "Dashboard lives elsewhere")
+    },
+    "- [Commit](commit-to-main.md) — main\n- [Release](release-checklist.md) — release\n- [User](about-user.md) — user\n- [Ghost](ghost.md) — gone\n"
+  );
+  await writeProject(gonePath, { "orphan.md": memory("orphan", "project", "Scratch fact") }, "- [Orphan](orphan.md) — x\n");
+
+  await fs.mkdir(path.join(codexHome, "memories"), { recursive: true });
+  await fs.mkdir(path.join(codexHome, "memories_v2"), { recursive: true });
+  await fs.writeFile(path.join(codexHome, "memories", "memory_summary.md"), "v1\n", "utf8");
+  await fs.writeFile(path.join(codexHome, "memories", "user-preferences.md"), "## Prefs\n\n- Prefer plain text file paths in responses.\n", "utf8");
+  await fs.writeFile(path.join(codexHome, "config.toml"), "[features]\nmemories = true\n\n[memories]\ngenerate_memories = true\n", "utf8");
+
+  const instructionsPath = path.join(root, "pack-AGENTS.md");
+  await fs.writeFile(instructionsPath, "# Router\n\n@~/.codex/memories_v2/memory_summary.md\n", "utf8");
+  return { claudeHome, codexHome, instructionsPath };
+}
+
+test("memory parity scan reports Claude-only rules, stranded projects, stale paths and a wrong Codex import", async () => {
+  const { runMemoryParityScan, memoryParityHasErrors } = await import("../src/infra/internal/memory-parity.js");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-memory-parity-"));
+  try {
+    const fixture = await buildMemoryParityFixture(root);
+    const result = await runMemoryParityScan({
+      claudeHome: fixture.claudeHome,
+      codexHome: fixture.codexHome,
+      globalInstructionsPath: fixture.instructionsPath,
+      homeDir: root
+    });
+    const byId = (id) => result.findings.filter((finding) => finding.id === id);
+
+    assert.equal(result.summary.ruleMemories, 2);
+    assert.equal(result.summary.present, 1);
+    assert.deepEqual(byId("M1").map((finding) => [finding.subject, finding.severity]), [["release-checklist", "warn"]]);
+    assert.equal(byId("M2").length, 1);
+    assert.match(byId("M2")[0].message, /no longer a repository/);
+    assert.deepEqual(byId("M3").map((finding) => finding.subject), ["release-checklist"]);
+    const m6 = byId("M6").map((finding) => finding.message).join("\n");
+    assert.match(m6, /ghost\.md/);
+    assert.match(m6, /unindexed\.md/);
+    assert.equal(result.codexStore.active, "memories");
+    assert.equal(byId("M4")[0].severity, "error");
+    assert.equal(byId("M5").length, 1);
+    assert.equal(memoryParityHasErrors(result), true);
+    assert.equal(JSON.stringify(result).includes("Body."), false, "findings must not carry memory bodies");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("memory parity scan passes once rules are promoted and the import matches the active store", async () => {
+  const { runMemoryParityScan, memoryParityHasErrors } = await import("../src/infra/internal/memory-parity.js");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-memory-parity-ok-"));
+  try {
+    const fixture = await buildMemoryParityFixture(root);
+    await fs.writeFile(
+      fixture.instructionsPath,
+      "# Router\n\n@~/.codex/memories/memory_summary.md\n\n- Before tagging a release, run the changelog generator and attach the signed checksum file.\n- Prefer plain text file paths in responses.\n",
+      "utf8"
+    );
+    const result = await runMemoryParityScan({
+      claudeHome: fixture.claudeHome,
+      codexHome: fixture.codexHome,
+      globalInstructionsPath: fixture.instructionsPath,
+      homeDir: root
+    });
+    assert.equal(result.summary.present, 2);
+    assert.equal(result.findings.filter((finding) => ["M1", "M4", "M5"].includes(finding.id)).length, 0);
+    assert.equal(memoryParityHasErrors(result), false);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("memory parity detects the Codex store from config and flags an oversized Claude index", async () => {
+  const { detectCodexMemoryStore, runMemoryParityScan, encodeClaudeProjectKey } = await import("../src/infra/internal/memory-parity.js");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-memory-store-"));
+  try {
+    const codexHome = path.join(root, "codex");
+    await fs.mkdir(path.join(codexHome, "memories_v2"), { recursive: true });
+    assert.equal((await detectCodexMemoryStore(codexHome)).active, "memories_v2");
+    await fs.mkdir(path.join(codexHome, "memories"), { recursive: true });
+    assert.equal((await detectCodexMemoryStore(codexHome)).active, "memories");
+    await fs.writeFile(path.join(codexHome, "config.toml"), '[memories]\nversion = "v2"\ndual_write = true\n', "utf8");
+    const explicit = await detectCodexMemoryStore(codexHome);
+    assert.equal(explicit.active, "memories_v2");
+    assert.equal(explicit.dualWrite, true);
+
+    assert.equal(encodeClaudeProjectKey("D:\\github\\skills-sync"), "D--github-skills-sync");
+
+    const repoPath = path.join(root, "repo");
+    await fs.mkdir(path.join(repoPath, ".git"), { recursive: true });
+    const projectDir = path.join(root, "claude", "projects", encodeClaudeProjectKey(repoPath));
+    await fs.mkdir(path.join(projectDir, "memory"), { recursive: true });
+    await fs.writeFile(path.join(projectDir, "s.jsonl"), `${JSON.stringify({ cwd: repoPath })}\n`, "utf8");
+    await fs.writeFile(path.join(projectDir, "memory", "MEMORY.md"), Array.from({ length: 205 }, (_, i) => `- line ${i}`).join("\n"), "utf8");
+    const result = await runMemoryParityScan({ claudeHome: path.join(root, "claude"), codexHome, homeDir: root });
+    assert.ok(result.findings.some((finding) => finding.id === "M6" && /205 lines/.test(finding.message)));
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
