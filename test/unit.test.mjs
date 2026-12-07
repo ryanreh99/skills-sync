@@ -1900,3 +1900,30 @@ test("removeManagedMcpConfig drops identical shadows only for servers removed fr
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+test("applyManagedMcpConfigForAgent sweeps orphaned skills-sync__ entries but keeps unprefixed user servers", async () => {
+  const { applyManagedMcpConfigForAgent } = await import("../src/infra/internal/mcp-config.js");
+  const integrations = await loadAgentIntegrations();
+  const cursor = integrations.find((entry) => entry.id === "cursor");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-mcp-orphans-"));
+  try {
+    const targetPath = path.join(root, "mcp.json");
+    await fs.writeFile(
+      targetPath,
+      `${JSON.stringify({
+        mcpServers: {
+          "skills-sync__old_http": { url: "https://example.com/old" },
+          "skills-sync__old_sse": { url: "https://example.com/sse" },
+          mine: { command: "echo", args: ["mine"] }
+        }
+      }, null, 2)}\n`,
+      "utf8"
+    );
+    const canonicalMcp = { mcpServers: { current: { transport: "stdio", command: "node", args: ["x"] } } };
+    await applyManagedMcpConfigForAgent({ agent: cursor, targetPath, canonicalMcp });
+    const after = JSON.parse(await fs.readFile(targetPath, "utf8"));
+    assert.deepEqual(Object.keys(after.mcpServers).sort(), ["current", "mine"]);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});

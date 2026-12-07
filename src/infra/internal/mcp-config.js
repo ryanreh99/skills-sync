@@ -547,7 +547,16 @@ async function applyManagedJsonConfig({ targetPath, canonicalMcp, dryRun = false
     delete document.mcpServers[entry.legacyManagedName];
   }
 
-  for (const [name, server] of Object.entries(kindDefinition.buildProjectedServers(canonicalMcp))) {
+  const projectedServers = kindDefinition.buildProjectedServers(canonicalMcp);
+  // `skills-sync__` is skills-sync's reserved namespace. Entries with that prefix that the current
+  // profile no longer projects are orphans from older naming or lost state; nothing else owns them.
+  for (const key of Object.keys(document.mcpServers)) {
+    if (key.startsWith(MCP_MANAGED_PREFIX) && !(key in projectedServers)) {
+      delete document.mcpServers[key];
+    }
+  }
+
+  for (const [name, server] of Object.entries(projectedServers)) {
     document.mcpServers[name] = server;
   }
 
