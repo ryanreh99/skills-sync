@@ -25,6 +25,7 @@ import * as suiteAgent from "./suites/agent.mjs";
 import * as suiteUnlink from "./suites/unlink.mjs";
 import * as suiteDoctor from "./suites/doctor.mjs";
 import * as suiteSync from "./suites/sync.mjs";
+import * as suiteInstructions from "./suites/instructions.mjs";
 
 const runtimePath = path.join(repoRoot, ".tmp-test-runtime");
 const localBackupPath = path.join(testHomePath, ".tmp-test-workspace-backup");
@@ -88,6 +89,9 @@ async function runTests() {
 
     // Phase 10: sync UX and mutation auto-sync behaviour
     await runSuite("sync", () => suiteSync.run(ctx));
+
+    // Phase 11: global instructions surface, Claude hook target, remove-mcp shadow handling
+    await runSuite("instructions", () => suiteInstructions.run(ctx));
 
   } finally {
     await fs.rm(localOverridesPath, { recursive: true, force: true });

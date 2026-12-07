@@ -19,7 +19,7 @@ const ROOT_COMMANDS = [
 ];
 
 const ROOT_SUBCOMMANDS = {
-  list: ["skills", "commands", "hooks", "mcps", "upstreams", "profiles", "everything", "upstream-content", "agents"],
+  list: ["skills", "commands", "hooks", "instructions", "mcps", "upstreams", "profiles", "everything", "upstream-content", "agents"],
   search: ["skills"],
   profile: [
     "show",
@@ -62,6 +62,7 @@ const SUBCOMMAND_OPTIONS = {
     skills: ["--profile", "--detail", "--format"],
     commands: ["--profile", "--detail", "--format"],
     hooks: ["--profile", "--detail", "--format"],
+    instructions: ["--profile", "--format"],
     mcps: ["--profile", "--format"],
     upstreams: ["--format"],
     agents: ["--format"],

@@ -72,6 +72,7 @@ async function scaffoldProfileFiles(profileName) {
   await fs.ensureDir(mcpDir);
   await fs.ensureDir(commandsDir);
   await fs.ensureDir(hooksDir);
+  await fs.ensureDir(path.join(packRoot, "instructions"));
 
   const toCreate = [
     {

@@ -160,12 +160,24 @@ The authored shape is grouped into five sections:
 | Agent | Commands | Hooks | Notes |
 | --- | --- | --- | --- |
 | Codex | yes | no | Commands are projected as skill-backed slash commands. Hook parity is intentionally not claimed in v1. |
-| Claude Code | yes | yes | Commands render as markdown files with frontmatter. Hooks merge into the shared JSON settings file. |
+| Claude Code | yes | yes | Commands render as markdown files with frontmatter. Hooks merge into the `hooks` key of `~/.claude/settings.json`. |
 | Cursor | yes | no | Commands render as markdown files. Hooks stay unsupported in v1 user-scope mode. |
 | Gemini CLI | yes | yes | Commands render as TOML files. Hooks merge into the shared JSON settings file. |
 | GitHub Copilot | no | no | Repo-scoped custom instructions and hooks are out of scope for v1 user-scope sync. |
 
 Unsupported or partial cases stay visible in `agents inventory`, `agents drift`, and sync diagnostics instead of being silently flattened away.
+
+### Global Instructions
+
+The `instructions` section maps the pack's optional `instructions/AGENTS.md` to the agent's documented user-level instructions file. Only agents with a documented global file location are marked `markdown-file`.
+
+| Agent | Instructions target |
+| --- | --- |
+| Codex | `~/.codex/AGENTS.md` |
+| Claude Code | `~/.claude/CLAUDE.md` |
+| Gemini CLI | `~/.gemini/GEMINI.md` |
+| GitHub Copilot | `~/.copilot/copilot-instructions.md` |
+| Cursor | unsupported |
 
 ## Field Guide
 
@@ -205,6 +217,9 @@ Unsupported or partial cases stay visible in `agents inventory`, `agents drift`,
 | `hooks.support.actions.*` | optional | Supported hook action types: `shell`, `prompt`, `http`, `other`. |
 | `hooks.support.events.*` | optional | Supported normalized hook events: `sessionStart`, `beforeAgent`, `afterAgent`, `beforeTool`, `afterTool`, `notification`. |
 | `hooks.support.config.*` | optional | Supported hook config features: `conditions`, `timeoutMs`, `retry`, `async`. Unsupported features are reported as lossy translation. |
+| `instructions.kind` | optional | Global instructions projection kind. Current values: `unsupported`, `markdown-file`. Missing values normalize to `unsupported`. |
+| `instructions.targets.<os>.file` | optional | Real per-OS global instructions file. The pack's `instructions/AGENTS.md` is copied there. |
+| `instructions.supportVersion` | optional | Version for the instructions section shape. Missing values normalize to `1`. |
 | `notes` | optional | Maintainer notes only. No runtime behavior. |
 
 ## Capability Model

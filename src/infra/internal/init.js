@@ -49,6 +49,7 @@ function getScaffoldFiles(localRoot, profileName) {
         "- `packs/<name>/mcp/servers.json`",
         "- `packs/<name>/commands/commands.json`",
         "- `packs/<name>/hooks/hooks.json`",
+        "- optional `packs/<name>/instructions/AGENTS.md` (global agent instructions; absent = untouched)",
         "- optional `profiles/<name>.json`",
         "",
         "Workflow:",
@@ -109,6 +110,11 @@ function getScaffoldFiles(localRoot, profileName) {
         imports: []
       },
       type: "json"
+    },
+    {
+      path: path.join(packRoot, "instructions", ".keep"),
+      value: "",
+      type: "text"
     },
     {
       path: path.join(skillsDir, ".keep"),

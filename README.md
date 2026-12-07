@@ -3,7 +3,7 @@
 ![npm version](https://img.shields.io/npm/v/@ryanreh99/skills-sync)
 ![npm downloads](https://img.shields.io/npm/dw/@ryanreh99/skills-sync)
 
-`skills-sync` is a profile-driven CLI for managing local skills, imported skills, custom commands, hooks, upstreams, and MCP servers across supported AI agents.
+`skills-sync` is a profile-driven CLI for managing local skills, imported skills, custom commands, hooks, global agent instructions, upstreams, and MCP servers across supported AI agents.
 
 Define an environment once, keep it in a local workspace, and sync it to tools like Codex, Cursor, Gemini, Copilot, and Claude Code.
 
@@ -11,6 +11,7 @@ Define an environment once, keep it in a local workspace, and sync it to tools l
 
 - profiles with skills and MCP configuration
 - profile-managed custom commands and hooks with per-agent translation
+- one global instructions file copied to each agent's native location (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, ...)
 - local skills plus imported skills from git repos, repo subdirectories, or local paths
 - upstreams and sources for discovery, attachment, refresh, and provenance tracking
 - inventory, lock, and manifest state for inspecting what is installed, skipped, or degraded and where it came from
@@ -73,6 +74,33 @@ Adapters then project those entities into each supported agent's native layout. 
 
 Unsupported or lossy translations remain visible in `skills-sync agents inventory` and `skills-sync agents drift`.
 
+Claude Code hooks are merged into the `hooks` key of `~/.claude/settings.json` (where Claude Code reads user hooks); other settings in that file are preserved.
+
+## Global Instructions
+
+A pack can optionally provide one shared instructions file:
+
+- `workspace/packs/<profile>/instructions/AGENTS.md`
+
+When the file exists and is not blank, `skills-sync sync` copies it (a real copy, not a symlink) to each agent's documented global instructions file:
+
+| Agent | Target |
+| --- | --- |
+| Codex | `~/.codex/AGENTS.md` |
+| Claude Code | `~/.claude/CLAUDE.md` |
+| Gemini CLI | `~/.gemini/GEMINI.md` |
+| GitHub Copilot CLI | `~/.copilot/copilot-instructions.md` |
+| Cursor | unsupported (global User Rules live in the Cursor settings UI) |
+
+Safety rules:
+
+- No pack file means no-op: existing agent instruction files are never touched.
+- An existing, unmanaged target with different content is moved to `<target>.skills-sync-backup-<timestamp>` before the managed copy is written; `skills-sync unlink` restores it.
+- skills-sync records a content hash for each managed copy. Hand edits show up in `agents drift` and `doctor`, block `unlink` from deleting the file, and are backed up before the next sync replaces them.
+- Deleting the pack file releases the managed copies on the next sync (created files are removed and backups restored).
+
+Use `skills-sync list instructions` to see the source and per-agent targets, and `--entities instructions` to sync, unlink, or drift-check only this surface.
+
 ## Demo Workflows
 
 ### Register an upstream
@@ -111,7 +139,7 @@ skills-sync profile add-skill personal \
 ```bash
 skills-sync list skills --profile personal --detail full
 skills-sync search skills --query matlab --scope discoverable
-skills-sync search skills --query spreadsheet --profile personal --scope installed
+skills-sync search skills --query notebook --profile personal --scope installed
 ```
 
 ### Inspect and refresh imported state

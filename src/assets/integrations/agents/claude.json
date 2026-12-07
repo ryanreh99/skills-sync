@@ -102,13 +102,13 @@
     "hasNonHookConfig": true,
     "targets": {
       "windows": {
-        "config": "%USERPROFILE%\\\\.claude.json"
+        "config": "%USERPROFILE%\\\\.claude\\\\settings.json"
       },
       "macos": {
-        "config": "$HOME/.claude.json"
+        "config": "$HOME/.claude/settings.json"
       },
       "linux": {
-        "config": "$HOME/.claude.json"
+        "config": "$HOME/.claude/settings.json"
       }
     },
     "support": {
@@ -131,6 +131,21 @@
         "timeoutMs": true,
         "retry": false,
         "async": true
+      }
+    }
+  },
+  "instructions": {
+    "kind": "markdown-file",
+    "supportVersion": 1,
+    "targets": {
+      "windows": {
+        "file": "%USERPROFILE%\\.claude\\CLAUDE.md"
+      },
+      "macos": {
+        "file": "$HOME/.claude/CLAUDE.md"
+      },
+      "linux": {
+        "file": "$HOME/.claude/CLAUDE.md"
       }
     }
   },

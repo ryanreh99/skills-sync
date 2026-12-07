@@ -134,8 +134,18 @@
       }
     }
   },
+  "instructions": {
+    "kind": "unsupported",
+    "supportVersion": 1,
+    "targets": {
+      "windows": {},
+      "macos": {},
+      "linux": {}
+    }
+  },
   "notes": [
     "Top-level vendor aliases are retained for discoverability, and imported auxiliary files remain available as regular files.",
-    "Hooks remain unsupported in conservative v1 because the user-scope config contract is not sufficiently documented."
+    "Hooks remain unsupported in conservative v1 because the user-scope config contract is not sufficiently documented.",
+    "Cursor global User Rules live in the Cursor settings UI, not a file, so the instructions surface is unsupported."
   ]
 }

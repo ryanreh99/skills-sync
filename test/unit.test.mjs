@@ -1692,3 +1692,211 @@ test("legacy compatibility source trees are removed", async () => {
   }
   await assert.rejects(() => fs.access(legacyRoot));
 });
+
+test("instructions surface: agent integrations expose global instruction targets and claude hooks target settings.json", async () => {
+  const integrations = await loadAgentIntegrations();
+  const byId = new Map(integrations.map((entry) => [entry.id, entry]));
+  assert.equal(byId.get("codex")?.instructionsKind, "markdown-file");
+  assert.equal(byId.get("claude")?.instructionsKind, "markdown-file");
+  assert.equal(byId.get("gemini")?.instructionsKind, "markdown-file");
+  assert.equal(byId.get("copilot")?.instructionsKind, "markdown-file");
+  assert.equal(byId.get("cursor")?.instructionsKind, "unsupported");
+
+  const linuxTargets = buildTargetsDocument(integrations, "linux");
+  assert.equal(linuxTargets.codex.instructionsFile, "$HOME/.codex/AGENTS.md");
+  assert.equal(linuxTargets.claude.instructionsFile, "$HOME/.claude/CLAUDE.md");
+  assert.equal(linuxTargets.gemini.instructionsFile, "$HOME/.gemini/GEMINI.md");
+  assert.equal(linuxTargets.copilot.instructionsFile, "$HOME/.copilot/copilot-instructions.md");
+  assert.equal("instructionsFile" in linuxTargets.cursor, false);
+  assert.equal(linuxTargets.claude.hooksConfig, "$HOME/.claude/settings.json");
+  assert.equal(linuxTargets.claude.mcpConfig, "$HOME/.claude.json");
+  const windowsTargets = buildTargetsDocument(integrations, "windows");
+  assert.match(windowsTargets.claude.hooksConfig, /\.claude\\+settings\.json$/);
+
+  const registry = await loadAgentRegistry();
+  assert.equal(registry.find((entry) => entry.id === "claude")?.instructionsKind, "markdown-file");
+});
+
+test("instructions surface: entity filter accepts instructions and maps the binding kind", async () => {
+  const { parseEntityFilterOption, bindingSurfaceForKind, bindingMatchesSelectedEntities } = await import(
+    "../src/infra/internal/entity-surfaces.js"
+  );
+  assert.deepEqual(parseEntityFilterOption("instructions,hooks"), ["hooks", "instructions"]);
+  assert.equal(bindingSurfaceForKind("instructions-file"), "instructions");
+  assert.equal(bindingMatchesSelectedEntities({ kind: "instructions-file" }, new Set(["instructions"])), true);
+  assert.equal(bindingMatchesSelectedEntities({ kind: "instructions-file" }, new Set(["hooks"])), false);
+});
+
+test("instructions surface: resolveEffectiveInstructions treats absent or blank files as no-op and lets child packs win", async () => {
+  const { resolveEffectiveInstructions } = await import("../src/infra/internal/instructions.js");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-instructions-resolve-"));
+  try {
+    const base = path.join(root, "base");
+    const child = path.join(root, "child");
+    await fs.mkdir(path.join(base, "instructions"), { recursive: true });
+    await fs.mkdir(path.join(child, "instructions"), { recursive: true });
+
+    assert.equal(await resolveEffectiveInstructions([base, child]), null);
+
+    await fs.writeFile(path.join(child, "instructions", "AGENTS.md"), "  \n\n", "utf8");
+    assert.equal(await resolveEffectiveInstructions([base, child]), null);
+
+    await fs.writeFile(path.join(base, "instructions", "AGENTS.md"), "# base\n", "utf8");
+    const fromBase = await resolveEffectiveInstructions([base, child]);
+    assert.equal(fromBase.packRoot, base);
+
+    await fs.writeFile(path.join(child, "instructions", "AGENTS.md"), "# child\n", "utf8");
+    const fromChild = await resolveEffectiveInstructions([base, child]);
+    assert.equal(fromChild.packRoot, child);
+    assert.equal(typeof fromChild.hash, "string");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("instructions surface: apply copies, backs up unmanaged files, detects drift, and unlink restores backups", async () => {
+  const { applyManagedInstructionsFile, removeManagedInstructionsFile, inspectInstructionsBinding } = await import(
+    "../src/infra/internal/instructions.js"
+  );
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-instructions-apply-"));
+  const bindingFrom = (targetPath, result) => ({
+    tool: "claude",
+    kind: "instructions-file",
+    targetPath,
+    method: result.method,
+    hash: result.hash,
+    ...(result.backupPath ? { backupPath: result.backupPath } : {}),
+    ...(result.adopted ? { adopted: true } : {})
+  });
+  try {
+    // 1. Fresh target: created, unlink removes it.
+    const freshTarget = path.join(root, "fresh", "AGENTS.md");
+    const created = await applyManagedInstructionsFile({ sourceContent: "# v1\n", targetPath: freshTarget });
+    assert.equal(created.action, "create");
+    assert.equal(await fs.readFile(freshTarget, "utf8"), "# v1\n");
+    assert.equal((await fs.lstat(freshTarget)).isSymbolicLink(), false);
+    const freshBinding = bindingFrom(freshTarget, created);
+    assert.equal(await inspectInstructionsBinding(freshBinding), "in-sync");
+
+    // 2. Managed + unchanged on disk: updated in place, no backup.
+    const updated = await applyManagedInstructionsFile({
+      sourceContent: "# v2\n",
+      targetPath: freshTarget,
+      previousBinding: freshBinding
+    });
+    assert.equal(updated.action, "update");
+    assert.equal(updated.createdBackupPath, null);
+    const updatedBinding = bindingFrom(freshTarget, updated);
+    const removedFresh = await removeManagedInstructionsFile(updatedBinding);
+    assert.equal(removedFresh.removed, true);
+    assert.equal(await fsExtra.pathExists(freshTarget), false);
+
+    // 3. Unmanaged differing file: backed up, replaced, restored on unlink.
+    const userTarget = path.join(root, "user", "CLAUDE.md");
+    await fs.mkdir(path.dirname(userTarget), { recursive: true });
+    await fs.writeFile(userTarget, "my own notes\n", "utf8");
+    const dryRun = await applyManagedInstructionsFile({ sourceContent: "# managed\n", targetPath: userTarget, dryRun: true });
+    assert.equal(dryRun.action, "backup-replace");
+    assert.equal(await fs.readFile(userTarget, "utf8"), "my own notes\n");
+    const replaced = await applyManagedInstructionsFile({ sourceContent: "# managed\n", targetPath: userTarget });
+    assert.equal(replaced.action, "backup-replace");
+    assert.match(path.basename(replaced.backupPath), /^CLAUDE\.md\.skills-sync-backup-\d{8}T\d{6}Z/);
+    assert.equal(await fs.readFile(replaced.backupPath, "utf8"), "my own notes\n");
+    assert.equal(await fs.readFile(userTarget, "utf8"), "# managed\n");
+    const userBinding = bindingFrom(userTarget, replaced);
+
+    // 4. Drift: hand edits block unlink (binding is kept), and the next apply backs them up.
+    await fs.writeFile(userTarget, "# managed\nhand edit\n", "utf8");
+    assert.equal(await inspectInstructionsBinding(userBinding), "drifted");
+    await assert.rejects(() => removeManagedInstructionsFile(userBinding), /edited after sync/);
+    const reapplied = await applyManagedInstructionsFile({
+      sourceContent: "# managed\n",
+      targetPath: userTarget,
+      previousBinding: userBinding
+    });
+    assert.equal(reapplied.action, "backup-replace");
+    assert.equal(reapplied.drifted, true);
+    assert.equal(reapplied.backupPath, replaced.backupPath, "original pre-sync backup is retained for unlink");
+    assert.notEqual(reapplied.createdBackupPath, replaced.backupPath);
+    assert.equal(await fs.readFile(reapplied.createdBackupPath, "utf8"), "# managed\nhand edit\n");
+
+    const restored = await removeManagedInstructionsFile(bindingFrom(userTarget, reapplied));
+    assert.equal(restored.restoredBackup, true);
+    assert.equal(await fs.readFile(userTarget, "utf8"), "my own notes\n");
+    assert.equal(await fsExtra.pathExists(replaced.backupPath), false);
+
+    // 5. Identical unmanaged file is adopted and left in place on unlink.
+    const sameTarget = path.join(root, "same", "GEMINI.md");
+    await fs.mkdir(path.dirname(sameTarget), { recursive: true });
+    await fs.writeFile(sameTarget, "# same\n", "utf8");
+    const adopted = await applyManagedInstructionsFile({ sourceContent: "# same\n", targetPath: sameTarget });
+    assert.equal(adopted.action, "no-change");
+    assert.equal(adopted.adopted, true);
+    await removeManagedInstructionsFile(bindingFrom(sameTarget, adopted));
+    assert.equal(await fs.readFile(sameTarget, "utf8"), "# same\n");
+
+    // 6. A directory at the target path is refused.
+    const dirTarget = path.join(root, "dir", "AGENTS.md");
+    await fs.mkdir(dirTarget, { recursive: true });
+    await assert.rejects(
+      () => applyManagedInstructionsFile({ sourceContent: "# x\n", targetPath: dirTarget }),
+      /Refusing to replace an unmanaged existing target/
+    );
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("removeManagedMcpConfig drops identical shadows only for servers removed from the profile", async () => {
+  const { applyManagedMcpConfigForAgent, removeManagedMcpConfig } = await import("../src/infra/internal/mcp-config.js");
+  const integrations = await loadAgentIntegrations();
+  const cursor = integrations.find((entry) => entry.id === "cursor");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-mcp-shadow-"));
+  try {
+    const canonicalMcp = {
+      mcpServers: {
+        "sample-user": { url: "https://example.com/mcp" },
+        tweaked: { transport: "stdio", command: "npx", args: ["tweaked"] }
+      }
+    };
+    const targetPath = path.join(root, "mcp.json");
+    const projected = buildToolJsonMcpServers(canonicalMcp, "cursor");
+    const seed = { mcpServers: { "sample-user": projected["sample-user"], tweaked: { command: "custom" } } };
+    const applyAndBind = async () => {
+      await fs.writeFile(targetPath, `${JSON.stringify(seed, null, 2)}
+`, "utf8");
+      const applied = await applyManagedMcpConfigForAgent({ agent: cursor, targetPath, canonicalMcp });
+      return {
+        tool: "cursor",
+        kind: "config",
+        targetPath,
+        method: applied.method,
+        configKind: cursor.mcpKind,
+        managedNames: applied.managedNames,
+        shadowedServers: applied.shadowedServers
+      };
+    };
+
+    // Plain unlink: every pre-existing entry comes back, including the identical one.
+    const binding = await applyAndBind();
+    assert.deepEqual(Object.keys(binding.shadowedServers).sort(), ["sample-user", "tweaked"]);
+    await removeManagedMcpConfig(binding);
+    assert.deepEqual(JSON.parse(await fs.readFile(targetPath, "utf8")), seed);
+
+    // Re-sync after `profile remove-mcp sample-user`: the identical shadow is not resurrected.
+    const rebinding = await applyAndBind();
+    const nextCanonicalMcp = { mcpServers: { tweaked: canonicalMcp.mcpServers.tweaked } };
+    await removeManagedMcpConfig(rebinding, { nextCanonicalMcp });
+    let after = JSON.parse(await fs.readFile(targetPath, "utf8"));
+    assert.equal("sample-user" in after.mcpServers, false, "identical shadow of a removed server must not be restored");
+    assert.deepEqual(after.mcpServers.tweaked, { command: "custom" }, "customized shadow is still restored");
+
+    // Re-sync that keeps the server: the identical shadow is restored so a later unlink can return it.
+    const keepBinding = await applyAndBind();
+    await removeManagedMcpConfig(keepBinding, { nextCanonicalMcp: canonicalMcp });
+    after = JSON.parse(await fs.readFile(targetPath, "utf8"));
+    assert.deepEqual(after.mcpServers["sample-user"], projected["sample-user"]);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});

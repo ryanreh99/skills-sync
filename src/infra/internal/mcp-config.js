@@ -512,6 +512,10 @@ async function readCodexInstalledMcpServers(configPath) {
   return servers.sort((left, right) => left.name.localeCompare(right.name));
 }
 
+export function jsonDeepEqual(left, right) {
+  return JSON.stringify(sortObjectDeep(left ?? null)) === JSON.stringify(sortObjectDeep(right ?? null));
+}
+
 async function applyManagedJsonConfig({ targetPath, canonicalMcp, dryRun = false, kindDefinition }) {
   let document = {};
   let before = "{}";
@@ -566,7 +570,8 @@ async function removeManagedJsonConfig({
   targetPath,
   dryRun = false,
   expectedManagedNames = [],
-  shadowedServers = {}
+  shadowedServers = {},
+  retainedManagedNames = null
 }) {
   let document;
   try {
@@ -592,8 +597,10 @@ async function removeManagedJsonConfig({
   }
 
   let changed = false;
+  const removedManaged = new Map();
   for (const key of managedCandidates) {
     if (key in document.mcpServers) {
+      removedManaged.set(key, document.mcpServers[key]);
       delete document.mcpServers[key];
       changed = true;
     }
@@ -603,6 +610,19 @@ async function removeManagedJsonConfig({
       ? shadowedServers
       : {}
   )) {
+    // When the server is being dropped from the profile (re-sync after `profile remove-mcp`), a
+    // shadow identical to the managed definition is not a separate user customization: restoring it
+    // would silently keep the server the user just removed. A plain unlink (no retained set) still
+    // restores every shadow so the pre-sync config comes back intact.
+    if (
+      retainedManagedNames &&
+      !retainedManagedNames.has(name) &&
+      removedManaged.has(name) &&
+      jsonDeepEqual(server, removedManaged.get(name))
+    ) {
+      changed = true;
+      continue;
+    }
     if (!(name in document.mcpServers)) {
       document.mcpServers[name] = server;
       changed = true;
@@ -1182,8 +1202,14 @@ export async function applyManagedMcpConfigForAgent({
   });
 }
 
+/**
+ * @param {object} binding
+ * @param {{ dryRun?: boolean, nextCanonicalMcp?: object | null }} [options]
+ *   nextCanonicalMcp: the canonical MCP document about to be applied (sync). Servers absent from it are
+ *   treated as removed from the profile, so identical shadows of them are not restored.
+ */
 export async function removeManagedMcpConfig(binding, options = {}) {
-  const { dryRun = false } = options;
+  const { dryRun = false, nextCanonicalMcp = null } = options;
   const { targetPath } = binding;
   if (!(await fs.pathExists(targetPath))) {
     return { removed: false };
@@ -1196,6 +1222,22 @@ export async function removeManagedMcpConfig(binding, options = {}) {
     targetPath,
     dryRun,
     expectedManagedNames: binding.managedNames,
-    shadowedServers: binding.shadowedServers
+    shadowedServers: binding.shadowedServers,
+    retainedManagedNames: resolveRetainedManagedNames(binding, nextCanonicalMcp)
   });
+}
+
+function resolveRetainedManagedNames(binding, nextCanonicalMcp) {
+  if (!nextCanonicalMcp || typeof nextCanonicalMcp !== "object") {
+    return null;
+  }
+  let entries;
+  try {
+    entries = binding.configKind
+      ? getMcpConfigKindDefinition(binding.configKind, binding.tool).buildManagedEntries(nextCanonicalMcp)
+      : buildManagedServerEntries(nextCanonicalMcp);
+  } catch {
+    return null;
+  }
+  return new Set(entries.flatMap((entry) => [entry.managedName, entry.legacyManagedName].filter(Boolean)));
 }

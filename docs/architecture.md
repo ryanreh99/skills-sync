@@ -34,6 +34,7 @@ The workspace root stores user-authored and workspace-owned inputs:
 - `workspace/packs/<profile>/sources.json`
 - `workspace/packs/<profile>/commands/commands.json`
 - `workspace/packs/<profile>/hooks/hooks.json`
+- `workspace/packs/<profile>/instructions/AGENTS.md` (optional)
 - `workspace/packs/<profile>/mcp/servers.json`
 - `workspace/skills-sync.manifest.json`
 

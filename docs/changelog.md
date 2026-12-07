@@ -1,3 +1,14 @@
+## Unreleased
+
+Features
+- Added the `instructions` surface: an optional `packs/<profile>/instructions/AGENTS.md` is copied to each agent's global instructions file (Codex `~/.codex/AGENTS.md`, Claude Code `~/.claude/CLAUDE.md`, Gemini CLI `~/.gemini/GEMINI.md`, Copilot CLI `~/.copilot/copilot-instructions.md`)
+- Unmanaged instruction files are backed up to `<target>.skills-sync-backup-<timestamp>` before replacement and restored by `unlink`; managed copies are hash-tracked for drift
+- Added `list instructions`, `--entities instructions`, instructions inventory/drift reporting, a doctor check, and profile/workspace export support
+
+Fixes
+- Claude Code hooks now merge into `~/.claude/settings.json`, where Claude Code reads user hooks, instead of `~/.claude.json`
+- `profile remove-mcp` no longer restores a "shadowed" server that was identical to the managed entry being removed
+
 ## 1.2.3
 
 Claude support hardening and release metadata update.

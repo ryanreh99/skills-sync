@@ -14,13 +14,15 @@ export async function writeTargetsOverride(localOverridesPath, runtimePath) {
       commandsDir: path.join(runtimePath, ".codex", "skills", "vendor_imports", "commands"),
       mcpConfig: path.join(runtimePath, ".codex", "config.toml"),
       hooksConfig: path.join(runtimePath, ".codex", "config.toml"),
+      instructionsFile: path.join(runtimePath, ".codex", "AGENTS.md"),
       hasNonMcpConfig: true
     },
     claude: {
       skillsDir: path.join(runtimePath, ".claude", "skills"),
       commandsDir: path.join(runtimePath, ".claude", "commands"),
       mcpConfig: path.join(runtimePath, ".claude.json"),
-      hooksConfig: path.join(runtimePath, ".claude.json"),
+      hooksConfig: path.join(runtimePath, ".claude", "settings.json"),
+      instructionsFile: path.join(runtimePath, ".claude", "CLAUDE.md"),
       hasNonMcpConfig: true,
       hasNonHookConfig: true
     },
@@ -36,6 +38,7 @@ export async function writeTargetsOverride(localOverridesPath, runtimePath) {
       commandsDir: path.join(runtimePath, ".copilot", "commands"),
       mcpConfig: path.join(runtimePath, ".copilot", "mcp-config.json"),
       hooksConfig: path.join(runtimePath, ".copilot", "hooks.json"),
+      instructionsFile: path.join(runtimePath, ".copilot", "copilot-instructions.md"),
       hasNonMcpConfig: false
     },
     gemini: {
@@ -43,6 +46,7 @@ export async function writeTargetsOverride(localOverridesPath, runtimePath) {
       commandsDir: path.join(runtimePath, ".gemini", "commands"),
       mcpConfig: path.join(runtimePath, ".gemini", "settings.json"),
       hooksConfig: path.join(runtimePath, ".gemini", "settings.json"),
+      instructionsFile: path.join(runtimePath, ".gemini", "GEMINI.md"),
       hasNonMcpConfig: true,
       hasNonHookConfig: true
     }
@@ -91,6 +95,17 @@ export async function seedUserConfigs(runtimePath) {
       null,
       2
     )}\n`,
+    "utf8"
+  );
+  await fs.mkdir(path.join(runtimePath, ".claude"), { recursive: true });
+  await fs.writeFile(
+    path.join(runtimePath, ".claude", "settings.json"),
+    `${JSON.stringify({ permissions: { allow: ["Bash(echo:*)"] } }, null, 2)}\n`,
+    "utf8"
+  );
+  await fs.writeFile(
+    path.join(runtimePath, ".claude", "CLAUDE.md"),
+    "# Personal Claude notes\n\nunmanaged content that must survive\n",
     "utf8"
   );
   await fs.writeFile(

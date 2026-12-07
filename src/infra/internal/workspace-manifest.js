@@ -1,5 +1,6 @@
 import fs from "fs-extra";
 import path from "node:path";
+import { getPackInstructionsPath } from "./instructions.js";
 import {
   CONFIG_PATH,
   LOCAL_OVERRIDES_ROOT,
@@ -71,6 +72,14 @@ async function collectSkillFiles(rootPath) {
   return files;
 }
 
+async function readPackInstructionsText(packRoot) {
+  const instructionsPath = getPackInstructionsPath(packRoot);
+  if (!(await fs.pathExists(instructionsPath))) {
+    return {};
+  }
+  return { instructions: await fs.readFile(instructionsPath, "utf8") };
+}
+
 async function collectWorkspaceProfiles() {
   const profiles = await listAvailableProfiles();
   const entries = [];
@@ -85,7 +94,8 @@ async function collectWorkspaceProfiles() {
         mcpServers: await readJsonIfExists(path.join(packRoot, "mcp", "servers.json"), { servers: {} }),
         commands: await readJsonIfExists(path.join(packRoot, "commands", "commands.json"), { schemaVersion: 1, commands: [] }),
         hooks: await readJsonIfExists(path.join(packRoot, "hooks", "hooks.json"), { schemaVersion: 1, hooks: [] }),
-        skillFiles: await collectSkillFiles(path.join(packRoot, "skills"))
+        skillFiles: await collectSkillFiles(path.join(packRoot, "skills")),
+        ...(await readPackInstructionsText(packRoot))
       }
     });
   }
@@ -163,6 +173,10 @@ async function writeProfileFromManifest(entry, replace = false) {
   await writeJsonFile(path.join(packRoot, "mcp", "servers.json"), entry.pack?.mcpServers ?? { servers: {} });
   await writeJsonFile(path.join(packRoot, "commands", "commands.json"), entry.pack?.commands ?? { schemaVersion: 1, commands: [] });
   await writeJsonFile(path.join(packRoot, "hooks", "hooks.json"), entry.pack?.hooks ?? { schemaVersion: 1, hooks: [] });
+  if (typeof entry.pack?.instructions === "string") {
+    await fs.ensureDir(path.dirname(getPackInstructionsPath(packRoot)));
+    await fs.writeFile(getPackInstructionsPath(packRoot), entry.pack.instructions, "utf8");
+  }
   await fs.ensureDir(path.join(packRoot, "skills"));
   for (const skillFile of entry.pack?.skillFiles ?? []) {
     const targetPath = path.join(packRoot, "skills", skillFile.path.split("/").join(path.sep));

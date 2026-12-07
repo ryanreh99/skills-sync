@@ -1,4 +1,4 @@
-const ENTITY_SURFACES = ["skills", "mcp", "commands", "hooks"];
+const ENTITY_SURFACES = ["skills", "mcp", "commands", "hooks", "instructions"];
 
 export const SURFACE_ENTITY_NAMES = Object.freeze(ENTITY_SURFACES);
 
@@ -6,11 +6,14 @@ export const DIRECTORY_SURFACES = Object.freeze(new Set(["skills", "commands"]))
 
 export const CONFIG_SURFACES = Object.freeze(new Set(["mcp", "hooks"]));
 
+export const FILE_SURFACES = Object.freeze(new Set(["instructions"]));
+
 export const BINDING_KIND_BY_SURFACE = Object.freeze({
   skills: "dir",
   commands: "command-dir",
   mcp: "config",
-  hooks: "hook-config"
+  hooks: "hook-config",
+  instructions: "instructions-file"
 });
 
 function normalizeOptionalText(value) {
@@ -68,6 +71,8 @@ export function bindingSurfaceForKind(kind) {
       return "mcp";
     case "hook-config":
       return "hooks";
+    case "instructions-file":
+      return "instructions";
     default:
       return null;
   }

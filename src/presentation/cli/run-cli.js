@@ -30,6 +30,7 @@ import {
   cmdListCommands,
   cmdListEverything,
   cmdListHooks,
+  cmdListInstructions,
   cmdListLocalSkills,
   cmdListMcps,
   cmdShowProfileInventory
@@ -178,7 +179,7 @@ function preflightUnknownCommandCheck(argv) {
   }
 
   const [root, child] = argv;
-  const listChildren = new Set(["skills", "commands", "hooks", "mcps", "upstreams", "profiles", "everything", "upstream-content", "agents"]);
+  const listChildren = new Set(["skills", "commands", "hooks", "instructions", "mcps", "upstreams", "profiles", "everything", "upstream-content", "agents"]);
   const searchChildren = new Set(["skills"]);
   const profileChildren = new Set([
     "show",
@@ -927,7 +928,7 @@ function createProgram() {
     .command("sync")
     .description("Recommended: prepare runtime artifacts and sync them to agent targets.")
     .option("--profile <name>", "profile name (falls back to default profile)")
-    .option("--entities <entities>", "optional comma-separated entity filter, e.g. skills,commands")
+    .option("--entities <entities>", "optional comma-separated entity filter: skills,mcp,commands,hooks,instructions")
     .option("--dry-run", "prepare runtime artifacts and preview sync changes without modifying agents")
     .action((options) =>
       cmdSync(options.profile, {
@@ -947,7 +948,7 @@ function createProgram() {
     .description("Advanced: bind prebuilt runtime artifacts to tool target paths.")
     .option("--profile <name>", "profile name (optional; defaults to runtime bundle profile)")
     .option("--build", "run build before applying")
-    .option("--entities <entities>", "optional comma-separated entity filter, e.g. skills,commands")
+    .option("--entities <entities>", "optional comma-separated entity filter: skills,mcp,commands,hooks,instructions")
     .option("--dry-run", "show planned changes without mutating filesystem")
     .action((options) =>
       cmdApplyWithOptionalBuild(options.profile, options.build === true, {
@@ -958,7 +959,7 @@ function createProgram() {
   program
     .command("unlink")
     .description("Remove managed runtime bindings using the state file.")
-    .option("--entities <entities>", "optional comma-separated entity filter, e.g. skills,commands")
+    .option("--entities <entities>", "optional comma-separated entity filter: skills,mcp,commands,hooks,instructions")
     .option("--dry-run", "show what unlink would remove without mutating filesystem")
     .action((options) => cmdUnlink({ dryRun: options.dryRun === true, entities: options.entities }));
 
@@ -1027,6 +1028,18 @@ function createProgram() {
         profile: options.profile,
         format,
         detail
+      });
+    });
+  listCommand
+    .command("instructions")
+    .description("Show the global instructions file (instructions/AGENTS.md) and its per-agent targets.")
+    .option("--profile <name>", "profile name (defaults to active/default profile)")
+    .option("--format <format>", "output format: text|json", "text")
+    .action((options) => {
+      const format = parseFormatOption(options.format);
+      return cmdListInstructions({
+        profile: options.profile,
+        format
       });
     });
   listCommand
@@ -1612,7 +1625,7 @@ function createProgram() {
     .command("drift")
     .description("Check or reconcile drift between profile-expected config and detected agent installs.")
     .option("--profile <name>", "profile name (falls back to default profile)")
-    .option("--entities <entities>", "optional comma-separated entity filter, e.g. skills,commands")
+    .option("--entities <entities>", "optional comma-separated entity filter: skills,mcp,commands,hooks,instructions")
     .option("--dry-run", "report drift only without mutating files")
     .option("--format <format>", "output format: text|json", "text")
     .action(async (options) => {

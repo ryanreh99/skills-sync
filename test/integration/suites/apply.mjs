@@ -237,10 +237,21 @@ export async function run({ distPath, runtimePath }) {
     true,
     "Codex command bindings should be applied."
   );
+  const claudeSettingsDoc = JSON.parse(await fs.readFile(path.join(runtimePath, ".claude", "settings.json"), "utf8"));
   assert.equal(
-    Array.isArray(claudeRuntimeDoc.hooks?.PreToolUse),
+    Array.isArray(claudeSettingsDoc.hooks?.PreToolUse),
     true,
-    "Claude apply should merge managed hooks into the shared settings file."
+    "Claude apply should merge managed hooks into ~/.claude/settings.json (where Claude Code reads user hooks)."
+  );
+  assert.equal(
+    claudeSettingsDoc.permissions?.allow?.[0],
+    "Bash(echo:*)",
+    "Claude hook merge should preserve unrelated settings.json keys."
+  );
+  assert.equal(
+    "hooks" in claudeRuntimeDoc,
+    false,
+    "Claude hooks should no longer be written to ~/.claude.json."
   );
   assert.equal(
     Array.isArray(geminiRuntimeDoc.hooks?.BeforeTool),

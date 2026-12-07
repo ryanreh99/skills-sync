@@ -8,6 +8,7 @@ import {
   mergeCommandsDocuments,
   mergeHooksDocuments
 } from "./profile-entities.js";
+import { resolveEffectiveInstructions } from "./instructions.js";
 
 function uniqueByKey(items, keyFn) {
   const map = new Map();
@@ -104,9 +105,11 @@ export async function loadEffectiveProfileState(profileName) {
   const effectiveProfile = chain[chain.length - 1].profile;
   const effectiveCommandsDocument = mergeCommandsDocuments(commandsDocs);
   const effectiveHooksDocument = mergeHooksDocuments(hooksDocs);
+  const effectiveInstructions = await resolveEffectiveInstructions(packs.map((item) => item.packRoot));
   return {
     chain,
     packs,
+    effectiveInstructions,
     effectiveProfile,
     effectiveSources: mergeSourcesDocuments(sourcesDocs),
     effectiveMcpDocument: mergeMcpDocuments(mcpDocs),

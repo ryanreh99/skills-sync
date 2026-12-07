@@ -5,6 +5,7 @@ import { ASSETS_ROOT, SCHEMAS, assertObjectMatchesSchema } from "./core.js";
 const SUPPORTED_OS_NAMES = ["windows", "macos", "linux"];
 const COMMAND_KIND_VALUES = new Set(["unsupported", "markdown-files", "toml-files", "skills-backed"]);
 const HOOK_KIND_VALUES = new Set(["unsupported", "json-hooks"]);
+const INSTRUCTIONS_KIND_VALUES = new Set(["unsupported", "markdown-file"]);
 const MCP_SUPPORT_KEYS = Object.freeze({
   transports: ["stdio", "streamableHttp", "sse"],
   auth: ["oauth", "bearerToken", "staticHeaders", "envHeaders", "providerAuth"],
@@ -144,6 +145,16 @@ function normalizeMcpTargetEntry(value) {
 
 function normalizeHooksTargetEntry(value) {
   return normalizeMcpTargetEntry(value);
+}
+
+function normalizeInstructionsTargetEntry(value) {
+  const target = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const normalized = {};
+  const file = normalizeOptionalText(target.file ?? target.instructionsFile);
+  if (file) {
+    normalized.file = file;
+  }
+  return normalized;
 }
 
 function normalizeLegacyHasNonMcpConfig(entry) {
@@ -381,6 +392,23 @@ function normalizeHooksSection(entry) {
   };
 }
 
+function normalizeInstructionsSection(entry) {
+  const section = entry?.instructions && typeof entry.instructions === "object" && !Array.isArray(entry.instructions)
+    ? entry.instructions
+    : {};
+  const kindCandidate = typeof section.kind === "string" ? section.kind.trim() : "";
+  return {
+    kind: INSTRUCTIONS_KIND_VALUES.has(kindCandidate) ? kindCandidate : "unsupported",
+    supportVersion: Number.isInteger(section.supportVersion) ? section.supportVersion : 1,
+    targets: Object.fromEntries(
+      SUPPORTED_OS_NAMES.map((osName) => [
+        osName,
+        normalizeInstructionsTargetEntry(section.targets?.[osName])
+      ])
+    )
+  };
+}
+
 function coerceAgentIntegrationDocument(entry) {
   return {
     id: String(entry?.id ?? "").trim(),
@@ -390,6 +418,7 @@ function coerceAgentIntegrationDocument(entry) {
     commands: normalizeCommandsSection(entry),
     mcp: normalizeMcpSection(entry),
     hooks: normalizeHooksSection(entry),
+    instructions: normalizeInstructionsSection(entry),
     notes: Array.isArray(entry?.notes) ? [...entry.notes] : []
   };
 }
@@ -416,7 +445,10 @@ export function normalizeAgentIntegrationEntry(entry) {
           ...(authored.commands.targets[osName]?.dir ? { commandsDir: authored.commands.targets[osName].dir } : {}),
           mcpConfig: authored.mcp.targets[osName].config
           ,
-          ...(authored.hooks.targets[osName]?.config ? { hooksConfig: authored.hooks.targets[osName].config } : {})
+          ...(authored.hooks.targets[osName]?.config ? { hooksConfig: authored.hooks.targets[osName].config } : {}),
+          ...(authored.instructions.kind !== "unsupported" && authored.instructions.targets[osName]?.file
+            ? { instructionsFile: authored.instructions.targets[osName].file }
+            : {})
         }
       ])
     ),
@@ -427,9 +459,11 @@ export function normalizeAgentIntegrationEntry(entry) {
     commandSupportVersion: authored.commands.supportVersion,
     mcpSupportVersion: authored.mcp.supportVersion,
     hookSupportVersion: authored.hooks.supportVersion,
+    instructionsSupportVersion: authored.instructions.supportVersion,
     commandKind: authored.commands.kind,
     mcpKind: authored.mcp.kind,
     hookKind: authored.hooks.kind,
+    instructionsKind: authored.instructions.kind,
     support: {
       skills: authored.skills.support,
       commands: authored.commands.support,
@@ -451,6 +485,9 @@ export function buildTargetsDocument(integrations, osName) {
       ...(integration.targets?.[osName]?.commandsDir ? { commandsDir: integration.targets[osName].commandsDir } : {}),
       mcpConfig: integration.targets?.[osName]?.mcpConfig,
       ...(integration.targets?.[osName]?.hooksConfig ? { hooksConfig: integration.targets[osName].hooksConfig } : {}),
+      ...(integration.targets?.[osName]?.instructionsFile
+        ? { instructionsFile: integration.targets[osName].instructionsFile }
+        : {}),
       hasNonMcpConfig: integration.hasNonMcpConfig === true,
       hasNonHookConfig: integration.hasNonHookConfig === true
     }])

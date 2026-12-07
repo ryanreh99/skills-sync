@@ -142,6 +142,21 @@
       }
     }
   },
+  "instructions": {
+    "kind": "markdown-file",
+    "supportVersion": 1,
+    "targets": {
+      "windows": {
+        "file": "%USERPROFILE%\\.codex\\AGENTS.md"
+      },
+      "macos": {
+        "file": "$HOME/.codex/AGENTS.md"
+      },
+      "linux": {
+        "file": "$HOME/.codex/AGENTS.md"
+      }
+    }
+  },
   "notes": [
     "Uses a vendor_imports skills path for managed materialization.",
     "Codex natively supports SKILL.md packages with frontmatter and optional scripts, references, and assets.",

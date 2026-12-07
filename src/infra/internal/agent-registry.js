@@ -78,6 +78,9 @@ export async function loadAgentRegistry() {
     hookKind: typeof integration.hookKind === "string" && integration.hookKind.trim().length > 0
       ? integration.hookKind.trim()
       : "unsupported",
+    instructionsKind: typeof integration.instructionsKind === "string" && integration.instructionsKind.trim().length > 0
+      ? integration.instructionsKind.trim()
+      : "unsupported",
     notes: Array.isArray(integration.notes) ? [...integration.notes] : [],
     support: normalizeSupportMatrix(integration.support)
   }));

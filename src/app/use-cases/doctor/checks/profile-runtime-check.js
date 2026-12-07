@@ -4,6 +4,8 @@ import { collectImportedSkillEntries, collectLocalSkillEntries } from "../../../
 import { getCommitObjectType, getLockKey } from "../../../../infra/internal/upstreams.js";
 import { loadAgentIntegrations, resolveAgentRuntimePath } from "../../../../infra/internal/agent-integrations.js";
 import { validateProjectedHookConfigForAgent } from "../../../../infra/internal/hook-config.js";
+import { getBundleInstructionsPath } from "../../../../infra/internal/instructions.js";
+import { fileSha256 } from "../../../../infra/internal/core.js";
 import { validateProjectedMcpConfigForAgent } from "../../../../infra/internal/mcp-config.js";
 import { SCHEMAS, assertJsonFileMatchesSchema, toFileSystemRelativePath } from "../../../../infra/internal/core.js";
 import { addDoctorError, addDoctorWarning } from "../../../../domain/doctor/report.js";
@@ -25,6 +27,7 @@ async function validateRuntimeArtifacts({
   normalizedMcp,
   normalizedCommands,
   normalizedHooks,
+  effectiveInstructions = null,
   report
 }) {
   const bundleMetadataPath = getRuntimeBundlePath("common", "bundle.json");
@@ -141,6 +144,19 @@ async function validateRuntimeArtifacts({
   if (JSON.stringify(canonicalHooks) !== JSON.stringify(normalizedHooks)) {
     addDoctorError(report, `Canonical hooks differ from pack hook normalization at ${bundleHooksPath}.`);
   }
+
+  const bundleInstructionsPath = getBundleInstructionsPath(getRuntimeBundlePath());
+  const bundleInstructionsExists = await fs.pathExists(bundleInstructionsPath);
+  if (effectiveInstructions && !bundleInstructionsExists) {
+    addDoctorError(report, `Missing canonical instructions artifact: ${bundleInstructionsPath}. Run sync.`);
+  } else if (!effectiveInstructions && bundleInstructionsExists) {
+    addDoctorWarning(report, `Canonical instructions artifact is stale (pack has no instructions/AGENTS.md): ${bundleInstructionsPath}. Run sync.`);
+  } else if (effectiveInstructions && bundleInstructionsExists) {
+    const bundleHash = await fileSha256(bundleInstructionsPath);
+    if (bundleHash !== effectiveInstructions.hash) {
+      addDoctorError(report, `Canonical instructions differ from pack instructions/AGENTS.md at ${bundleInstructionsPath}. Run sync.`);
+    }
+  }
 }
 
 export async function runProfileRuntimeCheck({
@@ -196,6 +212,7 @@ export async function runProfileRuntimeCheck({
     }
 
     await validateRuntimeArtifacts({
+      effectiveInstructions: effectiveState.effectiveInstructions ?? null,
       profile,
       packRoot,
       packRoots: effectiveState.packs.map((item) => item.packRoot),

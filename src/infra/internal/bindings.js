@@ -21,6 +21,12 @@ import { parseEntityFilterOption, entitySelectionIncludes, bindingMatchesSelecte
 import { parseAgentFilterOption } from "./agent-registry.js";
 import { applyManagedHookConfigForAgent, removeManagedHookConfig } from "./hook-config.js";
 import { loadEffectiveTargets } from "./config.js";
+import {
+  INSTRUCTIONS_BINDING_KIND,
+  applyManagedInstructionsFile,
+  readBundleInstructions,
+  removeManagedInstructionsFile
+} from "./instructions.js";
 import { loadImportLock, saveImportLock } from "./import-lock.js";
 import {
   applyManagedMcpConfigForAgent,
@@ -125,6 +131,30 @@ function getConfigSpecs(
         targetRawPath: target.hooksConfig
       });
     }
+  }
+  return specs;
+}
+
+function getInstructionsSpecs(integrations, effectiveTargets, selectedAgents = null, selectedEntities = null) {
+  const specs = [];
+  if (!entitySelectionIncludes(selectedEntities, "instructions")) {
+    return specs;
+  }
+  for (const integration of integrations) {
+    if (selectedAgents && !selectedAgents.has(integration.id)) {
+      continue;
+    }
+    const target = effectiveTargets[integration.id] ?? {};
+    const targetRawPath = normalizeTargetValue(target.instructionsFile);
+    if (integration.instructionsKind === "unsupported" || !integration.instructionsKind || !targetRawPath) {
+      continue;
+    }
+    specs.push({
+      tool: integration.id,
+      kind: INSTRUCTIONS_BINDING_KIND,
+      surface: "instructions",
+      targetRawPath
+    });
   }
   return specs;
 }
@@ -297,13 +327,21 @@ async function adoptExistingDirectoryBinding({ tool, bindingKind, sourcePath, ta
 }
 
 export async function unlinkInternal(options = {}) {
-  const { suppressNoStateMessage = false, dryRun = false, agents = null, entities = null } = options;
+  const {
+    suppressNoStateMessage = false,
+    dryRun = false,
+    agents = null,
+    entities = null,
+    deferKinds = null,
+    quiet = false,
+    nextCanonicalMcp = null
+  } = options;
   const statePath = await getStatePath();
   if (!(await fs.pathExists(statePath))) {
     if (!suppressNoStateMessage) {
       logInfo("No active bindings to unlink.");
     }
-    return { removed: 0, skipped: 0, remainingBindings: [] };
+    return { removed: 0, skipped: 0, remainingBindings: [], deferredBindings: [] };
   }
 
   const state = await fs.readJson(statePath);
@@ -314,11 +352,33 @@ export async function unlinkInternal(options = {}) {
   let removed = 0;
   let skipped = 0;
   const remainingBindings = [...filtered.untouched];
+  const deferredBindings = [];
 
   for (const binding of filtered.targeted) {
+    if (deferKinds && deferKinds.has(binding.kind)) {
+      // The caller (sync) reconciles these in place instead of remove-then-recreate.
+      deferredBindings.push(binding);
+      continue;
+    }
+    if (binding.kind === INSTRUCTIONS_BINDING_KIND) {
+      try {
+        const result = await removeManagedInstructionsFile(binding, { dryRun });
+        if (result.removed) {
+          removed += 1;
+        }
+        if (result.restoredBackup && !quiet) {
+          logInfo(`${dryRun ? "Would restore" : "Restored"} pre-sync ${binding.tool} instructions from ${result.backupPath}`);
+        }
+      } catch (error) {
+        skipped += 1;
+        logWarn(`Skipping ${binding.tool} instructions at ${binding.targetPath}: ${error.message}`);
+        remainingBindings.push(binding);
+      }
+      continue;
+    }
     if (binding.kind === "config") {
       try {
-        const result = await removeManagedMcpConfig(binding, { dryRun });
+        const result = await removeManagedMcpConfig(binding, { dryRun, nextCanonicalMcp });
         if (result.removed) {
           removed += 1;
         }
@@ -359,7 +419,7 @@ export async function unlinkInternal(options = {}) {
   }
 
   if (dryRun) {
-    return { removed, skipped, remainingBindings };
+    return { removed, skipped, remainingBindings, deferredBindings };
   }
 
   const removedSkillAgents = new Set(
@@ -369,16 +429,19 @@ export async function unlinkInternal(options = {}) {
     await updateImportMaterialization(state.profile, removedSkillAgents, new Map(), true);
   }
 
-  if (remainingBindings.length > 0) {
+  // Deferred bindings stay recorded in state until the caller replaces them, so a failed sync
+  // never loses track of a managed file or its backup.
+  const persistedBindings = [...remainingBindings, ...deferredBindings];
+  if (persistedBindings.length > 0) {
     await writeJsonFile(statePath, {
       ...state,
       updatedAt: new Date().toISOString(),
-      bindings: remainingBindings
+      bindings: persistedBindings
     });
   } else {
     await fs.remove(statePath);
   }
-  return { removed, skipped, remainingBindings };
+  return { removed, skipped, remainingBindings, deferredBindings };
 }
 
 export async function applyBindings(profileName, options = {}) {
@@ -428,8 +491,14 @@ export async function applyBindings(profileName, options = {}) {
 
   const effectiveTargets = await loadEffectiveTargets(osName);
   const statePath = await getStatePath();
+  let previousInstructionBindings = [];
   if (await fs.pathExists(statePath)) {
     const existingState = await fs.readJson(statePath).catch(() => null);
+    previousInstructionBindings = filterBindings(
+      Array.isArray(existingState?.bindings) ? existingState.bindings : [],
+      selectedAgents,
+      selectedEntities
+    ).targeted.filter((binding) => binding.kind === INSTRUCTIONS_BINDING_KIND);
     if (
       existingState?.profile &&
       existingState.profile !== effectiveProfile &&
@@ -445,7 +514,10 @@ export async function applyBindings(profileName, options = {}) {
         const unlinkResult = await unlinkInternal({
           suppressNoStateMessage: true,
           agents,
-          entities
+          entities,
+          deferKinds: new Set([INSTRUCTIONS_BINDING_KIND]),
+          quiet,
+          nextCanonicalMcp: canonicalMcp
         });
       if (unlinkResult.remainingBindings.length > 0) {
         const remainingOutsideSelection = unlinkResult.remainingBindings.every(
@@ -479,6 +551,8 @@ export async function applyBindings(profileName, options = {}) {
     selectedAgents,
     selectedEntities
   );
+  const instructionsSpecs = getInstructionsSpecs(integrations, effectiveTargets, selectedAgents, selectedEntities);
+  const bundleInstructions = instructionsSpecs.length > 0 ? await readBundleInstructions(runtimeInternalRoot) : null;
   const bindings = [];
   const createdTargets = [];
   const plannedActions = [];
@@ -621,6 +695,77 @@ export async function applyBindings(profileName, options = {}) {
             : {}),
           managedBy: MANAGED_BY
         });
+      }
+    }
+
+    const reboundInstructionTargets = [];
+    if (bundleInstructions) {
+      for (const spec of instructionsSpecs) {
+        const targetPath = expandTargetPath(spec.targetRawPath, osName);
+        const previousBinding =
+          previousInstructionBindings.find((binding) => binding.tool === spec.tool && pathsEqual(binding.targetPath, targetPath)) ??
+          null;
+        const result = await applyManagedInstructionsFile({
+          sourceContent: bundleInstructions.content,
+          targetPath,
+          previousBinding,
+          dryRun
+        });
+        reboundInstructionTargets.push(targetPath);
+        if (result.createdBackupPath) {
+          const reason = result.drifted
+            ? "was edited since the last sync"
+            : "existed and was not managed by skills-sync";
+          const verb = dryRun ? "Would back up" : "Backed up";
+          logWarn(`${spec.tool} instructions ${reason}. ${verb} the existing file to ${result.createdBackupPath}`);
+        }
+        plannedActions.push({
+          tool: spec.tool,
+          kind: spec.kind,
+          sourcePath: bundleInstructions.sourcePath,
+          targetPath,
+          action: result.action,
+          ...(result.createdBackupPath ? { backupPath: result.createdBackupPath } : {})
+        });
+        if (!dryRun) {
+          bindings.push({
+            tool: spec.tool,
+            kind: spec.kind,
+            targetPath,
+            sourcePath: bundleInstructions.sourcePath,
+            method: result.method,
+            hash: result.hash,
+            ...(result.backupPath ? { backupPath: result.backupPath } : {}),
+            ...(result.adopted ? { adopted: true } : {}),
+            managedBy: MANAGED_BY
+          });
+        }
+      }
+    }
+
+    // Previously managed instruction files that are no longer projected (pack file removed, agent
+    // dropped) are released: remove our copy and restore any pre-sync backup.
+    for (const previousBinding of previousInstructionBindings) {
+      if (reboundInstructionTargets.some((targetPath) => pathsEqual(targetPath, previousBinding.targetPath))) {
+        continue;
+      }
+      plannedActions.push({
+        tool: previousBinding.tool,
+        kind: previousBinding.kind,
+        sourcePath: previousBinding.sourcePath,
+        targetPath: previousBinding.targetPath,
+        action: "release"
+      });
+      try {
+        const result = await removeManagedInstructionsFile(previousBinding, { dryRun });
+        if (result.restoredBackup) {
+          info(`${dryRun ? "Would restore" : "Restored"} pre-sync ${previousBinding.tool} instructions from ${result.backupPath}`);
+        }
+      } catch (error) {
+        logWarn(`Keeping ${previousBinding.tool} instructions at ${previousBinding.targetPath}: ${error.message}`);
+        if (!dryRun) {
+          bindings.push(previousBinding);
+        }
       }
     }
   } catch (error) {

@@ -134,6 +134,21 @@
       }
     }
   },
+  "instructions": {
+    "kind": "markdown-file",
+    "supportVersion": 1,
+    "targets": {
+      "windows": {
+        "file": "%USERPROFILE%\\.gemini\\GEMINI.md"
+      },
+      "macos": {
+        "file": "$HOME/.gemini/GEMINI.md"
+      },
+      "linux": {
+        "file": "$HOME/.gemini/GEMINI.md"
+      }
+    }
+  },
   "notes": [
     "Gemini CLI documents Agent Skills with SKILL.md frontmatter, while projected auxiliary files are preserved conservatively.",
     "User-level custom commands and hooks are supported conservatively."

@@ -10,6 +10,7 @@ import { getAgentIntegrationsById } from "../../../../infra/internal/agent-integ
 import { loadEffectiveTargets } from "../../../../infra/internal/config.js";
 import { validateManagedHookBindingTargetForAgent } from "../../../../infra/internal/hook-config.js";
 import { validateManagedMcpBindingTargetForAgent } from "../../../../infra/internal/mcp-config.js";
+import { INSTRUCTIONS_BINDING_KIND, inspectInstructionsBinding } from "../../../../infra/internal/instructions.js";
 import {
   addDoctorError,
   addDoctorWarning
@@ -35,6 +36,9 @@ function getExpectedTargetRaw(binding, targets) {
   }
   if (binding.kind === "hook-config") {
     return target.hooksConfig ?? null;
+  }
+  if (binding.kind === INSTRUCTIONS_BINDING_KIND) {
+    return target.instructionsFile ?? null;
   }
   return null;
 }
@@ -95,8 +99,25 @@ export async function runStateBindingsCheck(report, state) {
     if (!pathsEqual(binding.targetPath, expectedTargetPath) && !nestedDirBinding) {
       addDoctorError(
         report,
-        `Binding target mismatch for ${binding.tool}:${binding.kind}. Expected '${expectedTargetPath}', found '${binding.targetPath}'.`
+        `Binding target mismatch for ${binding.tool}:${binding.kind}. Expected '${expectedTargetPath}', found '${binding.targetPath}'. Re-run sync to migrate the binding.`
       );
+    }
+
+    if (binding.kind === INSTRUCTIONS_BINDING_KIND) {
+      const status = await inspectInstructionsBinding(binding);
+      if (status === "missing") {
+        addDoctorError(report, `Missing managed instructions target: ${binding.targetPath}. Re-run sync to restore it.`);
+      } else if (status === "drifted") {
+        addDoctorWarning(
+          report,
+          `Managed instructions file drifted (edited since last sync): ${binding.targetPath}. ` +
+            "Move your edits into the pack's instructions/AGENTS.md; the next sync backs up the edited file before replacing it."
+        );
+      }
+      if (binding.backupPath && !(await existsOrLink(binding.backupPath))) {
+        addDoctorWarning(report, `Pre-sync instructions backup is missing: ${binding.backupPath}. Unlink cannot restore it.`);
+      }
+      continue;
     }
 
     if (binding.kind === "config") {

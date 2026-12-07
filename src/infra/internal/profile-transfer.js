@@ -1,5 +1,6 @@
 import fs from "fs-extra";
 import path from "node:path";
+import { getPackInstructionsPath } from "./instructions.js";
 import {
   LOCAL_OVERRIDES_ROOT,
   SCHEMAS,
@@ -117,6 +118,8 @@ export async function cmdProfileExport({ profile, output } = {}) {
   await assertObjectMatchesSchema(hooks, SCHEMAS.hooks, hooksPath);
 
   const skillFiles = await collectSkillFiles(skillsRoot);
+  const instructionsPath = getPackInstructionsPath(packRoot);
+  const instructions = (await fs.pathExists(instructionsPath)) ? await fs.readFile(instructionsPath, "utf8") : null;
 
   const payload = {
     schemaVersion: 1,
@@ -130,7 +133,8 @@ export async function cmdProfileExport({ profile, output } = {}) {
         mcpServers,
         commands,
         hooks,
-        skillFiles
+        skillFiles,
+        ...(instructions !== null ? { instructions } : {})
       }
     }
   };
@@ -237,6 +241,10 @@ export async function cmdProfileImport({ profile, input, replace = false } = {})
   }
   await fs.ensureDir(skillsRoot);
   await writeSkillFiles(skillsRoot, skillFiles);
+  if (typeof packDoc.instructions === "string") {
+    await fs.ensureDir(path.dirname(getPackInstructionsPath(packRoot)));
+    await fs.writeFile(getPackInstructionsPath(packRoot), packDoc.instructions, "utf8");
+  }
 
   logInfo(`Imported profile '${profileName}'.`);
 }

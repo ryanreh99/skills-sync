@@ -277,6 +277,47 @@
         }
       }
     },
+    "instructions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "targets"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "unsupported",
+            "markdown-file"
+          ]
+        },
+        "supportVersion": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "targets": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "windows",
+            "macos",
+            "linux"
+          ],
+          "properties": {
+            "windows": {
+              "$ref": "#/definitions/instructionsTargetEntry"
+            },
+            "macos": {
+              "$ref": "#/definitions/instructionsTargetEntry"
+            },
+            "linux": {
+              "$ref": "#/definitions/instructionsTargetEntry"
+            }
+          }
+        }
+      }
+    },
     "notes": {
       "type": "array",
       "items": {
@@ -586,6 +627,16 @@
         },
         "async": {
           "type": "boolean"
+        }
+      }
+    },
+    "instructionsTargetEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1
         }
       }
     }

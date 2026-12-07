@@ -128,8 +128,24 @@
       }
     }
   },
+  "instructions": {
+    "kind": "markdown-file",
+    "supportVersion": 1,
+    "targets": {
+      "windows": {
+        "file": "%USERPROFILE%\\.copilot\\copilot-instructions.md"
+      },
+      "macos": {
+        "file": "$HOME/.copilot/copilot-instructions.md"
+      },
+      "linux": {
+        "file": "$HOME/.copilot/copilot-instructions.md"
+      }
+    }
+  },
   "notes": [
     "GitHub Copilot preserves imported skill directories and auxiliary files alongside its documented instruction and prompt-file features.",
-    "Custom commands and hooks are intentionally unsupported in conservative user-scope-only v1."
+    "Custom commands and hooks are intentionally unsupported in conservative user-scope-only v1.",
+    "Global instructions project to ~/.copilot/copilot-instructions.md (Copilot CLI local instructions)."
   ]
 }

@@ -22,6 +22,7 @@ import {
 import { removeImportRecords, upsertImportRecord } from "./import-lock.js";
 import { assertJsonFileMatchesSchema } from "./core.js";
 import { buildBundle } from "./bundle.js";
+import { materializeBundleInstructions } from "./instructions.js";
 import { loadEffectiveProfileState } from "./profile-runtime.js";
 import { importAgentProjector, loadAgentIntegrations } from "./agent-integrations.js";
 import { getAgentRegistryById } from "./agent-registry.js";
@@ -155,6 +156,11 @@ export async function buildProfile(profileName, options = {}) {
     runtimeInternalRoot
   });
 
+  await materializeBundleInstructions(
+    effectiveState.effectiveInstructions ?? null,
+    runtimeInternalRoot
+  );
+
   const buildTimestamp = new Date().toISOString();
   const previousImports = new Map(
     (Array.isArray(lockState.lock.imports) ? lockState.lock.imports : [])
@@ -285,6 +291,7 @@ export async function buildProfile(profileName, options = {}) {
     normalizedMcp,
     normalizedCommands,
     normalizedHooks,
+    effectiveInstructions: effectiveState.effectiveInstructions ?? null,
     sources,
     skillEntries: bundle.skillEntries,
     importedSkillEntries: bundle.importedSkillEntries,

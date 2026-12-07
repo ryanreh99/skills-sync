@@ -31,6 +31,7 @@ When TTY features are unavailable, use normal CLI commands directly instead of s
 - `list skills [--profile <name>] [--detail concise|full] [--format text|json]`
 - `list commands [--profile <name>] [--format text|json]`
 - `list hooks [--profile <name>] [--format text|json]`
+- `list instructions [--profile <name>] [--format text|json]`
 - `list mcps [--profile <name>] [--format text|json]`
 - `list upstreams [--format text|json]`
 - `list profiles [--format text|json]`
@@ -117,7 +118,7 @@ Default manifest path: `workspace/skills-sync.manifest.json`
 - `sync`, `detect`, `list agents`, `agents inventory`, and `agents drift` always operate across all managed agents; use `--entities` when you only want a surface-level slice
 - `workspace/skills-sync.lock.json` is the canonical imported-source lockfile
 - `workspace/skills-sync.manifest.json` is the canonical whole-workspace manifest
-- `--entities` accepts `skills`, `commands`, `hooks`, and `mcp` for partial sync/apply/unlink/drift flows
+- `--entities` accepts `skills`, `commands`, `hooks`, `mcp`, and `instructions` for partial sync/apply/unlink/drift flows
 - unsupported optional skill capabilities are surfaced as warnings, not fatal import/sync errors
 - unsupported or lossy command/hook translations are surfaced in inventory and drift output rather than being silently dropped
 - unknown commands fail with `Unknown command. See: help`

@@ -10,6 +10,7 @@ import {
   assertObjectMatchesSchema,
   detectOsName,
   expandTargetPath,
+  fileSha256,
   logInfo,
   logWarn,
   writeJsonFile
@@ -238,11 +239,19 @@ function buildAgentRows(osName, targets, integrations, selectedAgents) {
       throw new Error(`Missing MCP config target path for agent '${tool}'.`);
     }
     const hooksRaw = typeof target.hooksConfig === "string" && target.hooksConfig.trim().length > 0 ? target.hooksConfig : null;
+    const instructionsKind = integration.instructionsKind ?? "unsupported";
+    const instructionsRaw =
+      instructionsKind !== "unsupported" &&
+      typeof target.instructionsFile === "string" &&
+      target.instructionsFile.trim().length > 0
+        ? target.instructionsFile
+        : null;
     const managedSurfaces = [
       ...(skillsRaw ? ["skills"] : []),
       ...(commandsRaw && integration.commandKind !== "unsupported" ? ["commands"] : []),
       "mcp",
-      ...(hooksRaw && integration.hookKind !== "unsupported" ? ["hooks"] : [])
+      ...(hooksRaw && integration.hookKind !== "unsupported" ? ["hooks"] : []),
+      ...(instructionsRaw ? ["instructions"] : [])
     ];
     return {
       tool,
@@ -253,6 +262,8 @@ function buildAgentRows(osName, targets, integrations, selectedAgents) {
       commandsDir: commandsRaw ? expandTargetPath(commandsRaw, osName) : null,
       mcpConfig: expandTargetPath(mcpRaw, osName),
       hooksConfig: hooksRaw ? expandTargetPath(hooksRaw, osName) : null,
+      instructionsFile: instructionsRaw ? expandTargetPath(instructionsRaw, osName) : null,
+      instructionsKind,
       hasNonMcpConfig: Boolean(target?.hasNonMcpConfig),
       hasNonHookConfig: Boolean(target?.hasNonHookConfig),
       notes: Array.isArray(integration?.notes) ? [...integration.notes] : [],
@@ -282,6 +293,9 @@ export async function collectAgentInventories({ agents } = {}) {
     const hasCommandsPath = row.commandsDir ? await fs.pathExists(row.commandsDir).catch(() => false) : false;
     const hasMcpPath = await fs.pathExists(row.mcpConfig).catch(() => false);
     const hasHooksPath = row.hooksConfig ? await fs.pathExists(row.hooksConfig).catch(() => false) : false;
+    const hasInstructionsPath = row.instructionsFile
+      ? await fs.pathExists(row.instructionsFile).catch(() => false)
+      : false;
 
     const parseErrors = [];
     let skills = [];
@@ -355,19 +369,44 @@ export async function collectAgentInventories({ agents } = {}) {
       }
     }
 
+    let instructions = [];
+    if (row.instructionsFile && hasInstructionsPath) {
+      try {
+        const stats = await fs.stat(row.instructionsFile);
+        if (!stats.isFile()) {
+          throw new Error(`Expected a file at ${row.instructionsFile}.`);
+        }
+        instructions = [
+          {
+            name: path.basename(row.instructionsFile),
+            bytes: stats.size,
+            contentHash: await fileSha256(row.instructionsFile)
+          }
+        ];
+      } catch (error) {
+        parseErrors.push({
+          kind: "instructions",
+          path: row.instructionsFile,
+          message: formatErrorMessage(error)
+        });
+      }
+    }
+
     detailedRows.push({
       ...row,
       hasSkillsPath,
       hasCommandsPath,
       hasMcpPath,
       hasHooksPath,
+      hasInstructionsPath,
       installed: hasSkillsPath || hasCommandsPath || hasMcpPath || hasHooksPath,
       inventory: {
         skills,
         skillDetails,
         mcpServers,
         commands,
-        hooks
+        hooks,
+        instructions
       },
       parseErrors
     });
@@ -423,6 +462,14 @@ function buildDisplayHooks(hooks) {
   return sortStrings((Array.isArray(hooks) ? hooks : []).map((entry) => formatHookInventoryName(entry)).filter(Boolean)).map(
     (name) => ({ name })
   );
+}
+
+function formatInstructionsInventory(agent) {
+  if (!agent.instructionsFile) {
+    return muted("unsupported", process.stdout);
+  }
+  const item = (agent.inventory.instructions ?? [])[0];
+  return item ? `${item.name} (${item.bytes} bytes)` : muted("absent", process.stdout);
 }
 
 function formatParseErrors(parseErrors) {
@@ -485,6 +532,7 @@ function inventoryToText(payload) {
           { key: "Commands", value: String(displayCommands.length) },
           { key: "MCP Servers", value: String(displayMcpServers.length) },
           { key: "Hooks", value: String(displayHooks.length) },
+          { key: "Instructions", value: formatInstructionsInventory(agent) },
           {
             key: "Parse Errors",
             value: agent.parseErrors.length === 0
@@ -724,6 +772,7 @@ function sortDriftClasses(classes) {
       left.commandName ?? "",
       left.hookKey ?? "",
       left.hookName ?? "",
+      left.instructionsName ?? "",
       left.mcpName ?? "",
       left.agentId ?? ""
     ].join("::");
@@ -736,6 +785,7 @@ function sortDriftClasses(classes) {
       right.commandName ?? "",
       right.hookKey ?? "",
       right.hookName ?? "",
+      right.instructionsName ?? "",
       right.mcpName ?? "",
       right.agentId ?? ""
     ].join("::");
@@ -760,6 +810,7 @@ function driftToText(driftReport) {
         { key: "Expected Skills", value: String(driftReport.expected.skills.length) },
         { key: "Expected Commands", value: String(driftReport.expected.commands.length) },
         { key: "Expected Hooks", value: String(driftReport.expected.hooks.length) },
+        { key: "Expected Instructions", value: String((driftReport.expected.instructions ?? []).length) },
         { key: "Expected MCP Servers", value: String(driftReport.expected.mcpServers.length) }
       ],
       { stream: process.stdout }
@@ -863,6 +914,13 @@ function driftToText(driftReport) {
     if ((agent.drift.hooks.changed ?? []).length > 0) {
       driftBadges.push(formatBadge(`hooks-changed:${agent.drift.hooks.changed.length}`, "warning", process.stdout));
     }
+    const instructionsDrift = agent.drift.instructions ?? { missing: [], extra: [], changed: [] };
+    if (instructionsDrift.missing.length > 0) {
+      driftBadges.push(formatBadge("instructions-missing", "warning", process.stdout));
+    }
+    if (instructionsDrift.changed.length > 0) {
+      driftBadges.push(formatBadge("instructions-changed", "warning", process.stdout));
+    }
     if (driftBadges.length > 0) {
       lines.push(renderSection("Drift Summary", { stream: process.stdout }));
       lines.push(`  ${driftBadges.join(" ")}`);
@@ -895,6 +953,7 @@ function toPublicInventoryPayload(payload) {
       hasCommandsPath: agent.hasCommandsPath,
       hasMcpPath: agent.hasMcpPath,
       hasHooksPath: agent.hasHooksPath,
+      hasInstructionsPath: agent.hasInstructionsPath,
       inventory: agent.inventory,
       notes: agent.notes,
       support: agent.support,
@@ -1460,6 +1519,32 @@ export async function buildAgentDrift({ profile, agents, entities } = {}) {
         }
       }
 
+      const instructionsDrift = { missing: [], extra: [], changed: [] };
+      const expectedInstructions = effectiveState.effectiveInstructions ?? null;
+      if (includeEntity("instructions") && expectedInstructions && agent.instructionsFile) {
+        const instructionsName = path.basename(agent.instructionsFile);
+        const actualInstructions = (agent.inventory.instructions ?? [])[0] ?? null;
+        if (!actualInstructions) {
+          instructionsDrift.missing.push(instructionsName);
+          classes.push({
+            code: "missing-instructions",
+            severity: "error",
+            agentId: agent.tool,
+            instructionsName,
+            message: `Global instructions '${instructionsName}' are missing from agent '${agent.tool}'.`
+          });
+        } else if (actualInstructions.contentHash !== expectedInstructions.hash) {
+          instructionsDrift.changed.push(instructionsName);
+          classes.push({
+            code: "changed-instructions",
+            severity: "error",
+            agentId: agent.tool,
+            instructionsName,
+            message: `Global instructions '${instructionsName}' on agent '${agent.tool}' differ from the pack's instructions/AGENTS.md.`
+          });
+        }
+      }
+
       const sortedClasses = sortDriftClasses(classes);
       const byClass = countByClass(sortedClasses);
 
@@ -1487,14 +1572,16 @@ export async function buildAgentDrift({ profile, agents, entities } = {}) {
           hooks: {
             ...hooksDrift,
             changed: sortStrings(changedHooks)
-          }
+          },
+          instructions: instructionsDrift
         },
         summary: {
           missingTotal:
             skillsDrift.missing.length +
             commandsDrift.missing.length +
             mcpDrift.missing.length +
-            hooksDrift.missing.length,
+            hooksDrift.missing.length +
+            instructionsDrift.missing.length,
           extraTotal:
             skillsDrift.extra.length +
             commandsDrift.extra.length +
@@ -1504,7 +1591,8 @@ export async function buildAgentDrift({ profile, agents, entities } = {}) {
             changedSkills.length +
             changedCommands.length +
             changedMcpServers.length +
-            changedHooks.length,
+            changedHooks.length +
+            instructionsDrift.changed.length,
           parseErrors: agent.parseErrors.length,
           featureWarnings,
           byClass
@@ -1528,6 +1616,10 @@ export async function buildAgentDrift({ profile, agents, entities } = {}) {
         skills: includeEntity("skills") ? expectedSkills : [],
         commands: includeEntity("commands") ? expectedCommands : [],
         hooks: includeEntity("hooks") ? expectedHooks : [],
+        instructions:
+          includeEntity("instructions") && effectiveState.effectiveInstructions
+            ? [path.basename(effectiveState.effectiveInstructions.sourcePath)]
+            : [],
         mcpServers: includeEntity("mcp") ? expectedMcpServers : []
       },
       summary,
