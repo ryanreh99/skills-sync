@@ -1614,11 +1614,11 @@ test("extractShellTranscriptSelectionText returns multi-line selections", () => 
 });
 
 test("redactPathDetails hides concrete filesystem paths", () => {
-  const message = 'Failed to read C:\\Users\\ryan\\.codex\\config.toml and /home/ryan/.gemini/settings.json';
+  const message = 'Failed to read C:\\Users\\example-user\\.codex\\config.toml and /home/example-user/.gemini/settings.json';
   const redacted = redactPathDetails(message);
 
   assert.equal(redacted.includes("C:\\Users"), false);
-  assert.equal(redacted.includes("/home/ryan"), false);
+  assert.equal(redacted.includes("/home/example-user"), false);
   assert.equal(redacted.includes("<path>"), true);
 });
 
