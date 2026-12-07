@@ -7,6 +7,7 @@ Features
 
 Fixes
 - Claude Code hooks now merge into `~/.claude/settings.json`, where Claude Code reads user hooks, instead of `~/.claude.json`
+- Claude Code skill projection now includes bundled `scripts/` (Claude skills can run them via `${CLAUDE_SKILL_DIR}`)
 - `profile remove-mcp` no longer restores a "shadowed" server that was identical to the managed entry being removed
 
 ## 1.2.3

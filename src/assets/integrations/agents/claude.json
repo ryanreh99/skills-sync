@@ -24,7 +24,7 @@
       "nestedDiscovery": false,
       "instructions": true,
       "frontmatter": true,
-      "scripts": false,
+      "scripts": true,
       "assets": true,
       "references": true,
       "helpers": false
