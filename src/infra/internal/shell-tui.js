@@ -52,7 +52,7 @@ const CONTROL_SEQUENCE_PATTERN = new RegExp(
   `${ESC}\\][^${BEL}]*(?:${BEL}|${ESC}\\\\)|${ESC}\\[[0-9;?]*[ -/]*[@-~]|${ESC}[@-Z\\\\-_]`,
   "g"
 );
-const CLI_ENTRY_PATH = fileURLToPath(new URL("../index.js", import.meta.url));
+const CLI_ENTRY_PATH = fileURLToPath(new URL("../../index.js", import.meta.url));
 
 function sanitizeCapturedText(text) {
   return stripAnsi(String(text ?? ""))
