@@ -36,6 +36,10 @@ If a field is not clearly documented in official docs, it is marked **UNVERIFIED
 
 ---
 
+### Memory (read by `doctor --memory`, never written)
+- Codex generates memories into `$CODEX_HOME/memories/` (v1) or `$CODEX_HOME/memories_v2/`. An existing `memories/` stays the default store unless `memories.version` is set; `memories.dual_write` writes both during migration. OpenAI documents these as generated state and recommends `AGENTS.md` for rules that must always apply.
+- Source: https://learn.chatgpt.com/docs/customization/memories
+
 ## Claude Code (Anthropic)
 
 ### Config and MCP
@@ -72,6 +76,11 @@ If a field is not clearly documented in official docs, it is marked **UNVERIFIED
 - https://docs.anthropic.com/en/docs/claude-code/sub-agents
 
 ---
+
+### Memory (read by `doctor --memory`, never written)
+- Auto memory: `~/.claude/projects/<key>/memory/` (`CLAUDE_CONFIG_DIR` relocates `~/.claude`), one file per fact plus a `MEMORY.md` index, scoped per repository and shared across worktrees. `<key>` is the project path with every non-alphanumeric character replaced by `-`. Only the first 200 lines or 25KB of `MEMORY.md` load at startup.
+- Codex never reads it, so `doctor --memory` checks that rule memories (`feedback`, `project`) are reflected in the repository `AGENTS.md` or the global instructions file.
+- Source: https://code.claude.com/docs/en/memory
 
 ## Cursor
 
