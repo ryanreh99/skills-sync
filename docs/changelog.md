@@ -1,4 +1,6 @@
-## Unreleased
+## 1.3.0
+
+Global agent instructions, Claude hook/skill fixes, and MCP cleanup fixes.
 
 Features
 - Added the `instructions` surface: an optional `packs/<profile>/instructions/AGENTS.md` is copied to each agent's global instructions file (Codex `~/.codex/AGENTS.md`, Claude Code `~/.claude/CLAUDE.md`, Gemini CLI `~/.gemini/GEMINI.md`, Copilot CLI `~/.copilot/copilot-instructions.md`)
@@ -10,6 +12,8 @@ Fixes
 - Claude Code skill projection now includes bundled `scripts/` (Claude skills can run them via `${CLAUDE_SKILL_DIR}`)
 - Sync now removes orphaned `skills-sync__`-prefixed MCP entries that the profile no longer projects (left behind by older naming)
 - `profile remove-mcp` no longer restores a "shadowed" server that was identical to the managed entry being removed
+- Interactive shell commands (inline and terminal handoff) launch the CLI entry point again; the path broke when the shell module moved
+- Seed profile no longer imports the OpenAI curated `spreadsheet` skill, which was removed upstream
 
 ## 1.2.3
 
