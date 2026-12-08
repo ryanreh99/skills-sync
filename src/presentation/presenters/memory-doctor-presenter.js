@@ -32,7 +32,10 @@ export function presentMemoryDoctorResult(result, { format = "text", stream = pr
         [
           `Claude projects with memory: ${summary.claudeProjects}; memories: ${summary.claudeMemories}`,
           `Rule memories (feedback/project): ${summary.ruleMemories}; in a shared file: ${summary.present}, partial: ${summary.partial}, missing: ${summary.missing}`,
-          `Codex memory store: ${codexStore.active ?? "none"} (${codexStore.reason})`
+          `Codex memory store: ${codexStore.active ?? "none"} (${codexStore.reason})`,
+          summary.mirror?.active
+            ? `Claude-to-Codex mirror: ${summary.mirror.fresh} fresh, ${summary.mirror.missing} missing, ${summary.mirror.stale} stale, ${summary.mirror.orphaned} orphaned note(s) across ${summary.mirror.stores} store(s)`
+            : "Claude-to-Codex mirror: not detected (no claude-mirror notes in Codex memory)"
         ],
         { indent: "" }
       )}\n\n`

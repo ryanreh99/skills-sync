@@ -2070,3 +2070,79 @@ test("memory parity detects the Codex store from config and flags an oversized C
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+test("claudeMirrorNoteName matches the agent-memory mirror's naming contract", async () => {
+  const { claudeMirrorNoteName } = await import("../src/infra/internal/memory-parity.js");
+  assert.equal(
+    claudeMirrorNoteName("D--github-skills/skills-repo-commit-to-main.md", "D--github-skills--skills-repo-commit-to-main"),
+    "claude-mirror--D--github-skills--skills-repo-commit-to-main--a0e94abb46.md"
+  );
+  assert.equal(claudeMirrorNoteName("global", "global"), "claude-mirror--global--8001c27439.md");
+});
+
+test("memory parity checks mirror health and treats imported shared memory as a rule owner", async () => {
+  const { runMemoryParityScan, claudeMirrorNoteName, encodeClaudeProjectKey } = await import("../src/infra/internal/memory-parity.js");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-memory-mirror-"));
+  try {
+    const claudeHome = path.join(root, "claude");
+    const codexHome = path.join(root, "codex");
+    const repoPath = path.join(root, "work", "demo");
+    await fs.mkdir(path.join(repoPath, ".git"), { recursive: true });
+    await fs.writeFile(path.join(repoPath, "AGENTS.md"), "# Demo\n\n- Unrelated build note.\n", "utf8");
+
+    const key = encodeClaudeProjectKey(repoPath);
+    const memoryDir = path.join(claudeHome, "projects", key, "memory");
+    await fs.mkdir(memoryDir, { recursive: true });
+    await fs.writeFile(path.join(claudeHome, "projects", key, "s.jsonl"), `${JSON.stringify({ cwd: repoPath })}\n`, "utf8");
+    const memory = (name, description) => `---\nname: ${name}\ndescription: ${description}\nmetadata:\n  type: feedback\n---\n\nBody of ${name}.\n`;
+    const sources = {
+      "fresh.md": memory("fresh", "Tag releases only after the signed checksum file is attached"),
+      "stale.md": memory("stale", "Rotate the deploy keys every quarter and record the rotation"),
+      "unmirrored.md": memory("unmirrored", "Shared rule about weekly dependency audits and lockfile review")
+    };
+    for (const [name, body] of Object.entries(sources)) {
+      await fs.writeFile(path.join(memoryDir, name), body, "utf8");
+    }
+    await fs.writeFile(
+      path.join(memoryDir, "MEMORY.md"),
+      Object.keys(sources).map((name) => `- [${name}](${name}) — x`).join("\n"),
+      "utf8"
+    );
+
+    const globalMemory = path.join(root, "global.md");
+    await fs.writeFile(globalMemory, "# Shared\n\n- Run weekly dependency audits and review the lockfile.\n", "utf8");
+    const instructionsPath = path.join(root, "pack-AGENTS.md");
+    await fs.writeFile(instructionsPath, `# Router\n\n@${globalMemory.split(path.sep).join("/")}\n\n@~/.codex/memories/memory_summary.md\n`, "utf8");
+
+    const label = (stem) => `${key.slice(-30)}--${stem}`;
+    const noteText = (sourcePath, body) => `# Mirrored Claude memory\n\nSource: ${sourcePath}\nProject: x\n\n${body.trim()}\n`;
+    for (const store of ["memories", "memories_v2"]) {
+      const notes = path.join(codexHome, store, "extensions", "ad_hoc", "notes");
+      await fs.mkdir(notes, { recursive: true });
+      await fs.writeFile(path.join(notes, claudeMirrorNoteName(`${key}/fresh.md`, label("fresh"))), noteText("fresh", sources["fresh.md"]), "utf8");
+      await fs.writeFile(path.join(notes, claudeMirrorNoteName(`${key}/stale.md`, label("stale"))), noteText("stale", "old body"), "utf8");
+      await fs.writeFile(path.join(notes, claudeMirrorNoteName("global", "global")), noteText(globalMemory.split(path.sep).join("/"), await fs.readFile(globalMemory, "utf8")), "utf8");
+      await fs.writeFile(path.join(notes, "claude-mirror--gone--0000000000.md"), noteText("gone", "deleted memory"), "utf8");
+      await fs.writeFile(path.join(notes, "claude-mirror--retracted--1111111111.md"), "# Mirrored Claude memory\n\nRETRACTED: deleted.\n", "utf8");
+    }
+
+    const result = await runMemoryParityScan({ claudeHome, codexHome, globalInstructionsPath: instructionsPath, homeDir: root });
+    const m7 = result.findings.filter((finding) => finding.id === "M7");
+    const describe = (finding) => `${finding.subject}:${/not mirrored/.test(finding.message) ? "missing" : /out of date/.test(finding.message) ? "stale" : /no source/.test(finding.message) ? "orphan" : "other"}`;
+    assert.deepEqual(
+      [...new Set(m7.map(describe))].sort(),
+      ["claude-mirror--gone--0000000000.md:orphan", "stale:stale", "unmirrored:missing"]
+    );
+    assert.equal(m7.every((finding) => finding.severity === "warn"), true);
+    assert.equal(result.summary.mirror.active, true);
+
+    const m1 = result.findings.filter((finding) => finding.id === "M1");
+    assert.equal(m1.some((finding) => finding.subject === "unmirrored"), false, "a rule held in imported shared memory counts as present");
+    const fresh = m1.find((finding) => finding.subject === "fresh");
+    assert.equal(fresh.severity, "info");
+    assert.match(fresh.message, /mirrored note/);
+    assert.equal(JSON.stringify(result).includes("Body of"), false);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});

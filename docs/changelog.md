@@ -1,7 +1,7 @@
 ## Unreleased
 
 Features
-- Added `doctor --memory [--format text|json]`: a read-only check that Claude Code memories which state rules appear in the owning repository's `AGENTS.md` or the global instructions file, flags stranded or oversized Claude memory, stale paths, and a global import of the wrong Codex memory store
+- Added `doctor --memory [--format text|json]`: a read-only check that Claude Code memories which state rules appear in the owning repository's `AGENTS.md` or the global instructions file, flags stranded or oversized Claude memory, stale paths, a global import of the wrong Codex memory store, and the health of a Claude-to-Codex `claude-mirror--*` note mirror
 
 ## 1.3.0
 

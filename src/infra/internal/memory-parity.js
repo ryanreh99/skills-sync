@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "fs-extra";
 import os from "node:os";
 import path from "node:path";
@@ -15,6 +16,9 @@ import { parseSimpleFrontmatter } from "./core.js";
  */
 
 export const CLAUDE_MEMORY_INDEX_MAX_LINES = 200;
+export const CLAUDE_MIRROR_NOTE_PREFIX = "claude-mirror--";
+const MIRROR_RETRACTED_MARKER = "RETRACTED:";
+const CODEX_STORE_NAMES = ["memories", "memories_v2"];
 export const CLAUDE_MEMORY_INDEX_MAX_BYTES = 25 * 1024;
 export const RULE_MEMORY_TYPES = Object.freeze(new Set(["feedback", "project"]));
 const PRESENT_THRESHOLD = 0.5;
@@ -232,6 +236,74 @@ function expandHome(rawPath, homeDir) {
   return rawPath.startsWith("~") ? path.join(homeDir, rawPath.slice(2)) : rawPath;
 }
 
+function mirrorSlug(text, limit = 60) {
+  const cleaned = String(text).replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[-._]+|[-._]+$/g, "");
+  return cleaned.slice(0, limit).replace(/[-._]+$/, "") || "x";
+}
+
+/**
+ * Name of the Codex ad-hoc note that D:/github/skills/agent-memory/mirror_memory.py writes for one
+ * source. Must stay byte-identical to that script's note_name().
+ */
+export function claudeMirrorNoteName(key, label) {
+  const digest = crypto.createHash("sha256").update(key, "utf8").digest("hex").slice(0, 10);
+  return `${CLAUDE_MIRROR_NOTE_PREFIX}${mirrorSlug(label)}--${digest}.md`;
+}
+
+function normalizeMemoryBody(text) {
+  return String(text ?? "").replace(/\r\n?/g, "\n").trim();
+}
+
+/** Notes folders of the Codex memory stores that exist, and whether any mirrored note is present. */
+async function loadMirrorState(codexHome) {
+  const stores = [];
+  for (const name of CODEX_STORE_NAMES) {
+    if (!(await fs.pathExists(path.join(codexHome, name)))) {
+      continue;
+    }
+    const notesDir = path.join(codexHome, name, "extensions", "ad_hoc", "notes");
+    let notes = [];
+    try {
+      notes = (await fs.readdir(notesDir)).filter((file) => file.startsWith(CLAUDE_MIRROR_NOTE_PREFIX) && file.endsWith(".md"));
+    } catch {
+      notes = [];
+    }
+    stores.push({ name, notesDir, notes: new Set(notes) });
+  }
+  return { stores, active: stores.some((store) => store.notes.size > 0) };
+}
+
+/** Compare one source with its mirrored note in every store: returns per-store "fresh" | "missing" | "stale". */
+async function mirrorStatusFor(mirror, noteName, body) {
+  const expected = normalizeMemoryBody(body);
+  const statuses = [];
+  for (const store of mirror.stores) {
+    if (!store.notes.has(noteName)) {
+      statuses.push({ store: store.name, status: "missing" });
+      continue;
+    }
+    const note = normalizeMemoryBody(await readTextIfFile(path.join(store.notesDir, noteName)));
+    const fresh = note.includes(expected) && !note.includes(MIRROR_RETRACTED_MARKER);
+    statuses.push({ store: store.name, status: fresh ? "fresh" : "stale", notePath: path.join(store.notesDir, noteName) });
+  }
+  return statuses;
+}
+
+/** Files a global instructions file imports with `@path` lines, excluding Codex memory summaries. */
+export function parseInstructionImports(content, instructionsPath, homeDir = os.homedir()) {
+  const imports = [];
+  for (const line of String(content ?? "").split(/\r?\n/)) {
+    const match = line.trim().match(/^@(\S+)$/);
+    if (!match || /memory_summary\.md$/i.test(match[1])) {
+      continue;
+    }
+    const raw = match[1];
+    const expanded = raw.startsWith("~") ? path.join(homeDir, raw.slice(2)) : raw;
+    imports.push(path.isAbsolute(expanded) ? expanded : path.resolve(path.dirname(instructionsPath), expanded));
+  }
+  return imports;
+}
+
 /** Determine Codex's active memory store from config.toml and the directories present. */
 export async function detectCodexMemoryStore(codexHome) {
   const config = (await readTextIfFile(path.join(codexHome, "config.toml"))) ?? "";
@@ -316,6 +388,40 @@ export async function runMemoryParityScan({ claudeHome, codexHome, globalInstruc
 
   const globalInstructions = globalInstructionsPath ? await readTextIfFile(globalInstructionsPath) : null;
   const globalOwner = globalInstructions === null ? null : { filePath: globalInstructionsPath, blocks: splitIntoBlocks(globalInstructions) };
+  const importedOwners = [];
+  if (globalInstructions !== null) {
+    for (const importedPath of parseInstructionImports(globalInstructions, globalInstructionsPath, homeDir)) {
+      const owner = await loadOwner(importedPath);
+      if (owner) {
+        importedOwners.push(owner);
+      }
+    }
+  }
+  const mirror = await loadMirrorState(codexHome);
+  const expectedMirrorNotes = new Set();
+  summary.mirror = { active: mirror.active, stores: mirror.stores.length, fresh: 0, missing: 0, stale: 0, orphaned: 0 };
+  const recordMirror = async ({ key, label, body, subject, sourcePath }) => {
+    const noteName = claudeMirrorNoteName(key, label);
+    expectedMirrorNotes.add(noteName);
+    const statuses = await mirrorStatusFor(mirror, noteName, body);
+    for (const entry of statuses) {
+      summary.mirror[entry.status] += 1;
+      if (entry.status === "fresh") {
+        continue;
+      }
+      pushFinding(findings, {
+        id: "M7",
+        severity: "warn",
+        subject,
+        message:
+          entry.status === "missing"
+            ? `Claude memory is not mirrored to Codex ${entry.store}/ (${noteName}); run mirror_memory.py and check its hook log.`
+            : `Mirrored note in Codex ${entry.store}/ is out of date or retracted; run mirror_memory.py.`,
+        location: { filePath: entry.notePath ?? sourcePath, line: null }
+      });
+    }
+    return statuses.length > 0 && statuses.every((entry) => entry.status === "fresh");
+  };
   if (!globalOwner) {
     pushFinding(findings, {
       id: "M0",
@@ -404,7 +510,7 @@ export async function runMemoryParityScan({ claudeHome, codexHome, globalInstruc
     }
 
     const repoOwner = repoRoot ? await loadOwner(path.join(repoRoot, "AGENTS.md")) : null;
-    const owners = [repoOwner, globalOwner].filter(Boolean);
+    const owners = [repoOwner, globalOwner, ...importedOwners].filter(Boolean);
 
     for (const name of memoryFiles.filter((file) => file !== "MEMORY.md")) {
       summary.claudeMemories += 1;
@@ -425,6 +531,16 @@ export async function runMemoryParityScan({ claudeHome, codexHome, globalInstruc
         }
       }
 
+      const mirrored = mirror.active
+        ? await recordMirror({
+            key: `${entry.name}/${name}`,
+            label: `${entry.name.slice(-30)}--${name.replace(/\.md$/i, "")}`,
+            body: content,
+            subject: memoryName,
+            sourcePath: filePath
+          })
+        : false;
+
       const type = String(frontmatter.type ?? "").toLowerCase();
       if (!repoRoot || !RULE_MEMORY_TYPES.has(type)) {
         continue;
@@ -444,14 +560,50 @@ export async function runMemoryParityScan({ claudeHome, codexHome, globalInstruc
       const closest = coverage.location ? ` Closest match: ${coverage.location.filePath}:${coverage.location.line}.` : "";
       pushFinding(findings, {
         id: "M1",
-        severity: coverage.status === "missing" ? "warn" : "info",
+        severity: coverage.status === "missing" && !mirrored ? "warn" : "info",
         subject: memoryName,
-        message:
-          coverage.status === "missing"
+        message: mirrored
+          ? `Claude ${type} memory reaches Codex only as a mirrored note, which Codex treats as advisory and consolidates later. If it must always apply, promote it to ${ownerHint} or the shared memory file; ignore if it is Claude-specific.${closest}`
+          : coverage.status === "missing"
             ? `Claude-only ${type} memory: no matching rule in ${ownerHint} or the global instructions, so Codex never sees it. Ignore if it is Claude-specific.`
             : `Claude ${type} memory is only partly reflected (score ${coverage.score}); complete the closest match, or ignore if it is Claude-specific.${closest}`,
         location: { filePath, line: null }
       });
+    }
+  }
+
+  if (mirror.active) {
+    for (const store of mirror.stores) {
+      for (const noteName of store.notes) {
+        if (!noteName.startsWith(`${CLAUDE_MIRROR_NOTE_PREFIX}global--`)) {
+          continue;
+        }
+        const note = (await readTextIfFile(path.join(store.notesDir, noteName))) ?? "";
+        const source = note.match(/^Source: (.+)$/m)?.[1]?.trim();
+        const content = source ? await readTextIfFile(source) : null;
+        if (content !== null && !expectedMirrorNotes.has(noteName)) {
+          await recordMirror({ key: "global", label: "global", body: content, subject: "shared global memory", sourcePath: source });
+        }
+      }
+    }
+    for (const store of mirror.stores) {
+      for (const noteName of [...store.notes].sort()) {
+        if (expectedMirrorNotes.has(noteName)) {
+          continue;
+        }
+        const note = (await readTextIfFile(path.join(store.notesDir, noteName))) ?? "";
+        if (note.includes(MIRROR_RETRACTED_MARKER)) {
+          continue;
+        }
+        summary.mirror.orphaned += 1;
+        pushFinding(findings, {
+          id: "M7",
+          severity: "warn",
+          subject: noteName,
+          message: `Mirrored note in Codex ${store.name}/ has no source Claude memory and is not retracted; run mirror_memory.py.`,
+          location: { filePath: path.join(store.notesDir, noteName), line: null }
+        });
+      }
     }
   }
 

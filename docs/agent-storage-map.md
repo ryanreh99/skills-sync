@@ -79,7 +79,8 @@ If a field is not clearly documented in official docs, it is marked **UNVERIFIED
 
 ### Memory (read by `doctor --memory`, never written)
 - Auto memory: `~/.claude/projects/<key>/memory/` (`CLAUDE_CONFIG_DIR` relocates `~/.claude`), one file per fact plus a `MEMORY.md` index, scoped per repository and shared across worktrees. `<key>` is the project path with every non-alphanumeric character replaced by `-`. Only the first 200 lines or 25KB of `MEMORY.md` load at startup.
-- Codex never reads it, so `doctor --memory` checks that rule memories (`feedback`, `project`) are reflected in the repository `AGENTS.md` or the global instructions file.
+- `doctor --memory` checks that rule memories (`feedback`, `project`) are reflected in the repository `AGENTS.md`, the global instructions file, or a file it `@`-imports.
+- When Claude memory is mirrored into Codex as `extensions/ad_hoc/notes/claude-mirror--*.md` notes (for example by a hook), `doctor --memory` also verifies the mirror: every memory has a current note in each Codex store, and no unretracted note is left without a source.
 - Source: https://code.claude.com/docs/en/memory
 
 ## Cursor
