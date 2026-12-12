@@ -10,7 +10,8 @@ export default [
       ".cache/**",
       ".tui-test/**",
       "workspace/**",
-      ".tmp*/**"
+      ".tmp*/**",
+      ".claude/**"
     ]
   },
   js.configs.recommended,
