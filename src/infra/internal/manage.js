@@ -9,6 +9,7 @@ import {
   normalizeDestPrefix,
   writeJsonFile
 } from "./core.js";
+import { parseAgentFilterOption } from "./agent-registry.js";
 import { buildProfile } from "./build.js";
 import { cmdApply } from "./bindings.js";
 import { listAvailableProfiles, loadPackSources, resolvePack, resolveProfile } from "./config.js";
@@ -639,7 +640,8 @@ export async function cmdProfileAddHook({
   timeoutMs = null,
   retry = null,
   async: isAsync = false,
-  disabled = false
+  disabled = false,
+  agents = []
 }) {
   const profileName = normalizeRequiredText(profile, "Profile name");
   const hookId = normalizeRequiredText(id ?? name, "Hook id");
@@ -654,6 +656,7 @@ export async function cmdProfileAddHook({
   }
 
   const hookConditions = normalizeConditionValues(conditions);
+  const hookTargets = Array.isArray(agents) && agents.length > 0 ? await parseAgentFilterOption(agents) : [];
   const normalizedRetry = Number.isInteger(retry) && retry >= 0 ? { count: retry } : null;
 
   const { hooksPath, document } = await loadHooksForProfile(profileName);
@@ -670,7 +673,8 @@ export async function cmdProfileAddHook({
       ...(hookConditions.length > 0 ? { conditions: hookConditions } : {}),
       ...(Number.isInteger(timeoutMs) && timeoutMs > 0 ? { timeoutMs } : {}),
       ...(normalizedRetry ? { retry: normalizedRetry } : {}),
-      ...(isAsync === true ? { async: true } : {})
+      ...(isAsync === true ? { async: true } : {}),
+      ...(hookTargets.length > 0 ? { targets: hookTargets } : {})
     };
 
   const existingIndex = existing.findIndex((entry) => entry.id === hookId);

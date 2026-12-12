@@ -43,10 +43,10 @@ Prefer a starting point? `skills-sync init --seed` replaces the local workspace 
 | Skills | ✅ | ✅ | ✅ | ✅ | ✅ |
 | MCP servers | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Slash commands | ✅ ¹ | ✅ | ✅ | reported | ✅ |
-| Hooks | reported | ✅ | reported | reported | ✅ |
+| Hooks | ✅ ³ | ✅ | reported | reported | ✅ |
 | Global instructions | ✅ `AGENTS.md` | ✅ `CLAUDE.md` | reported ² | ✅ `copilot-instructions.md` | ✅ `GEMINI.md` |
 
-¹ Codex receives commands as skills. ² Cursor keeps global rules in its settings UI, which has no file to write.
+¹ Codex receives commands as skills. ² Cursor keeps global rules in its settings UI, which has no file to write. ³ Codex runs a new or changed hook only after you trust it with `/hooks` in the Codex CLI.
 
 **reported** means skills-sync does not invent a projection the agent cannot read. The gap appears in `agents inventory` and `agents drift` so you always know what each agent actually has.
 
@@ -110,9 +110,13 @@ Write a command or hook once. Each adapter translates it into the agent's own fo
 ```bash
 skills-sync profile add-command review-pr --body "Review the staged diff and flag risky changes."
 skills-sync profile add-hook pre-tool-check --event beforeTool --command "echo validating tool call"
+
+# A hook script that only understands some agents' payloads can be limited to them
+skills-sync profile add-hook guard --event beforeTool --condition "Bash|PowerShell" \
+  --command "python guard.py" --agent claude --agent codex
 ```
 
-Claude Code hooks merge into the `hooks` key of `~/.claude/settings.json`, leaving the rest of that file alone.
+Hooks merge into the `hooks` key of `~/.claude/settings.json`, `~/.codex/hooks.json` and `~/.gemini/settings.json`, leaving the rest of each file and your own hooks alone.
 
 ## More commands
 

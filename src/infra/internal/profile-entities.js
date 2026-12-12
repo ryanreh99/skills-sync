@@ -120,6 +120,7 @@ export function normalizeHooksDocument(document) {
       continue;
     }
     const conditions = normalizeStringList(entry?.conditions);
+    const targets = [...new Set(normalizeStringList(entry?.targets).map((item) => item.toLowerCase()))].sort();
     const retry = normalizeRetry(entry?.retry);
     hooks.push({
       id,
@@ -131,6 +132,7 @@ export function normalizeHooksDocument(document) {
       ...(Number.isInteger(entry?.timeoutMs) && entry.timeoutMs > 0 ? { timeoutMs: entry.timeoutMs } : {}),
       ...(retry ? { retry } : {}),
       ...(entry?.async === true ? { async: true } : {}),
+      ...(targets.length > 0 ? { targets } : {}),
       ...(entry?.metadata && typeof entry.metadata === "object" && !Array.isArray(entry.metadata)
         ? { metadata: cloneStructuredObject(entry.metadata) }
         : {}),

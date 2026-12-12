@@ -1,6 +1,7 @@
 import fs from "fs-extra";
 import path from "node:path";
 import { projectCommandsForAgent } from "../commands.js";
+import { projectHooksForAgent } from "../hook-config.js";
 import { CODEX_MCP_BLOCK_END, CODEX_MCP_BLOCK_START, logWarn, readJsonFile } from "../core.js";
 import { discoverBundledSkills, projectSkillsForAgent } from "./common.js";
 
@@ -175,6 +176,7 @@ export async function projectCodexFromBundle(options) {
     bundleSkillsPath,
     bundleMcpPath,
     bundleCommandsPath,
+    bundleHooksPath,
     packRoot,
     localConfigPath = null,
     hasNonMcpConfig = false
@@ -214,6 +216,11 @@ export async function projectCodexFromBundle(options) {
   const runtimeConfigPath = path.join(runtimeRoot, "config.toml");
   await fs.writeFile(runtimeConfigPath, codexToml, "utf8");
   const mcpMethod = "generated";
+  const { hooksMethod } = await projectHooksForAgent({
+    bundleHooksPath,
+    runtimeHooksPath: path.join(runtimeRoot, "hooks.json"),
+    agent: agent ?? { id: "codex", hookKind: "json-hooks" }
+  });
 
   const overrideSource = path.join(packRoot, "tool-overrides", "codex");
   if (await fs.pathExists(overrideSource)) {
@@ -224,6 +231,7 @@ export async function projectCodexFromBundle(options) {
     skillsMethod,
     commandsMethod,
     mcpMethod,
+    hooksMethod,
     projectionPlan
   };
 }

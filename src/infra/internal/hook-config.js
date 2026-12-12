@@ -21,6 +21,33 @@ const GEMINI_EVENT_ALIASES = Object.freeze({
   notification: "Notification"
 });
 
+// Codex reads Claude-shaped hooks from ~/.codex/hooks.json. It has no Notification event.
+const CODEX_EVENT_ALIASES = Object.freeze({
+  sessionstart: "SessionStart",
+  sessionend: "SessionEnd",
+  beforetool: "PreToolUse",
+  aftertool: "PostToolUse",
+  beforeagent: "UserPromptSubmit",
+  afteragent: "Stop"
+});
+
+const CODEX_EVENT_NAMES = new Set([
+  "SessionStart",
+  "SessionEnd",
+  "PreToolUse",
+  "PermissionRequest",
+  "PostToolUse",
+  "PreCompact",
+  "PostCompact",
+  "UserPromptSubmit",
+  "SubagentStart",
+  "SubagentStop",
+  "Stop",
+  "PreModelRequest",
+  "PostModelRequest",
+  "Interrupt"
+]);
+
 const CLAUDE_EVENT_NAMES = new Set([
   "SessionStart",
   "SessionEnd",
@@ -43,6 +70,16 @@ const GEMINI_EVENT_NAMES = new Set([
   "Notification"
 ]);
 
+// Portable events with a one-to-one native equivalent. beforeAgent and afterAgent map to the
+// nearest native event (UserPromptSubmit, Stop and similar), so only those are reported as lossy.
+const EXACT_PORTABLE_EVENTS = new Set(["sessionstart", "sessionend", "beforetool", "aftertool", "notification"]);
+
+const AGENT_HOOK_EVENTS = Object.freeze({
+  claude: { label: "Claude", names: CLAUDE_EVENT_NAMES, aliases: CLAUDE_EVENT_ALIASES },
+  gemini: { label: "Gemini", names: GEMINI_EVENT_NAMES, aliases: GEMINI_EVENT_ALIASES },
+  codex: { label: "Codex", names: CODEX_EVENT_NAMES, aliases: CODEX_EVENT_ALIASES }
+});
+
 function normalizeOptionalText(value) {
   if (typeof value !== "string") {
     return null;
@@ -58,9 +95,16 @@ function cloneStructured(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-export function getEnabledHooksForAgent(hooksDocument) {
+// A hook with `targets` reaches only the listed agents. Leaving it out reaches every agent.
+export function isHookTargetedAtAgent(hook, agentId) {
+  const targets = Array.isArray(hook?.targets) ? hook.targets : [];
+  return targets.length === 0 || targets.includes(agentId);
+}
+
+export function getEnabledHooksForAgent(hooksDocument, agentId = null) {
   return (Array.isArray(hooksDocument?.hooks) ? hooksDocument.hooks : [])
     .filter((hook) => hook?.enabled !== false)
+    .filter((hook) => agentId === null || isHookTargetedAtAgent(hook, agentId))
     .sort((left, right) => left.id.localeCompare(right.id));
 }
 
@@ -83,47 +127,24 @@ function mapHookEvent(agentId, event) {
     };
   }
 
-  if (agentId === "claude") {
-    if (CLAUDE_EVENT_NAMES.has(normalized)) {
+  const table = AGENT_HOOK_EVENTS[agentId];
+  if (table) {
+    if (table.names.has(normalized)) {
       return { ok: true, actualEvent: normalized, lossy: false };
     }
-    const mapped = CLAUDE_EVENT_ALIASES[normalized.toLowerCase()];
+    const mapped = table.aliases[normalized.toLowerCase()];
     if (!mapped) {
       return {
         ok: false,
-        reason: `event '${normalized}' is not supported by Claude hooks`
+        reason: `event '${normalized}' is not supported by ${table.label} hooks`
       };
     }
+    const lossy = !EXACT_PORTABLE_EVENTS.has(normalized.toLowerCase());
     return {
       ok: true,
       actualEvent: mapped,
-      lossy: mapped.toLowerCase() !== normalized.toLowerCase(),
-      message:
-        mapped.toLowerCase() !== normalized.toLowerCase()
-          ? `Hook event '${normalized}' was translated to '${mapped}' for Claude.`
-          : null
-    };
-  }
-
-  if (agentId === "gemini") {
-    if (GEMINI_EVENT_NAMES.has(normalized)) {
-      return { ok: true, actualEvent: normalized, lossy: false };
-    }
-    const mapped = GEMINI_EVENT_ALIASES[normalized.toLowerCase()];
-    if (!mapped) {
-      return {
-        ok: false,
-        reason: `event '${normalized}' is not supported by Gemini hooks`
-      };
-    }
-    return {
-      ok: true,
-      actualEvent: mapped,
-      lossy: mapped.toLowerCase() !== normalized.toLowerCase(),
-      message:
-        mapped.toLowerCase() !== normalized.toLowerCase()
-          ? `Hook event '${normalized}' was translated to '${mapped}' for Gemini.`
-          : null
+      lossy,
+      message: lossy ? `Hook event '${normalized}' was translated to '${mapped}' for ${table.label}.` : null
     };
   }
 
@@ -411,10 +432,55 @@ function projectGeminiHookAction(hook, diagnostics) {
   };
 }
 
+// Codex command hooks take command, timeout (seconds) and async. They have no cwd or env, and
+// prompt and http actions are not Codex hook types.
+function projectCodexHookAction(hook, diagnostics) {
+  if (hook.action?.type !== "shell") {
+    return {
+      ok: false,
+      reason: `action type '${hook.action?.type ?? "unknown"}' is not supported by Codex hooks`
+    };
+  }
+  const payload = normalizeCommandPayload(hook.action.payload);
+  if (!payload) {
+    return {
+      ok: false,
+      reason: "shell hook payload must provide a command string"
+    };
+  }
+  if (payload.cwd || payload.env) {
+    diagnostics.push({
+      code: "lossy-hook-translation",
+      severity: "warning",
+      hookId: hook.id,
+      hookName: hook.name,
+      message: `Hook '${hook.name}' drops cwd/env because Codex hooks run in the session directory with the session environment.`
+    });
+  }
+  return {
+    ok: true,
+    action: {
+      type: "command",
+      command: payload.command,
+      ...(hook.async === true ? { async: true } : {}),
+      ...(Number.isInteger(hook.timeoutMs) && hook.timeoutMs > 0
+        ? { timeout: Math.max(1, Math.ceil(hook.timeoutMs / 1000)) }
+        : {})
+    }
+  };
+}
+
+const HOOK_ACTION_PROJECTORS = {
+  claude: projectClaudeHookAction,
+  gemini: projectGeminiHookAction,
+  codex: projectCodexHookAction
+};
+
 export function buildHookProjection(hooksDocument, agent) {
   const agentId = String(agent?.id ?? "").trim();
   const hookKind = agent?.hookKind ?? "unsupported";
-  const selectedHooks = getEnabledHooksForAgent(hooksDocument);
+  // Hooks targeted at other agents are left out without a warning: the exclusion is deliberate.
+  const selectedHooks = getEnabledHooksForAgent(hooksDocument, agentId);
   const diagnostics = [];
   const skipped = [];
   const groupsByKey = new Map();
@@ -472,9 +538,8 @@ export function buildHookProjection(hooksDocument, agent) {
       });
     }
 
-    const actionProjection = agentId === "claude"
-      ? projectClaudeHookAction(hook, diagnostics)
-      : projectGeminiHookAction(hook, diagnostics);
+    const projectAction = HOOK_ACTION_PROJECTORS[agentId] ?? projectGeminiHookAction;
+    const actionProjection = projectAction(hook, diagnostics);
     if (!actionProjection.ok) {
       skipped.push({
         id: hook.id,

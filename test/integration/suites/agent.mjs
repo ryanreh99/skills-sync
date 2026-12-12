@@ -86,7 +86,7 @@ export async function run({ runtimePath, localOverridesPath }) {
         `agents drift should not report missing commands after sync for ${agent.tool}.`
       );
     }
-    if (["claude", "gemini"].includes(agent.tool)) {
+    if (["claude", "gemini", "codex"].includes(agent.tool)) {
       assert.deepEqual(
         agent.drift?.hooks?.missing ?? [],
         [],
@@ -100,6 +100,14 @@ export async function run({ runtimePath, localOverridesPath }) {
     driftPayload.agents.some((agent) => agent.classes.some((issue) => issue.code === "trust-policy-violation")),
     false,
     "agents drift should not classify removed trust-policy violations."
+  );
+  const codexHooks = JSON.parse(await fs.readFile(path.join(runtimePath, ".codex", "hooks.json"), "utf8"));
+  assert.equal(
+    (codexHooks.hooks?.PreToolUse ?? []).some((group) =>
+      (group.hooks ?? []).some((hook) => hook.type === "command" && hook.command === "echo hook-fixture")
+    ),
+    true,
+    "sync should project beforeTool hooks into ~/.codex/hooks.json as PreToolUse command hooks."
   );
   const driftText = runCli(["agents", "drift", "--profile", "personal", "--dry-run"]).stdout;
   assert.equal(driftText.includes("Agent Drift"), true, "agents drift text should render a summary heading.");

@@ -60,7 +60,7 @@ When TTY features are unavailable, use normal CLI commands directly instead of s
 - `profile remove-skill [name] [--upstream <id>] [--path <repoPath> ...] [--all] [--interactive] [--ref <ref>] [--dest-prefix <prefix>] [--prune-upstream] [--no-sync] [--yes]`
 - `profile add-command [name] [command] [--display-name <name>] [--description <text>] [--body <text> | --body-file <path>] [--arg <name> ...] [--tag <tag> ...] [--disabled] [--no-sync]`
 - `profile remove-command [name] [command] [--no-sync]`
-- `profile add-hook [name] [hook] [--display-name <name>] [--event <event>] [--type shell|prompt|http|other] [--command <text> | --prompt <text> | --url <url>] [--condition <value> ...] [--timeout-ms <ms>] [--retry <count>] [--async] [--disabled] [--no-sync]`
+- `profile add-hook [name] [hook] [--display-name <name>] [--event <event>] [--type shell|prompt|http|other] [--command <text> | --prompt <text> | --url <url>] [--condition <value> ...] [--timeout-ms <ms>] [--retry <count>] [--async] [--agent <id> ...] [--disabled] [--no-sync]`
 - `profile remove-hook [name] [hook] [--no-sync]`
 - `profile add-mcp [name] [server] [--command <command> [--args <arg...> | --arg <arg>...] [--env <KEY=VALUE...>] | --url <url>] [--no-sync]`
 - `profile remove-mcp [name] [server] [--no-sync]`
@@ -78,6 +78,7 @@ Notes:
 - `profile add-command` accepts repeated `--arg`, repeated `--tag`, and `--body-file` for longer prompt bodies
 - profile-managed commands and hooks are authored once per profile and then projected to every supported agent automatically
 - `profile add-hook` requires exactly one payload option from `--command`, `--prompt`, or `--url`
+- `profile add-hook --agent <id>` (repeatable) limits the hook to the listed agents and stores them as `targets`; without it the hook reaches every agent that supports hooks. Agents left out by `targets` are not reported as unsupported
 - these commands sync automatically unless `--no-sync` is passed:
   `profile add-skill`, `profile remove-skill`, `profile add-command`, `profile remove-command`, `profile add-hook`, `profile remove-hook`, `profile add-mcp`, `profile remove-mcp`, `profile refresh`, `profile import`
 

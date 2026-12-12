@@ -13,7 +13,7 @@ export async function writeTargetsOverride(localOverridesPath, runtimePath) {
       skillsDir: path.join(runtimePath, ".codex", "skills", "vendor_imports"),
       commandsDir: path.join(runtimePath, ".codex", "skills", "vendor_imports", "commands"),
       mcpConfig: path.join(runtimePath, ".codex", "config.toml"),
-      hooksConfig: path.join(runtimePath, ".codex", "config.toml"),
+      hooksConfig: path.join(runtimePath, ".codex", "hooks.json"),
       instructionsFile: path.join(runtimePath, ".codex", "AGENTS.md"),
       hasNonMcpConfig: true
     },

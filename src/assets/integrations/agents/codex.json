@@ -105,40 +105,40 @@
   },
   "hooks": {
     "internalConfig": ".codex/hooks.json",
-    "kind": "unsupported",
+    "kind": "json-hooks",
     "supportVersion": 1,
     "hasNonHookConfig": true,
     "targets": {
       "windows": {
-        "config": "%USERPROFILE%\\\\.codex\\\\config.toml"
+        "config": "%USERPROFILE%\\\\.codex\\\\hooks.json"
       },
       "macos": {
-        "config": "$HOME/.codex/config.toml"
+        "config": "$HOME/.codex/hooks.json"
       },
       "linux": {
-        "config": "$HOME/.codex/config.toml"
+        "config": "$HOME/.codex/hooks.json"
       }
     },
     "support": {
       "actions": {
-        "shell": false,
+        "shell": true,
         "prompt": false,
         "http": false,
         "other": false
       },
       "events": {
-        "sessionStart": false,
-        "beforeAgent": false,
-        "afterAgent": false,
-        "beforeTool": false,
-        "afterTool": false,
+        "sessionStart": true,
+        "beforeAgent": true,
+        "afterAgent": true,
+        "beforeTool": true,
+        "afterTool": true,
         "notification": false
       },
       "config": {
-        "conditions": false,
-        "timeoutMs": false,
+        "conditions": true,
+        "timeoutMs": true,
         "retry": false,
-        "async": false
+        "async": true
       }
     }
   },

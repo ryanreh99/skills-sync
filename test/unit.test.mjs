@@ -858,7 +858,8 @@ test("buildHookProjection maps supported hook events and reports unsupported tra
   });
   assert.equal(
     claudeProjection.diagnostics.some((entry) => entry.code === "lossy-hook-translation"),
-    true
+    false,
+    "beforeTool maps one-to-one to PreToolUse, so it is not a lossy translation."
   );
 
   const geminiAgent = normalizeAgentIntegrationEntry(createAgentIntegrationFixture({
@@ -2144,5 +2145,83 @@ test("memory parity checks mirror health and treats imported shared memory as a 
     assert.equal(JSON.stringify(result).includes("Body of"), false);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("buildHookProjection projects Claude-shaped command hooks for Codex", () => {
+  const hooks = normalizeHooksDocument({
+    hooks: [
+      {
+        id: "guard",
+        name: "guard",
+        event: "beforeTool",
+        conditions: ["Bash|PowerShell"],
+        timeoutMs: 10000,
+        action: { type: "shell", payload: { command: "python guard.py", cwd: "/tmp", env: { A: "1" } } }
+      },
+      { id: "on-start", name: "on-start", event: "SessionStart", async: true, action: { type: "shell", payload: "echo hi" } },
+      { id: "bell", name: "bell", event: "notification", action: { type: "shell", payload: "echo ding" } },
+      { id: "ask", name: "ask", event: "beforeTool", action: { type: "prompt", payload: "Is this safe?" } }
+    ]
+  });
+  const projection = buildHookProjection(hooks, { id: "codex", hookKind: "json-hooks" });
+  assert.deepEqual(projection.projectedDocument, {
+    hooks: {
+      PreToolUse: [
+        { matcher: "Bash|PowerShell", hooks: [{ type: "command", command: "python guard.py", timeout: 10 }] }
+      ],
+      SessionStart: [{ hooks: [{ type: "command", command: "echo hi", async: true }] }]
+    }
+  });
+  assert.deepEqual(
+    projection.skipped.map((entry) => [entry.id, entry.reason]).sort(),
+    [
+      ["ask", "action type 'prompt' is not supported by Codex hooks"],
+      ["bell", "event 'notification' is not supported by Codex hooks"]
+    ]
+  );
+  assert.equal(
+    projection.diagnostics.some((entry) => entry.code === "lossy-hook-translation" && /drops cwd\/env/.test(entry.message)),
+    true,
+    "Codex projection should report dropped cwd/env."
+  );
+});
+
+test("hook targets limit projection to the listed agents without warnings", () => {
+  const hooks = normalizeHooksDocument({
+    hooks: [
+      { id: "claude-only", name: "claude-only", event: "SessionStart", targets: ["Claude", "claude"], action: { type: "shell", payload: "a" } },
+      { id: "everyone", name: "everyone", event: "SessionStart", action: { type: "shell", payload: "b" } }
+    ]
+  });
+  assert.deepEqual(hooks.hooks.find((hook) => hook.id === "claude-only").targets, ["claude"]);
+  assert.equal(Object.prototype.hasOwnProperty.call(hooks.hooks.find((hook) => hook.id === "everyone"), "targets"), false);
+
+  const codex = buildHookProjection(hooks, { id: "codex", hookKind: "json-hooks" });
+  assert.deepEqual(codex.projectedDocument.hooks.SessionStart[0].hooks.map((hook) => hook.command), ["b"]);
+  assert.deepEqual(codex.skipped, []);
+  assert.equal(codex.diagnostics.some((entry) => entry.hookId === "claude-only"), false);
+
+  const claude = buildHookProjection(hooks, { id: "claude", hookKind: "json-hooks" });
+  assert.deepEqual(claude.projectedDocument.hooks.SessionStart[0].hooks.map((hook) => hook.command).sort(), ["a", "b"]);
+
+  const cursor = buildHookProjection(hooks, { id: "cursor", hookKind: "unsupported" });
+  assert.deepEqual(cursor.skipped.map((entry) => entry.id), ["everyone"], "untargeted hooks still report unsupported agents");
+});
+
+test("only approximate hook event mappings are reported as lossy", () => {
+  const hooks = normalizeHooksDocument({
+    hooks: [
+      { id: "exact", name: "exact", event: "afterTool", action: { type: "shell", payload: "a" } },
+      { id: "approx", name: "approx", event: "beforeAgent", action: { type: "shell", payload: "b" } }
+    ]
+  });
+  for (const agentId of ["claude", "codex"]) {
+    const projection = buildHookProjection(hooks, { id: agentId, hookKind: "json-hooks" });
+    const lossyIds = projection.diagnostics
+      .filter((entry) => entry.code === "lossy-hook-translation")
+      .map((entry) => entry.hookId);
+    assert.deepEqual(lossyIds, ["approx"], `${agentId}: only beforeAgent -> UserPromptSubmit is an approximation.`);
+    assert.equal(Boolean(projection.projectedDocument.hooks.UserPromptSubmit), true);
   }
 });

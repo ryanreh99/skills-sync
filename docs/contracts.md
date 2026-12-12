@@ -89,6 +89,8 @@ Notes:
 - Hooks are local profile-owned content in v1. They do not participate in upstream import or lockfile import rows.
 - Unsupported or partial hook translations are surfaced in sync, inventory, and drift instead of being silently dropped.
 - Hook projections are global profile intent. Agent capability metadata decides whether an agent gets a real projection, a lossy projection warning, or an unsupported skip.
+- An optional `targets` array of agent ids limits a hook to those agents (for example a script that only understands one agent's hook payload). Agents outside `targets` receive nothing and report no diagnostic.
+- Event translations from the portable names (`sessionStart`, `sessionEnd`, `beforeTool`, `afterTool`, `notification`) are one-to-one and silent; `beforeAgent` and `afterAgent` map to the nearest native event and are reported as lossy.
 
 ### MCP Servers Input
 Path:

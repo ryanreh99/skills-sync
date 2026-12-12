@@ -1405,6 +1405,7 @@ function createProgram() {
     .option("--timeout-ms <ms>", "timeout in milliseconds")
     .option("--retry <count>", "retry count")
     .option("--async", "run the hook asynchronously where supported")
+    .option("--agent <id>", "only project the hook to this agent (repeatable; default: every agent)", collectOptionValues, [])
     .option("--disabled", "store the hook as disabled")
     .option("--no-sync", "skip the automatic sync after adding or updating the hook")
     .action(async (name, hook, options) => {
@@ -1451,7 +1452,8 @@ function createProgram() {
         timeoutMs: options.timeoutMs ? Number.parseInt(options.timeoutMs, 10) : null,
         retry: options.retry ? Number.parseInt(options.retry, 10) : null,
         async: options.async === true,
-        disabled: options.disabled === true
+        disabled: options.disabled === true,
+        agents: Array.isArray(options.agent) ? options.agent : []
       });
       await runPostMutationSync(resolved.profile, {
         noSync: options.sync === false

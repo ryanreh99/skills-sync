@@ -8,6 +8,8 @@ Features
 - Added `doctor --memory [--format text|json]`: a read-only check that Claude Code memories which state rules appear in the owning repository's `AGENTS.md` or the global instructions file, flags stranded or oversized Claude memory, stale paths, a global import of the wrong Codex memory store, and the health of a Claude-to-Codex `claude-mirror--*` note mirror
 - `agents drift` now exits 1 when error-severity drift (a missing or changed entry, or an agent config it cannot parse) remains, so it can gate CI or a pre-commit hook; warnings such as unsupported surfaces do not fail it
 - `agents drift` text output reports each agent as `in sync`, `ok (N warnings)` or `drifted`, instead of flagging warnings-only agents as `attention`
+- Codex hooks: shell hooks now project into `~/.codex/hooks.json` as Claude-shaped `PreToolUse`/`PostToolUse`/`SessionStart`/`SessionEnd`/`UserPromptSubmit`/`Stop` groups, merged with any hooks you wrote yourself. Codex runs new or changed hooks only after they are trusted with `/hooks`
+- Hook `targets`: a hook can list the agents it applies to (`profile add-hook --agent <id>`, repeatable). Other agents receive nothing and report no warning, which keeps agent-specific hook scripts away from agents whose payloads they do not understand
 - Added `list instructions`, `--entities instructions`, instructions inventory/drift reporting, a doctor check, and profile/workspace export support
 
 Fixes
@@ -19,6 +21,7 @@ Fixes
 - Seed profile no longer imports the OpenAI curated `spreadsheet` skill, which was removed upstream
 - `upstream add`, `profile add-upstream` and `profile add-skill --source` now say when the source is already registered (for example as a built-in upstream) instead of exiting silently
 - `init` no longer suggests `use <profile>` when that profile already became the default
+- One-to-one hook event translations (`beforeTool` to `PreToolUse` and similar) are no longer reported as lossy; only `beforeAgent`/`afterAgent`, which map to the nearest native event, are
 - `agents drift` no longer reports Codex's projected command skills (`commands/<name>`) as unexpected extra skills right after a clean sync
 
 Docs
