@@ -115,8 +115,9 @@ export async function run({ localOverridesPath, runtimePath }) {
   assert.deepEqual(inSync.expected.instructions, ["AGENTS.md"]);
 
   await fs.writeFile(codexTarget, `${canonical}\nlocal hand edit\n`, "utf8");
+  // Error-severity drift exits 1 so the command can gate CI or a pre-commit hook.
   const drifted = JSON.parse(
-    runCli(["agents", "drift", "--profile", "personal", "--entities", "instructions", "--dry-run", "--format", "json"]).stdout
+    runCli(["agents", "drift", "--profile", "personal", "--entities", "instructions", "--dry-run", "--format", "json"], 1).stdout
   );
   const codexDrift = drifted.agents.find((agent) => agent.tool === "codex");
   assert.equal(

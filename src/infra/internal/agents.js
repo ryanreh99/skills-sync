@@ -210,6 +210,17 @@ async function detectSkillDirectories(skillsRoot, currentRelative = "", entries 
   return entries;
 }
 
+function getNestedRelativePath(parentDir, childDir) {
+  if (!parentDir || !childDir) {
+    return null;
+  }
+  const relative = path.relative(path.resolve(parentDir), path.resolve(childDir));
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+    return null;
+  }
+  return relative.split(path.sep).join("/");
+}
+
 async function collectInstalledSkillDetails(skillsRoot, skillPaths) {
   const details = [];
   for (const relativeSkillPath of Array.isArray(skillPaths) ? skillPaths : []) {
@@ -351,6 +362,16 @@ export async function collectAgentInventories({ agents } = {}) {
           message: formatErrorMessage(error)
         });
       }
+    }
+
+    // Agents such as Codex receive commands as skills inside their skills directory.
+    // Those projected command skills are tracked as commands, not as unexpected skills.
+    const nestedCommandsPrefix = getNestedRelativePath(row.skillsDir, row.commandsDir);
+    if (nestedCommandsPrefix) {
+      const isCommandSkill = (skillPath) =>
+        skillPath === nestedCommandsPrefix || skillPath.startsWith(`${nestedCommandsPrefix}/`);
+      skills = skills.filter((skillPath) => !isCommandSkill(skillPath));
+      skillDetails = skillDetails.filter((detail) => !isCommandSkill(detail.path));
     }
 
     let hooks = [];
@@ -1692,9 +1713,18 @@ export async function cmdAgentDrift({ profile, dryRun = false, format = "text", 
   }
 
   const drift = dryRun ? initialDrift : await buildAgentDrift({ profile: initialDrift.profile, agents, entities });
+  // Error-severity drift (missing or changed entries) fails the command so it can gate CI or a
+  // pre-commit hook. Warnings such as unsupported surfaces never resolve, so they do not fail it.
+  if (hasErrorDrift(drift)) {
+    process.exitCode = 1;
+  }
   if (format === "json") {
     process.stdout.write(`${JSON.stringify(toPublicDriftPayload(drift), null, 2)}\n`);
     return;
   }
   process.stdout.write(`${driftToText(drift)}\n`);
+}
+
+function hasErrorDrift(drift) {
+  return (drift?.agents ?? []).some((agent) => (agent.classes ?? []).some((item) => item.severity === "error"));
 }

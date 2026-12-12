@@ -1,192 +1,140 @@
 # skills-sync
 
-![npm version](https://img.shields.io/npm/v/@ryanreh99/skills-sync)
-![npm downloads](https://img.shields.io/npm/dw/@ryanreh99/skills-sync)
+**One source of truth for your AI coding agents.** Author skills, MCP servers, slash commands, hooks and global instructions once, then sync them into Codex, Claude Code, Cursor, GitHub Copilot and Gemini CLI in each tool's native format.
 
-`skills-sync` is a profile-driven CLI for managing local skills, imported skills, custom commands, hooks, global agent instructions, upstreams, and MCP servers across supported AI agents.
+[![npm version](https://img.shields.io/npm/v/@ryanreh99/skills-sync?color=cb3837&logo=npm)](https://www.npmjs.com/package/@ryanreh99/skills-sync)
+[![npm downloads](https://img.shields.io/npm/dw/@ryanreh99/skills-sync)](https://www.npmjs.com/package/@ryanreh99/skills-sync)
+[![node](https://img.shields.io/node/v/@ryanreh99/skills-sync)](https://nodejs.org)
+[![license](https://img.shields.io/npm/l/@ryanreh99/skills-sync)](LICENSE)
 
-Define an environment once, keep it in a local workspace, and sync it to tools like Codex, Cursor, Gemini, Copilot, and Claude Code.
+![skills-sync: one profile synced to five agents](https://raw.githubusercontent.com/ryanreh99/skills-sync/main/docs/demo/sync-everywhere.svg)
 
-## What It Manages
+## Why
 
-- profiles with skills and MCP configuration
-- profile-managed custom commands and hooks with per-agent translation
-- one global instructions file copied to each agent's native location (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, ...)
-- local skills plus imported skills from git repos, repo subdirectories, or local paths
-- upstreams and sources for discovery, attachment, refresh, and provenance tracking
-- inventory, lock, and manifest state for inspecting what is installed, skipped, or degraded and where it came from
-- local agent drift checks so you can compare expected state with what is actually installed
+Every agent keeps its configuration somewhere different, in a different shape. Codex wants MCP servers in TOML, Claude Code in JSON with a `type` field, Gemini wants commands as TOML files, and each tool reads global instructions from its own filename. Keeping five of them aligned by hand means copy-paste, silent drift and no record of where a skill came from.
 
-## Supported Agents
+skills-sync keeps one profile in a local workspace and projects it into every agent. It translates what each agent supports, reports what it cannot translate instead of guessing, and tells you when an installed agent no longer matches the profile.
 
-![Codex](https://img.shields.io/badge/Codex-supported-412991?logo=openaigym&logoColor=white)
-![Cursor](https://img.shields.io/badge/Cursor-supported-000000?logo=cursor)
-![Gemini](https://img.shields.io/badge/Gemini-supported-4285F4?logo=google)
-![Copilot](https://img.shields.io/badge/Copilot-supported-2F80ED?logo=githubcopilot)
-![Claude Code](https://img.shields.io/badge/Claude%20Code-supported-191919?logo=anthropic&logoColor=white)
-
-## Installation
+## Install
 
 ```bash
-npm i -g @ryanreh99/skills-sync
+npm install -g @ryanreh99/skills-sync
 ```
 
-## Quick Start
+Requires Node.js 20 or later. Works on macOS, Linux and Windows.
+
+## Quick start
 
 ```bash
-skills-sync init --seed
-skills-sync use personal
-skills-sync sync
+skills-sync init                                  # create ~/.skills-sync/workspace
+skills-sync profile new-skill code-review         # scaffold a local skill
+skills-sync profile add-mcp github --url https://api.githubcopilot.com/mcp/ --transport http
+skills-sync sync --dry-run                        # preview every change
+skills-sync sync                                  # project into all detected agents
+skills-sync agents drift --dry-run                # confirm each agent matches
 ```
 
+Prefer a starting point? `skills-sync init --seed` replaces the local workspace with a starter profile that imports skills from the built-in upstreams and defines a few MCP servers.
 
+## What it syncs
 
-## Core Ideas
+| Surface | Codex | Claude Code | Cursor | Copilot CLI | Gemini CLI |
+| --- | :---: | :---: | :---: | :---: | :---: |
+| Skills | ✅ | ✅ | ✅ | ✅ | ✅ |
+| MCP servers | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Slash commands | ✅ ¹ | ✅ | ✅ | reported | ✅ |
+| Hooks | reported | ✅ | reported | reported | ✅ |
+| Global instructions | ✅ `AGENTS.md` | ✅ `CLAUDE.md` | reported ² | ✅ `copilot-instructions.md` | ✅ `GEMINI.md` |
 
-- `Profile`: a named environment with skills and MCP configuration.
-- `Command`: a normalized slash-command style prompt/body definition that adapters translate into each agent's native command format.
-- `Hook`: a normalized event/action definition that adapters translate only where the target agent has a documented user-level hook surface.
-- `Upstream`: a registered skill source you can browse, attach, refresh, and track.
-- `Source`: a raw git repo, repo subdirectory, or local path.
-- `Sync`: the recommended workflow that prepares runtime artifacts and updates supported agents.
+¹ Codex receives commands as skills. ² Cursor keeps global rules in its settings UI, which has no file to write.
 
-The workspace also keeps lock and manifest state so imported content stays inspectable and refreshable.
+**reported** means skills-sync does not invent a projection the agent cannot read. The gap appears in `agents inventory` and `agents drift` so you always know what each agent actually has.
 
-## Commands And Hooks
+## How it works
 
-Workspace packs can now define:
+```text
+~/.skills-sync/workspace/packs/<profile>/
+├── skills/                  local skills (SKILL.md folders)
+├── sources.json             skills imported from git repos or local paths
+├── mcp/servers.json         MCP servers
+├── commands/commands.json   slash commands
+├── hooks/hooks.json         hooks
+└── instructions/AGENTS.md   global instructions
+        │
+        │  skills-sync sync
+        ▼
+~/.codex   ~/.claude   ~/.cursor   ~/.copilot   ~/.gemini
+```
 
-- `workspace/packs/<profile>/commands/commands.json`
-- `workspace/packs/<profile>/hooks/hooks.json`
+`sync` builds normalized runtime artifacts, then hands each agent its native shape: skills are linked into the agent's skills directory (symlinks, or junctions on Windows), MCP entries are merged into the agent's config without disturbing your other settings, and instructions are written as real file copies. Imported skills are pinned in a lock file, so `profile inspect` shows where every skill came from and `profile refresh` updates them deliberately.
 
-`skills-sync sync` builds canonical runtime documents in:
+## Catch drift before it bites
 
-- `~/.skills-sync/internal/common/commands.json`
-- `~/.skills-sync/internal/common/hooks.json`
+![skills-sync detecting a hand-edited CLAUDE.md and restoring it](https://raw.githubusercontent.com/ryanreh99/skills-sync/main/docs/demo/drift-repair.svg)
 
-Adapters then project those entities into each supported agent's native layout. Commands and hooks are profile-global intent, so users author them once and the adapter layer decides whether each agent gets a native projection, a lossy warning, or an unsupported skip. Support is intentionally honest rather than forced:
+skills-sync records a content hash for everything it writes. A hand edit shows up in `agents drift` and `doctor`. The next `sync` backs the edited file up to `<file>.skills-sync-backup-<timestamp>` before restoring the managed copy. `unlink` removes everything skills-sync installed and restores instruction files it replaced.
 
-- Codex: commands supported, hooks reported unsupported in v1
-- Claude Code: commands and hooks supported
-- Cursor: commands supported, hooks reported unsupported in v1
-- Gemini CLI: commands and hooks supported
-- GitHub Copilot: commands and hooks reported unsupported in v1 user-scope mode
+```bash
+skills-sync agents drift --dry-run      # report only; exits 1 on missing or changed entries
+skills-sync agents drift                # report and reconcile
+skills-sync doctor                      # validate manifests, state, pins and runtime artifacts
+```
 
-Unsupported or lossy translations remain visible in `skills-sync agents inventory` and `skills-sync agents drift`.
+## Import skills from any repository
 
-Claude Code hooks are merged into the `hooks` key of `~/.claude/settings.json` (where Claude Code reads user hooks); other settings in that file are preserved.
+![skills-sync importing a skill from the anthropics/skills upstream](https://raw.githubusercontent.com/ryanreh99/skills-sync/main/docs/demo/import-skills.svg)
 
-## Global Instructions
+`anthropics/skills`, `openai/skills` and `github/awesome-copilot` are registered out of the box. Add any other git repository, subdirectory or local path as an upstream:
 
-A pack can optionally provide one shared instructions file:
+```bash
+skills-sync profile add-upstream --source your-org/agent-skills
+skills-sync list upstream-content --upstream your-org_agent-skills
+skills-sync profile add-skill --upstream your-org_agent-skills --path skills/release-notes
+skills-sync profile add-skill --source https://github.com/openai/skills/tree/main/skills/.curated --all
+skills-sync search skills --query pdf --scope discoverable
+```
 
-- `workspace/packs/<profile>/instructions/AGENTS.md`
+## Global instructions
 
-When the file exists and is not blank, `skills-sync sync` copies it (a real copy, not a symlink) to each agent's documented global instructions file:
+Put one file at `packs/<profile>/instructions/AGENTS.md` and `sync` copies it to every agent's global instructions file. The rules are conservative:
 
-| Agent | Target |
+- No pack file means nothing is touched.
+- An existing file that skills-sync did not write is backed up before the first managed copy replaces it, and `unlink` restores it.
+- Deleting the pack file releases the managed copies on the next sync.
+- `skills-sync list instructions` shows the source and each agent's target, and `--entities instructions` limits `sync`, `unlink` or `agents drift` to this surface.
+
+## Commands and hooks
+
+Write a command or hook once. Each adapter translates it into the agent's own format, or reports that it cannot.
+
+```bash
+skills-sync profile add-command review-pr --body "Review the staged diff and flag risky changes."
+skills-sync profile add-hook pre-tool-check --event beforeTool --command "echo validating tool call"
+```
+
+Claude Code hooks merge into the `hooks` key of `~/.claude/settings.json`, leaving the rest of that file alone.
+
+## More commands
+
+| Task | Command |
 | --- | --- |
-| Codex | `~/.codex/AGENTS.md` |
-| Claude Code | `~/.claude/CLAUDE.md` |
-| Gemini CLI | `~/.gemini/GEMINI.md` |
-| GitHub Copilot CLI | `~/.copilot/copilot-instructions.md` |
-| Cursor | unsupported (global User Rules live in the Cursor settings UI) |
+| Switch or create profiles | `skills-sync use work`, `skills-sync ls`, `skills-sync new client-x` |
+| Compare two profiles | `skills-sync profile diff personal work` |
+| See what a profile contains | `skills-sync profile show`, `skills-sync list skills --detail full` |
+| See what agents have installed | `skills-sync agents inventory`, `skills-sync detect` |
+| Share a whole workspace | `skills-sync workspace export`, `skills-sync workspace sync --dry-run` |
+| Remove everything skills-sync installed | `skills-sync unlink` |
+| Check Claude memory against your instructions | `skills-sync doctor --memory` |
+| Browse interactively | `skills-sync shell` |
 
-Safety rules:
-
-- No pack file means no-op: existing agent instruction files are never touched.
-- An existing, unmanaged target with different content is moved to `<target>.skills-sync-backup-<timestamp>` before the managed copy is written; `skills-sync unlink` restores it.
-- skills-sync records a content hash for each managed copy. Hand edits show up in `agents drift` and `doctor`, block `unlink` from deleting the file, and are backed up before the next sync replaces them.
-- Deleting the pack file releases the managed copies on the next sync (created files are removed and backups restored).
-
-Use `skills-sync list instructions` to see the source and per-agent targets, and `--entities instructions` to sync, unlink, or drift-check only this surface.
-
-## Demo Workflows
-
-### Register an upstream
-
-![Register upstream demo](docs/demo/register-upstream.gif)
-
-```bash
-skills-sync profile add-upstream --source matlab/skills
-```
-
-### Add skills from an upstream
-
-![Add skills from an upstream demo](docs/demo/add-skills-from-upstream.gif)
-
-```bash
-skills-sync profile add-upstream --source matlab/skills
-skills-sync list upstream-content --upstream matlab_skills
-skills-sync profile add-skill --upstream matlab_skills --path skills/matlab-test-generator
-```
-
-### Import directly from a source
-
-![Import directly from a source demo](docs/demo/import-direct-from-source.gif)
-
-```bash
-skills-sync profile add-skill personal \
-  --source https://github.com/openai/skills/tree/main/skills/.curated \
-  --upstream-id openai_curated \
-  --all
-```
-
-### List and search skills
-
-![List and search skills demo](docs/demo/list-and-search-skills.gif)
-
-```bash
-skills-sync list skills --profile personal --detail full
-skills-sync search skills --query matlab --scope discoverable
-skills-sync search skills --query notebook --profile personal --scope installed
-```
-
-### Inspect and refresh imported state
-
-![Inspect and refresh imported state demo](docs/demo/inspect-and-refresh-state.gif)
-
-```bash
-skills-sync profile inspect personal
-skills-sync profile refresh personal --dry-run
-skills-sync profile refresh personal --upstream matlab_skills
-```
-
-### Check agent drift
-
-![Check drift across local agents demo](docs/demo/agents-drift.gif)
-
-```bash
-skills-sync agents inventory
-skills-sync agents drift --dry-run
-```
-
-### Add a profile-managed command or hook
-
-```bash
-skills-sync profile add-command personal review-pr \
-  --body "Review the staged diff and list the highest-risk changes."
-
-skills-sync profile add-hook personal pre-tool-check \
-  --event beforeTool \
-  --command "echo validating tool invocation"
-```
-
-### Export and reconcile workspace state
-
-![Workspace sync demo](docs/demo/workspace-sync.gif)
-
-```bash
-skills-sync workspace export
-skills-sync workspace diff --format json
-skills-sync workspace sync --dry-run
-```
+Profile mutations sync automatically. Pass `--no-sync` to batch several changes and sync once.
 
 ## Documentation
 
-- [docs/commands.md](docs/commands.md)
-- [docs/user-guide.md](docs/user-guide.md)
-- [docs/agent-integrations.md](docs/agent-integrations.md)
+- [Command reference](https://github.com/ryanreh99/skills-sync/blob/main/docs/commands.md)
+- [User guide](https://github.com/ryanreh99/skills-sync/blob/main/docs/user-guide.md)
+- [Agent integrations](https://github.com/ryanreh99/skills-sync/blob/main/docs/agent-integrations.md)
+- [Changelog](https://github.com/ryanreh99/skills-sync/blob/main/docs/changelog.md)
 
 ## License
 

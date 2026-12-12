@@ -64,6 +64,11 @@ export async function run({ runtimePath, localOverridesPath }) {
       [],
       `agents drift should not report missing projected skills after sync for ${agent.tool}.`
     );
+    assert.equal(
+      (agent.drift?.skills?.extra ?? []).some((skillPath) => skillPath.startsWith("commands/")),
+      false,
+      `agents drift should not report projected command skills as extra skills for ${agent.tool}.`
+    );
     assert.deepEqual(
       agent.drift?.mcpServers?.missing ?? [],
       [],
@@ -157,6 +162,7 @@ export async function run({ runtimePath, localOverridesPath }) {
   fixtureImport.projection.adapters.cursor.contractVersion = 999;
   await fs.writeFile(lockPath, `${JSON.stringify(lockDoc, null, 2)}\n`, "utf8");
 
+  // The planted projection-mismatch is error-severity drift, so the command exits 1.
   const classifiedDriftJson = runCli([
     "agents",
     "drift",
@@ -165,7 +171,7 @@ export async function run({ runtimePath, localOverridesPath }) {
     "--dry-run",
     "--format",
     "json"
-  ]);
+  ], 1);
   const classifiedDriftPayload = JSON.parse(classifiedDriftJson.stdout.trim());
   const cursorClassifiedAgent = classifiedDriftPayload.agents.find((agent) => agent.tool === "cursor");
   assert.equal(Boolean(cursorClassifiedAgent), true, "agents drift should include cursor in classified output.");
@@ -207,6 +213,7 @@ export async function run({ runtimePath, localOverridesPath }) {
     cursorMcpDoc.mcpServers.unit_test_env_server.command = "python";
     await fs.writeFile(cursorMcpPath, JSON.stringify(cursorMcpDoc, null, 2), "utf8");
 
+    // Hand-edited skill content and MCP definitions are error-severity drift: exit 1.
     const changedDriftJson = runCli([
       "agents",
       "drift",
@@ -215,7 +222,7 @@ export async function run({ runtimePath, localOverridesPath }) {
       "--dry-run",
       "--format",
       "json"
-    ]);
+    ], 1);
     const changedDriftPayload = JSON.parse(changedDriftJson.stdout.trim());
     const cursorChangedAgent = changedDriftPayload.agents.find((agent) => agent.tool === "cursor");
     assert.equal(Boolean(cursorChangedAgent), true, "agents drift should include cursor after runtime changes.");

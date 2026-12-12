@@ -102,6 +102,8 @@ Supported native source locators:
 
 `agents drift` includes structured classes such as `missing-skill`, `content-mismatch`, `projection-mismatch`, `compatibility-degraded`, `missing-managed-mcp`, `changed-managed-mcp`, `extra-managed-mcp`, `missing-command`, `changed-command`, `unsupported-command`, `missing-hook`, `changed-hook`, and `unsupported-hook`.
 
+`agents drift` exits 1 when any error-severity class (a missing or changed entry) remains after it runs, so it can gate CI or a pre-commit hook. Warning-severity classes, such as extra entries and surfaces an agent does not support, leave the exit code at 0.
+
 ## Workspace
 
 - `workspace export [--output <path>]`

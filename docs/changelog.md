@@ -6,6 +6,7 @@ Features
 - Added the `instructions` surface: an optional `packs/<profile>/instructions/AGENTS.md` is copied to each agent's global instructions file (Codex `~/.codex/AGENTS.md`, Claude Code `~/.claude/CLAUDE.md`, Gemini CLI `~/.gemini/GEMINI.md`, Copilot CLI `~/.copilot/copilot-instructions.md`)
 - Unmanaged instruction files are backed up to `<target>.skills-sync-backup-<timestamp>` before replacement and restored by `unlink`; managed copies are hash-tracked for drift
 - Added `doctor --memory [--format text|json]`: a read-only check that Claude Code memories which state rules appear in the owning repository's `AGENTS.md` or the global instructions file, flags stranded or oversized Claude memory, stale paths, a global import of the wrong Codex memory store, and the health of a Claude-to-Codex `claude-mirror--*` note mirror
+- `agents drift` now exits 1 when error-severity drift (a missing or changed entry) remains, so it can gate CI or a pre-commit hook; warnings such as unsupported surfaces do not fail it
 - Added `list instructions`, `--entities instructions`, instructions inventory/drift reporting, a doctor check, and profile/workspace export support
 
 Fixes
@@ -15,6 +16,11 @@ Fixes
 - `profile remove-mcp` no longer restores a "shadowed" server that was identical to the managed entry being removed
 - Interactive shell commands (inline and terminal handoff) launch the CLI entry point again; the path broke when the shell module moved
 - Seed profile no longer imports the OpenAI curated `spreadsheet` skill, which was removed upstream
+- `agents drift` no longer reports Codex's projected command skills (`commands/<name>`) as unexpected extra skills right after a clean sync
+
+Docs
+- Removed the Homebrew instructions and formula generator; the tap was never published, and npm is the supported install
+- Rewrote the README around a per-agent support matrix and replaced the 3 to 14 MB demo GIFs with animated SVG recordings of real CLI runs (`npm run demos`)
 
 ## 1.2.3
 

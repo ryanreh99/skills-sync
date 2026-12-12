@@ -1,7 +1,7 @@
 {
   "name": "@ryanreh99/skills-sync",
   "version": "1.3.0",
-  "description": "AI skills and MCP configuration management for development environments.",
+  "description": "Sync skills, MCP servers, slash commands, hooks and global instructions from one profile into Codex, Claude Code, Cursor, Copilot and Gemini CLI.",
   "keywords": [
     "ai",
     "cli",
@@ -13,7 +13,15 @@
     "gemini",
     "copilot",
     "developer-tools",
-    "agent-tools"
+    "agent-tools",
+    "skills",
+    "agent-skills",
+    "claude",
+    "gemini-cli",
+    "copilot-cli",
+    "agents-md",
+    "ai-agents",
+    "dotfiles"
   ],
   "license": "MIT",
   "author": "Ryan Rehman <ryanrehman99@gmail.com>",
@@ -58,7 +66,7 @@
     "new": "node ./src/index.js new",
     "remove": "node ./src/index.js remove",
     "help": "node ./src/index.js help",
-    "brew:formula": "node ./src/scripts/generate-homebrew-formula.mjs",
+    "demos": "npm run build && node ./scripts/demo/render-demos.mjs",
     "dev": "node ./src/index.js"
   },
   "dependencies": {

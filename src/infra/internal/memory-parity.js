@@ -242,8 +242,8 @@ function mirrorSlug(text, limit = 60) {
 }
 
 /**
- * Name of the Codex ad-hoc note that D:/github/skills/agent-memory/mirror_memory.py writes for one
- * source. Must stay byte-identical to that script's note_name().
+ * Name of the Codex ad-hoc note that a Claude-to-Codex memory mirror hook writes for one source.
+ * Must stay byte-identical to the mirror script's note_name().
  */
 export function claudeMirrorNoteName(key, label) {
   const digest = crypto.createHash("sha256").update(key, "utf8").digest("hex").slice(0, 10);
