@@ -6,7 +6,8 @@ Features
 - Added the `instructions` surface: an optional `packs/<profile>/instructions/AGENTS.md` is copied to each agent's global instructions file (Codex `~/.codex/AGENTS.md`, Claude Code `~/.claude/CLAUDE.md`, Gemini CLI `~/.gemini/GEMINI.md`, Copilot CLI `~/.copilot/copilot-instructions.md`)
 - Unmanaged instruction files are backed up to `<target>.skills-sync-backup-<timestamp>` before replacement and restored by `unlink`; managed copies are hash-tracked for drift
 - Added `doctor --memory [--format text|json]`: a read-only check that Claude Code memories which state rules appear in the owning repository's `AGENTS.md` or the global instructions file, flags stranded or oversized Claude memory, stale paths, a global import of the wrong Codex memory store, and the health of a Claude-to-Codex `claude-mirror--*` note mirror
-- `agents drift` now exits 1 when error-severity drift (a missing or changed entry) remains, so it can gate CI or a pre-commit hook; warnings such as unsupported surfaces do not fail it
+- `agents drift` now exits 1 when error-severity drift (a missing or changed entry, or an agent config it cannot parse) remains, so it can gate CI or a pre-commit hook; warnings such as unsupported surfaces do not fail it
+- `agents drift` text output reports each agent as `in sync`, `ok (N warnings)` or `drifted`, instead of flagging warnings-only agents as `attention`
 - Added `list instructions`, `--entities instructions`, instructions inventory/drift reporting, a doctor check, and profile/workspace export support
 
 Fixes
@@ -16,6 +17,8 @@ Fixes
 - `profile remove-mcp` no longer restores a "shadowed" server that was identical to the managed entry being removed
 - Interactive shell commands (inline and terminal handoff) launch the CLI entry point again; the path broke when the shell module moved
 - Seed profile no longer imports the OpenAI curated `spreadsheet` skill, which was removed upstream
+- `upstream add`, `profile add-upstream` and `profile add-skill --source` now say when the source is already registered (for example as a built-in upstream) instead of exiting silently
+- `init` no longer suggests `use <profile>` when that profile already became the default
 - `agents drift` no longer reports Codex's projected command skills (`commands/<name>`) as unexpected extra skills right after a clean sync
 
 Docs

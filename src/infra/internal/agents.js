@@ -522,6 +522,19 @@ function formatInventoryStatus(agent) {
   return agent.installed ? success("detected", process.stdout) : warning("not detected", process.stdout);
 }
 
+function countWarningClasses(agent) {
+  return (agent.classes ?? []).filter((item) => item.severity === "warning").length;
+}
+
+function agentHasErrorDrift(agent) {
+  return (
+    (agent.classes ?? []).some((item) => item.severity === "error") ||
+    (agent.summary?.parseErrors ?? 0) > 0
+  );
+}
+
+// "drifted" matches the conditions that make `agents drift` exit 1. Warnings alone (extra
+// entries, surfaces the agent does not support) read as "ok" so real drift stands out.
 function formatDriftStatus(agent) {
   if (isAgentInSync(agent)) {
     return success("in sync", process.stdout);
@@ -529,7 +542,11 @@ function formatDriftStatus(agent) {
   if (!agent.installed) {
     return warning("not detected", process.stdout);
   }
-  return warning("attention", process.stdout);
+  if (agentHasErrorDrift(agent)) {
+    return danger("drifted", process.stdout);
+  }
+  const warnings = countWarningClasses(agent);
+  return `${success("ok", process.stdout)}${muted(` (${warnings} warning${warnings === 1 ? "" : "s"})`, process.stdout)}`;
 }
 
 function inventoryToText(payload) {
@@ -1726,5 +1743,5 @@ export async function cmdAgentDrift({ profile, dryRun = false, format = "text", 
 }
 
 function hasErrorDrift(drift) {
-  return (drift?.agents ?? []).some((agent) => (agent.classes ?? []).some((item) => item.severity === "error"));
+  return (drift?.agents ?? []).some((agent) => agentHasErrorDrift(agent));
 }

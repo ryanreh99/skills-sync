@@ -481,6 +481,20 @@ export async function run({ localOverridesPath }) {
     "profile add-upstream should create/update local upstreams.json with new upstream."
   );
 
+  // --- re-adding a registered source reports the existing upstream instead of exiting silently ---
+  const duplicateAdd = runCli(["upstream", "add", "duplicate-id", "--source", "example/example"]);
+  assert.match(
+    duplicateAdd.stdout,
+    /already registered as upstream 'unit-test-upstream'; 'duplicate-id' was not created/,
+    "upstream add should report when the source is already registered under another id."
+  );
+  const localUpstreamsAfterDuplicate = JSON.parse(await fs.readFile(localUpstreamsPath, "utf8"));
+  assert.equal(
+    localUpstreamsAfterDuplicate.upstreams.some((item) => item.id === "duplicate-id"),
+    false,
+    "upstream add should not create a second entry for an already registered source."
+  );
+
   // --- upstream add auto-detects default ref when omitted ---
   const detectedRefRepoPath = path.join(localOverridesPath, "unit-test-detect-ref-repo");
   await fs.rm(detectedRefRepoPath, { recursive: true, force: true });

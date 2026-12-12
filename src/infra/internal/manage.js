@@ -128,7 +128,7 @@ function upstreamsMatch(left, right) {
   );
 }
 
-async function ensureUpstreamRegistration({ id, source, provider = "auto", root = null, defaultRef = null }) {
+async function ensureUpstreamRegistration({ id, source, provider = "auto", root = null, defaultRef = null, purpose = "register" }) {
   const requestedId = normalizeOptionalText(id);
   const normalized = await createUpstreamFromSourceInput({
     id: requestedId,
@@ -141,6 +141,13 @@ async function ensureUpstreamRegistration({ id, source, provider = "auto", root 
   const editable = await loadUpstreamsConfig();
   const existing = editable.config.upstreams.find((item) => upstreamsMatch(item, normalized));
   if (existing) {
+    // Without this, re-adding a known source (including a built-in upstream) exited silently.
+    const renameNote = requestedId && requestedId !== existing.id ? `; '${requestedId}' was not created` : "";
+    logInfo(
+      purpose === "register"
+        ? `Source is already registered as upstream '${existing.id}'${renameNote}.`
+        : `Using existing upstream '${existing.id}' for this source${renameNote}.`
+    );
     return existing;
   }
   if (requestedId && editable.byId.has(requestedId)) {
@@ -277,7 +284,8 @@ export async function cmdProfileAddSkill({
       source,
       provider,
       root,
-      defaultRef: ref
+      defaultRef: ref,
+      purpose: "attach"
     });
   } else {
     const upstreams = await loadUpstreamsConfig();

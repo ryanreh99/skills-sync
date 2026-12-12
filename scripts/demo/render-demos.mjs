@@ -54,7 +54,7 @@ function redact(text, home) {
   return result;
 }
 
-function runCli(sandbox, args) {
+function runCli(sandbox, args, expectedStatus = 0) {
   const capturePath = path.join(sandbox.root, "capture.txt");
   const fd = fs.openSync(capturePath, "w");
   const result = spawnSync(process.execPath, [entryPoint, ...args], {
@@ -64,8 +64,8 @@ function runCli(sandbox, args) {
   });
   fs.closeSync(fd);
   const output = fs.readFileSync(capturePath, "utf8");
-  if (result.status !== 0) {
-    throw new Error(`skills-sync ${args.join(" ")} exited ${result.status}:\n${output}`);
+  if (result.status !== expectedStatus) {
+    throw new Error(`skills-sync ${args.join(" ")} exited ${result.status} (expected ${expectedStatus}):\n${output}`);
   }
   return redact(output, sandbox.home);
 }
@@ -76,6 +76,8 @@ function quoteArg(value) {
 
 // Step helpers used by the scenarios below.
 const cli = (...args) => ({ kind: "cli", args });
+// A step that is expected to fail, such as drift reported on purpose.
+const cliExpecting = (expectedStatus, ...args) => ({ kind: "cli", args, expectedStatus });
 const shell = (text, action) => ({ kind: "shell", text, action });
 const comment = (text) => ({ kind: "comment", text });
 
@@ -115,7 +117,7 @@ const SCENARIOS = {
       shell('echo "- skip tests on Fridays" >> ~/.claude/CLAUDE.md', (sandbox) => {
         fs.appendFileSync(path.join(sandbox.home, ".claude", "CLAUDE.md"), "- skip tests on Fridays\n");
       }),
-      cli("agents", "drift", "--dry-run", "--entities", "instructions"),
+      cliExpecting(1, "agents", "drift", "--dry-run", "--entities", "instructions"),
       comment("# sync backs up the edit and restores the managed copy"),
       cli("sync"),
       cli("agents", "drift", "--dry-run", "--entities", "instructions")
@@ -155,7 +157,7 @@ function recordScenario(name, scenario, { print }) {
         step.action(sandbox);
         timelineSteps.push({ type: "prompt", text: step.text, output: "", holdMs: 500 });
       } else {
-        const output = runCli(sandbox, step.args);
+        const output = runCli(sandbox, step.args, step.expectedStatus ?? 0);
         timelineSteps.push({ type: "prompt", text: ["skills-sync", ...step.args.map(quoteArg)].join(" "), output });
       }
     }

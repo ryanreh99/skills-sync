@@ -365,8 +365,12 @@ export async function cmdInit({ seed = false, dryRun = false, profile = null } =
     logInfo(`Default profile remains '${defaultProfileResult.defaultProfile}'.`);
   }
   process.stdout.write("\n");
+  // Only suggest `use` when the initialized profile did not become the default.
+  const nextSteps = [
+    ...(defaultProfileResult.defaultProfile === selectedProfile ? [] : [`use ${selectedProfile}`]),
+    "sync",
+    "doctor"
+  ];
   process.stdout.write("Next steps:\n");
-  process.stdout.write(`  1) Run: use ${selectedProfile}\n`);
-  process.stdout.write("  2) Run: sync\n");
-  process.stdout.write("  3) Run: doctor\n");
+  nextSteps.forEach((step, index) => process.stdout.write(`  ${index + 1}) Run: ${step}\n`));
 }
