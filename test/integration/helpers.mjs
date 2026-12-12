@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
+import { mkdtempSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -8,7 +9,14 @@ const __dirname = path.dirname(__filename);
 
 export const repoRoot = path.resolve(__dirname, "..", "..");
 export const cliPath = path.join(repoRoot, "dist", "index.js");
-export const testHomePath = path.join(repoRoot, ".tmp-test-home");
+// Each run gets its own root so concurrent runs (other checkouts' agents,
+// parallel stages) never share writable state. It lives under the repo, not
+// os.tmpdir(), so the upstream cache can be renamed in and out on one volume.
+export const testRunRoot = mkdtempSync(path.join(repoRoot, ".tmp-test-run-"));
+export const testHomePath = path.join(testRunRoot, "home");
+export const testRuntimePath = path.join(testRunRoot, "runtime");
+// Pool of upstream git clone slots persisted between runs; see run.mjs.
+export const upstreamCacheStorePath = path.join(repoRoot, ".tmp-test-cache", "upstreams");
 export const localOverridesPath = path.join(testHomePath, "workspace");
 export const distPath = path.join(testHomePath, "internal");
 
@@ -107,34 +115,6 @@ export async function countDiscoverableSkills(skillsRoot) {
     }
   }
   return count;
-}
-
-/**
- * Moves fromPath to toPath (removing toPath first if it exists).
- * Returns true if fromPath existed and was moved.
- *
- * Falls back to fs.cp + fs.rm when fs.rename is blocked by Windows file
- * watchers (EPERM) or cross-device moves (EXDEV). The copy uses
- * dereference:true so that junctions / symlinks are materialized as regular
- * files/directories in the destination.
- */
-export async function movePathIfExists(fromPath, toPath) {
-  if (!(await pathExists(fromPath))) {
-    return false;
-  }
-  if (await pathExists(toPath)) {
-    await fs.rm(toPath, { recursive: true, force: true });
-  }
-  try {
-    await fs.rename(fromPath, toPath);
-  } catch (err) {
-    if (err.code !== "EPERM" && err.code !== "EXDEV") {
-      throw err;
-    }
-    await fs.cp(fromPath, toPath, { recursive: true, dereference: true });
-    await fs.rm(fromPath, { recursive: true, force: true });
-  }
-  return true;
 }
 
 /**

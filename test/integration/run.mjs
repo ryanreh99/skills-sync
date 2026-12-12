@@ -3,14 +3,15 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import {
   repoRoot,
+  testRunRoot,
   testHomePath,
+  testRuntimePath,
+  upstreamCacheStorePath,
   localOverridesPath,
   distPath,
-  runCli,
-  movePathIfExists,
-  listBackupDirs
+  runCli
 } from "./helpers.mjs";
-import { writeTargetsOverride, seedUserConfigs } from "./fixtures.mjs";
+import { writeTargetsOverride, seedUserConfigs, seedRuntimeGroupPack } from "./fixtures.mjs";
 import * as suiteInit from "./suites/init.mjs";
 import * as suiteBuild from "./suites/build.mjs";
 import * as suiteProfiles from "./suites/profiles.mjs";
@@ -27,9 +28,10 @@ import * as suiteDoctor from "./suites/doctor.mjs";
 import * as suiteSync from "./suites/sync.mjs";
 import * as suiteInstructions from "./suites/instructions.mjs";
 
-const runtimePath = path.join(repoRoot, ".tmp-test-runtime");
-const localBackupPath = path.join(testHomePath, ".tmp-test-workspace-backup");
-const distBackupPath = path.join(testHomePath, ".tmp-test-runtime-internal-backup");
+const runtimePath = testRuntimePath;
+const upstreamCachePath = path.join(testHomePath, "upstreams_cache");
+// Concurrent groups each need their own clone set; see claimUpstreamCache.
+const CACHE_SLOTS = 6;
 
 const ctx = {
   repoRoot,
@@ -40,82 +42,165 @@ const ctx = {
 
 async function runSuite(name, fn) {
   process.stdout.write(`[tests] Running suite: ${name}\n`);
+  const startedAt = performance.now();
   await fn();
+  process.stdout.write(`[tests]   ${name}: ${((performance.now() - startedAt) / 1000).toFixed(1)}s\n`);
+}
+
+/**
+ * Renames a directory, returning false instead of throwing when the source is
+ * missing or the rename is refused (destination taken by another run, Windows
+ * EPERM/EBUSY). A failed claim only means a cold cache, never a failed run.
+ */
+async function tryRename(fromPath, toPath) {
+  try {
+    await fs.mkdir(path.dirname(toPath), { recursive: true });
+    await fs.rename(fromPath, toPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function loadSeedUpstreamIds() {
+  const seedPath = path.join(repoRoot, "src", "assets", "seed", "upstreams.json");
+  const seed = JSON.parse(await fs.readFile(seedPath, "utf8"));
+  return seed.upstreams.filter((upstream) => upstream.type === "git").map((upstream) => upstream.id);
+}
+
+/**
+ * Upstream git clones persist between runs in a pool of slots under
+ * .tmp-test-cache, so builds only fetch instead of cloning (~35s cold).
+ * A slot is claimed by renaming it into this run's home; rename is atomic, so
+ * concurrent groups (test/run-all.mjs) never share one. Returns the slot or null.
+ */
+async function claimUpstreamCache() {
+  for (let slot = 0; slot < CACHE_SLOTS; slot += 1) {
+    if (await tryRename(path.join(upstreamCacheStorePath, String(slot)), upstreamCachePath)) {
+      return slot;
+    }
+  }
+  return null;
+}
+
+/**
+ * Returns this run's clones to the first free slot. Only seed upstreams are
+ * kept: test-local upstreams point at fixture repos inside this run's root,
+ * which is deleted afterwards.
+ */
+async function releaseUpstreamCache() {
+  const entries = await fs.readdir(upstreamCachePath).catch(() => null);
+  if (!entries) {
+    return;
+  }
+  const seedUpstreamIds = await loadSeedUpstreamIds();
+  for (const entry of entries) {
+    if (!seedUpstreamIds.includes(entry)) {
+      await fs.rm(path.join(upstreamCachePath, entry), { recursive: true, force: true });
+    }
+  }
+  for (let slot = 0; slot < CACHE_SLOTS; slot += 1) {
+    if (await tryRename(upstreamCachePath, path.join(upstreamCacheStorePath, String(slot)))) {
+      return;
+    }
+  }
 }
 
 async function runTests() {
-  const beforeBackups = new Set(await listBackupDirs());
-  const hadLocalOverrides = await movePathIfExists(localOverridesPath, localBackupPath);
-  const hadDist = await movePathIfExists(distPath, distBackupPath);
-
-  await fs.rm(runtimePath, { recursive: true, force: true });
+  await fs.mkdir(testHomePath, { recursive: true });
+  // SKILLS_SYNC_TEST_COLD_CACHE=1 exercises first-clone behaviour end to end.
+  const coldRequested = process.env.SKILLS_SYNC_TEST_COLD_CACHE === "1";
+  const slot = coldRequested ? null : await claimUpstreamCache();
+  process.stdout.write(
+    `[tests] Upstream cache: ${slot === null ? "cold" : `warm (slot ${slot})`} in ${path.relative(repoRoot, testRunRoot)}\n`
+  );
 
   try {
-    // Phase 1: scaffold and basic build output
-    await runSuite("init", () => suiteInit.run(ctx));
-
-    // Phase 2: build lock-mode behaviour (workspace exists from init --seed)
-    await runSuite("build", () => suiteBuild.run(ctx));
-
-    // Phase 3: profile management commands
-    await runSuite("profiles (use/current/ls/new/remove)", () => suiteProfiles.run(ctx));
-
-    // Phase 3b: profile/upstream mutation and inventory commands
-    await runSuite("manage (profile/upstream inventory + mutations)", () => suiteManage.run(ctx));
-
-    // Phase 4: upstream-list and search
-    await runSuite("list skills", () => suiteList.run(ctx));
-    await runSuite("search skills", () => suiteSearch.run(ctx));
-
-    // Phase 5: standalone informational commands
-    await runSuite("detect", () => suiteDetect.run(ctx));
-    await runSuite("help", () => suiteHelp.run(ctx));
-
-    // Phase 6: unknown/removed command rejection
-    await runSuite("unknown commands", () => suiteUnknown.run(ctx));
-
-    // Phase 7: integration - wire up test-scoped targets, seed user configs, rebuild
-    await writeTargetsOverride(localOverridesPath, runtimePath);
-    await seedUserConfigs(runtimePath);
-    runCli(["build", "--profile", "personal"]);
-
-    // Phase 8: apply / unlink integration (depends on Phase 7 build)
-    await runSuite("apply", () => suiteApply.run(ctx));
-    await runSuite("agent inventory/drift", () => suiteAgent.run(ctx));
-    await runSuite("unlink", () => suiteUnlink.run(ctx));
-
-    // Phase 9: doctor (depends on runtime artifacts from Phase 7)
-    await runSuite("doctor", () => suiteDoctor.run(ctx));
-
-    // Phase 10: sync UX and mutation auto-sync behaviour
-    await runSuite("sync", () => suiteSync.run(ctx));
-
-    // Phase 11: global instructions surface, Claude hook target, remove-mcp shadow handling
-    await runSuite("instructions", () => suiteInstructions.run(ctx));
-
-  } finally {
-    await fs.rm(localOverridesPath, { recursive: true, force: true });
-    await fs.rm(distPath, { recursive: true, force: true });
-    await fs.rm(runtimePath, { recursive: true, force: true });
-
-    if (hadLocalOverrides) {
-      await fs.rename(localBackupPath, localOverridesPath);
-    } else {
-      await fs.rm(localBackupPath, { recursive: true, force: true });
+    // SKILLS_SYNC_TEST_GROUP splits the chain so test/run-all.mjs can run the
+    // halves concurrently, each in its own run root:
+    //   commands     - phases 1-6 except manage (init, build, profiles, list, ...)
+    //   manage       - phase 3b, from a seeded workspace with a lockfile
+    //   runtime      - phases 8-9 (apply, agent drift, unlink, doctor)
+    //   sync         - phase 10
+    //   instructions - phase 11
+    // The last three start from a seeded workspace plus the Phase 7 build.
+    // Unset runs everything in order in one root, as before.
+    const group = process.env.SKILLS_SYNC_TEST_GROUP ?? "all";
+    const groups = ["commands", "manage", "runtime", "sync", "instructions"];
+    if (group !== "all" && !groups.includes(group)) {
+      throw new Error(`Unknown SKILLS_SYNC_TEST_GROUP '${group}'. Use one of: ${groups.join(", ")}.`);
     }
-    if (hadDist) {
-      await fs.rename(distBackupPath, distPath);
-    } else {
-      await fs.rm(distBackupPath, { recursive: true, force: true });
-    }
+    const runs = (name) => group === "all" || group === name;
 
-    const afterBackups = await listBackupDirs();
-    for (const folder of afterBackups) {
-      if (!beforeBackups.has(folder)) {
-        await fs.rm(path.join(testHomePath, folder), { recursive: true, force: true });
+    if (runs("commands")) {
+      // Phase 1: scaffold and basic build output
+      await runSuite("init", () => suiteInit.run(ctx));
+
+      // Phase 2: build lock-mode behaviour (workspace exists from init --seed)
+      await runSuite("build", () => suiteBuild.run(ctx));
+
+      // Phase 3: profile management commands
+      await runSuite("profiles (use/current/ls/new/remove)", () => suiteProfiles.run(ctx));
+
+      if (group === "all") {
+        // Phase 3b: profile/upstream mutation and inventory commands
+        await runSuite("manage (profile/upstream inventory + mutations)", () => suiteManage.run(ctx));
       }
+
+      // Phase 4: upstream-list and search
+      await runSuite("list skills", () => suiteList.run(ctx));
+      await runSuite("search skills", () => suiteSearch.run(ctx));
+
+      // Phase 5: standalone informational commands
+      await runSuite("detect", () => suiteDetect.run(ctx));
+      await runSuite("help", () => suiteHelp.run(ctx));
+
+      // Phase 6: unknown/removed command rejection
+      await runSuite("unknown commands", () => suiteUnknown.run(ctx));
+    } else if (group === "manage") {
+      // Standalone manage group: the seeded, locked workspace phases 1-3 leave.
+      runCli(["init", "--seed"]);
+      runCli(["use", "personal"]);
+      runCli(["build", "--profile", "personal", "--lock=write"]);
+      await runSuite("manage (profile/upstream inventory + mutations)", () => suiteManage.run(ctx));
+    } else {
+      // Standalone runtime groups: the seeded workspace phases 1-6 would leave.
+      runCli(["init", "--seed"]);
+      runCli(["use", "personal"]);
+      await seedRuntimeGroupPack(localOverridesPath);
     }
-    await fs.rm(testHomePath, { recursive: true, force: true });
+
+    if (!["commands", "manage"].includes(group)) {
+      // Phase 7: integration - wire up test-scoped targets, seed user configs, rebuild
+      await writeTargetsOverride(localOverridesPath, runtimePath);
+      await seedUserConfigs(runtimePath);
+      runCli(["build", "--profile", "personal"]);
+    }
+
+    if (runs("runtime")) {
+      // Phase 8: apply / unlink integration (depends on Phase 7 build)
+      await runSuite("apply", () => suiteApply.run(ctx));
+      await runSuite("agent inventory/drift", () => suiteAgent.run(ctx));
+      await runSuite("unlink", () => suiteUnlink.run(ctx));
+
+      // Phase 9: doctor (depends on runtime artifacts from Phase 7)
+      await runSuite("doctor", () => suiteDoctor.run(ctx));
+    }
+
+    if (runs("sync")) {
+      // Phase 10: sync UX and mutation auto-sync behaviour
+      await runSuite("sync", () => suiteSync.run(ctx));
+    }
+
+    if (runs("instructions")) {
+      // Phase 11: global instructions surface, Claude hook target, remove-mcp shadow handling
+      await runSuite("instructions", () => suiteInstructions.run(ctx));
+    }
+  } finally {
+    if (!coldRequested) {
+      await releaseUpstreamCache();
+    }
+    await fs.rm(testRunRoot, { recursive: true, force: true });
   }
 }
 

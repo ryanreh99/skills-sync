@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
+import { readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { expect, Key, test } from "@microsoft/tui-test";
@@ -11,7 +12,26 @@ import {
 
 const repoRoot = process.cwd();
 const cliPath = path.join(repoRoot, "dist", "index.js");
-const interactiveHome = path.join(repoRoot, ".tmp-tui-test-home");
+// One home per tui-test worker process: workers run in parallel and each one
+// seeds this module's fixture state on load.
+const interactiveHome = path.join(repoRoot, `.tmp-tui-test-home-${process.pid}`);
+process.on("exit", () => {
+  rmSync(interactiveHome, { recursive: true, force: true });
+});
+// tui-test may kill workers before "exit" fires; sweep homes of dead workers.
+for (const entry of readdirSync(repoRoot)) {
+  const match = /^\.tmp-tui-test-home-(\d+)$/.exec(entry);
+  if (!match) {
+    continue;
+  }
+  try {
+    process.kill(Number(match[1]), 0);
+  } catch (error) {
+    if (error.code === "ESRCH") {
+      rmSync(path.join(repoRoot, entry), { recursive: true, force: true });
+    }
+  }
+}
 const interactiveFixtureRoot = path.join(interactiveHome, "fixtures", "demo-skills");
 const CURSOR_GARBAGE_PATTERN = /\[\d+;\d+[A-Za-z]/;
 const ARROW_DOWN = "\u001b[B";
@@ -297,6 +317,9 @@ test("keeps a persistent transcript and supports transcript search", async ({ te
   await expect(terminal.getByText("Active: Transcript")).toBeVisible();
   terminal.keyPress("/");
   await expect(terminal.getByText("Filter")).toBeVisible();
+  // The search box's own hint only renders once it has focus; typing before
+  // that drops the keystrokes (seen as a flake under load).
+  await expect(terminal.getByText("Enter apply")).toBeVisible();
   terminal.submit("profile");
   await expect(terminal.getByText("search profile", { full: false })).toBeVisible();
 });

@@ -8,5 +8,5 @@ export default defineConfig({
   shellReadyTimeout: 15000,
   testMatch: "**/interactive.test.mjs",
   timeout: 60000,
-  workers: 1
+  workers: 4
 });

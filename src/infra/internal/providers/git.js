@@ -55,7 +55,7 @@ async function resolveRevision(upstream, options = {}) {
 
 async function checkoutRoot(upstream, options = {}) {
   const resolved = await resolveRevision(upstream, options);
-  const tracker = options.checkoutTracker ?? new Map();
+  const tracker = options.checkoutTracker;
   await checkoutCommit(resolved.repoPath, resolved.revision, tracker);
   const rootPath = upstream.root
     ? path.join(resolved.repoPath, upstream.root.split("/").join(path.sep))

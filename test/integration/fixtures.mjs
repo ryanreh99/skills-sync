@@ -144,6 +144,60 @@ export async function seedUserConfigs(runtimePath) {
 }
 
 /**
+ * Writes the personal-pack entries that the manage suite leaves behind and the
+ * runtime phases (apply, agent drift, sync, ...) assert on, so the runtime group
+ * can run in its own run root without replaying phases 1-6. Keep in step with
+ * the add-command / add-hook / add-mcp cases in suites/manage.mjs.
+ */
+export async function seedRuntimeGroupPack(localOverridesPath) {
+  const packRoot = path.join(localOverridesPath, "packs", "personal");
+  const writeJson = async (relativePath, value) => {
+    const target = path.join(packRoot, relativePath);
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.writeFile(target, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+  };
+
+  await writeJson(path.join("commands", "commands.json"), {
+    schemaVersion: 1,
+    commands: [
+      {
+        id: "unit-test-command",
+        name: "unit-test-command",
+        description: "Command fixture",
+        body: "Explain the current change set.",
+        args: [{ name: "context" }],
+        tags: ["fixture"]
+      }
+    ]
+  });
+  await writeJson(path.join("hooks", "hooks.json"), {
+    schemaVersion: 1,
+    hooks: [
+      {
+        id: "unit-test-hook",
+        name: "unit-test-hook",
+        event: "beforeTool",
+        action: { type: "shell", payload: "echo hook-fixture" }
+      }
+    ]
+  });
+
+  const serversPath = path.join(packRoot, "mcp", "servers.json");
+  const servers = JSON.parse(await fs.readFile(serversPath, "utf8"));
+  Object.assign(servers.servers, {
+    unit_test_atlassian_server: { url: "https://mcp.atlassian.com/v1/mcp" },
+    unit_test_dash_args_server: {
+      command: "npx",
+      args: ["-y", "example-mcp-server@latest", "--transport", "stdio"]
+    },
+    unit_test_env_server: { command: "node", args: ["run"], env: { MCP_TEST_HOME: "$HOME" } },
+    unit_test_http_server: { url: "https://example.com/mcp" },
+    unit_test_sse_server: { url: "https://example.com/sse", transport: "sse" }
+  });
+  await fs.writeFile(serversPath, `${JSON.stringify(servers, null, 2)}\n`, "utf8");
+}
+
+/**
  * Asserts that the JSON string contains managed MCP keys blended with the
  * pre-existing unmanaged keep_me key.
  */

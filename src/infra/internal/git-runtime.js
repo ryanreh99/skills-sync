@@ -80,6 +80,23 @@ export async function ensureGitAvailable() {
   checkedGitAvailability = true;
 }
 
+// Per-process memo of upstream cache state. Nothing in this process writes to
+// an upstream clone's worktree except checkoutCommit, and a commit object never
+// disappears once present, so both are safe to reuse until the clone is
+// recreated (see ensureUpstreamClone). Without this, a sync re-ran
+// `git checkout --force` and `git cat-file -e` once per selected skill.
+const checkedOutCommitByRepo = new Map();
+const availableCommits = new Set();
+
+function forgetRepoState(repoPath) {
+  checkedOutCommitByRepo.delete(repoPath);
+  for (const key of availableCommits) {
+    if (key.startsWith(`${repoPath}\0`)) {
+      availableCommits.delete(key);
+    }
+  }
+}
+
 export function getUpstreamRepoPath(upstreamId) {
   return path.join(CACHE_ROOT, upstreamId);
 }
@@ -89,6 +106,7 @@ export async function ensureUpstreamClone(upstream) {
   const repoPath = getUpstreamRepoPath(upstream.id);
   const gitDir = path.join(repoPath, ".git");
   if (!(await fs.pathExists(gitDir))) {
+    forgetRepoState(repoPath);
     await fs.ensureDir(path.dirname(repoPath));
     await runGit(["clone", "--filter=blob:none", "--no-checkout", upstream.repo, repoPath]);
   }
@@ -126,11 +144,16 @@ export async function fetchRefAndResolveCommit(repoPath, ref, options = {}) {
 }
 
 export async function ensureCommitAvailable(repoPath, commit) {
+  const memoKey = `${repoPath}\0${commit}`;
+  if (availableCommits.has(memoKey)) {
+    return;
+  }
   let available = await runGit(["cat-file", "-e", `${commit}^{commit}`], {
     cwd: repoPath,
     allowFailure: true
   });
   if (available !== null) {
+    availableCommits.add(memoKey);
     return;
   }
 
@@ -142,6 +165,7 @@ export async function ensureCommitAvailable(repoPath, commit) {
   if (available === null) {
     throw new Error(`Commit '${commit}' is not available in upstream cache '${repoPath}'.`);
   }
+  availableCommits.add(memoKey);
 }
 
 export async function getCommitObjectType(repoPath, commit, repoRelativePath) {
@@ -154,12 +178,19 @@ export async function getCommitObjectType(repoPath, commit, repoRelativePath) {
   return type;
 }
 
-export async function checkoutCommit(repoPath, commit, checkoutTracker) {
+export async function checkoutCommit(repoPath, commit, checkoutTracker = checkedOutCommitByRepo) {
   const existing = checkoutTracker.get(repoPath);
   if (existing && existing === commit) {
     return;
   }
-  await runGit(["checkout", "--force", commit], { cwd: repoPath });
+  // A detached HEAD file holds the bare commit id. skills-sync owns the cache
+  // worktree and only ever changes it here, so a matching HEAD means a previous
+  // command already checked this commit out; skip the git process (and on
+  // large upstreams, the index walk).
+  const head = await fs.readFile(path.join(repoPath, ".git", "HEAD"), "utf8").catch(() => "");
+  if (head.trim() !== commit) {
+    await runGit(["checkout", "--force", commit], { cwd: repoPath });
+  }
   checkoutTracker.set(repoPath, commit);
 }
 
