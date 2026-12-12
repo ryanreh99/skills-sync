@@ -21,6 +21,7 @@ export async function runSyncProfileUseCase({
   shouldBuild = true,
   dryRun = false,
   entities = null,
+  agents = null,
   resolveMissingProfile = null
 } = {}) {
   let resolvedProfile = normalizeOptionalText(profileName) ?? await readDefaultProfile();
@@ -39,10 +40,11 @@ export async function runSyncProfileUseCase({
   if (dryRun) {
     return applyBindings(applyProfile, {
       dryRun: true,
-      entities
+      entities,
+      agents
     });
   }
-  return cmdApply(applyProfile, { entities });
+  return cmdApply(applyProfile, { entities, agents });
 }
 
 export async function runPostMutationSyncUseCase({

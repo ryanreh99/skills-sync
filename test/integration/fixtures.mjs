@@ -10,6 +10,7 @@ export async function writeTargetsOverride(localOverridesPath, runtimePath) {
   const overridePath = path.join(localOverridesPath, "manifests", "targets.override.json");
   const override = {
     codex: {
+      homeDir: path.join(runtimePath, ".codex"),
       skillsDir: path.join(runtimePath, ".codex", "skills", "vendor_imports"),
       commandsDir: path.join(runtimePath, ".codex", "skills", "vendor_imports", "commands"),
       mcpConfig: path.join(runtimePath, ".codex", "config.toml"),
@@ -18,6 +19,7 @@ export async function writeTargetsOverride(localOverridesPath, runtimePath) {
       hasNonMcpConfig: true
     },
     claude: {
+      homeDir: path.join(runtimePath, ".claude"),
       skillsDir: path.join(runtimePath, ".claude", "skills"),
       commandsDir: path.join(runtimePath, ".claude", "commands"),
       mcpConfig: path.join(runtimePath, ".claude.json"),
@@ -27,6 +29,7 @@ export async function writeTargetsOverride(localOverridesPath, runtimePath) {
       hasNonHookConfig: true
     },
     cursor: {
+      homeDir: path.join(runtimePath, ".cursor"),
       skillsDir: path.join(runtimePath, ".cursor", "skills"),
       commandsDir: path.join(runtimePath, ".cursor", "commands"),
       mcpConfig: path.join(runtimePath, ".cursor", "mcp.json"),
@@ -34,6 +37,7 @@ export async function writeTargetsOverride(localOverridesPath, runtimePath) {
       hasNonMcpConfig: false
     },
     copilot: {
+      homeDir: path.join(runtimePath, ".copilot"),
       skillsDir: path.join(runtimePath, ".copilot", "skills"),
       commandsDir: path.join(runtimePath, ".copilot", "commands"),
       mcpConfig: path.join(runtimePath, ".copilot", "mcp-config.json"),
@@ -42,6 +46,7 @@ export async function writeTargetsOverride(localOverridesPath, runtimePath) {
       hasNonMcpConfig: false
     },
     gemini: {
+      homeDir: path.join(runtimePath, ".gemini"),
       skillsDir: path.join(runtimePath, ".gemini", "skills"),
       commandsDir: path.join(runtimePath, ".gemini", "commands"),
       mcpConfig: path.join(runtimePath, ".gemini", "settings.json"),

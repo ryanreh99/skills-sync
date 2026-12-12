@@ -6,6 +6,19 @@
     "adapter": "copilot",
     "projectionVersion": 1
   },
+  "detection": {
+    "targets": {
+      "windows": {
+        "homeDir": "%USERPROFILE%\\\\.copilot"
+      },
+      "macos": {
+        "homeDir": "$HOME/.copilot"
+      },
+      "linux": {
+        "homeDir": "$HOME/.copilot"
+      }
+    }
+  },
   "skills": {
     "internalDir": ".copilot/skills",
     "bindMode": "root",

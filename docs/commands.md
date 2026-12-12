@@ -14,7 +14,7 @@ When TTY features are unavailable, use normal CLI commands directly instead of s
 ## Root Commands
 
 - `init [--seed] [--dry-run] [--profile <name>]`
-- `sync [--profile <name>] [--entities <comma-list>] [--dry-run]`
+- `sync [--profile <name>] [--entities <comma-list>] [--agents <comma-list>] [--dry-run]`
 - `unlink [--entities <comma-list>] [--dry-run]`
 - `doctor [--profile <name>]`
 - `doctor --memory [--format text|json]` (read-only cross-agent memory parity check)
@@ -120,6 +120,7 @@ Default manifest path: `workspace/skills-sync.manifest.json`
 - `use [name]` and `new [name]` default to `personal`
 - `sync` and `doctor` can omit `--profile` when a default profile is set
 - `sync`, `detect`, `list agents`, `agents inventory`, and `agents drift` always operate across all managed agents; use `--entities` when you only want a surface-level slice
+- `sync` skips agents that are not installed and says so (`Skipped cursor: not installed (...)`). An agent counts as installed when skills-sync already manages it, or when its home directory (`~/.codex`, `~/.claude`, `~/.cursor`, `~/.copilot`, `~/.gemini`) holds a file the agent wrote. Empty folders, `*.skills-sync-backup-*` files and the empty config shells `unlink` leaves behind do not count. `sync --agents <id>` syncs an agent regardless; after that it is managed and keeps syncing until `unlink --agents <id>`. `detect`, `list agents`, `agents inventory` (`installed`, `installReason`) and `agents drift` (`not installed`) use the same rule
 - `workspace/skills-sync.lock.json` is the canonical imported-source lockfile
 - `workspace/skills-sync.manifest.json` is the canonical whole-workspace manifest
 - `--entities` accepts `skills`, `commands`, `hooks`, `mcp`, and `instructions` for partial sync/apply/unlink/drift flows

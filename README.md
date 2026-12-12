@@ -30,9 +30,11 @@ skills-sync init                                  # create ~/.skills-sync/worksp
 skills-sync profile new-skill code-review         # scaffold a local skill
 skills-sync profile add-mcp github --url https://api.githubcopilot.com/mcp/ --transport http
 skills-sync sync --dry-run                        # preview every change
-skills-sync sync                                  # project into all detected agents
+skills-sync sync                                  # project into every installed agent
 skills-sync agents drift --dry-run                # confirm each agent matches
 ```
+
+`sync` only touches agents you have installed and names the ones it skips; `sync --agents cursor` includes one anyway.
 
 Prefer a starting point? `skills-sync init --seed` replaces the local workspace with a starter profile that imports skills from the built-in upstreams and defines a few MCP servers.
 

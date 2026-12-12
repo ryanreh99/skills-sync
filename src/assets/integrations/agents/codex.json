@@ -6,6 +6,19 @@
     "adapter": "codex",
     "projectionVersion": 1
   },
+  "detection": {
+    "targets": {
+      "windows": {
+        "homeDir": "%USERPROFILE%\\\\.codex"
+      },
+      "macos": {
+        "homeDir": "$HOME/.codex"
+      },
+      "linux": {
+        "homeDir": "$HOME/.codex"
+      }
+    }
+  },
   "skills": {
     "internalDir": ".codex/skills",
     "bindMode": "children",

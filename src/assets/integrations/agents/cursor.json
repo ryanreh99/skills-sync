@@ -6,6 +6,19 @@
     "adapter": "cursor",
     "projectionVersion": 1
   },
+  "detection": {
+    "targets": {
+      "windows": {
+        "homeDir": "%USERPROFILE%\\\\.cursor"
+      },
+      "macos": {
+        "homeDir": "$HOME/.cursor"
+      },
+      "linux": {
+        "homeDir": "$HOME/.cursor"
+      }
+    }
+  },
   "skills": {
     "internalDir": ".cursor/skills",
     "bindMode": "root",

@@ -839,6 +839,7 @@ async function cmdSync(profileName, options = {}) {
     shouldBuild: true,
     dryRun: options.dryRun === true,
     entities: options.entities,
+    agents: options.agents ?? null,
     resolveMissingProfile: () =>
       resolveRequiredTextOption({
         value: null,
@@ -930,10 +931,12 @@ function createProgram() {
     .option("--profile <name>", "profile name (falls back to default profile)")
     .option("--entities <entities>", "optional comma-separated entity filter: skills,mcp,commands,hooks,instructions")
     .option("--dry-run", "prepare runtime artifacts and preview sync changes without modifying agents")
+    .option("--agents <ids>", "comma-separated agents to sync even if not detected as installed (default: installed agents)")
     .action((options) =>
       cmdSync(options.profile, {
         dryRun: options.dryRun === true,
-        entities: options.entities
+        entities: options.entities,
+        agents: options.agents ?? null
       }));
 
   program
