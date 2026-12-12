@@ -323,6 +323,66 @@
       "items": {
         "type": "string"
       }
+    },
+    "detection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "targets"
+      ],
+      "description": "Where the agent keeps its own files. sync skips agents whose home directory is missing or holds only files skills-sync created.",
+      "properties": {
+        "targets": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "windows",
+            "macos",
+            "linux"
+          ],
+          "properties": {
+            "windows": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "homeDir"
+              ],
+              "properties": {
+                "homeDir": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "macos": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "homeDir"
+              ],
+              "properties": {
+                "homeDir": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "linux": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "homeDir"
+              ],
+              "properties": {
+                "homeDir": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "definitions": {

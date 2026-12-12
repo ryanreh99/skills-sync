@@ -188,6 +188,7 @@ The `instructions` section maps the pack's optional `instructions/AGENTS.md` to 
 | `config.order` | yes | Sort order when loading integrations. Lower comes first. |
 | `config.adapter` | yes | File name in `src/infra/agents/adapters/<adapter>.js` exporting `projectFromBundle()`. |
 | `config.projectionVersion` | yes | Bump when the adapter output contract changes and old projections should be treated as stale. |
+| `detection.targets.<os>.homeDir` | optional | The agent's own home directory (for example `$HOME/.codex`). `sync` skips the agent unless skills-sync already manages it or this directory holds a file the agent wrote. Use `$HOME` or `%USERPROFILE%` so test and demo sandboxes can redirect it. Without it the agent is always synced. |
 | `skills.internalDir` | yes | Generated runtime skills path under `~/.skills-sync/internal/`. |
 | `skills.bindMode` | yes | How generated skills are applied to the real agent location. `root` binds the projected root. `children` binds each child directory individually. |
 | `skills.targets.<os>.dir` | optional | Real per-OS skills location. Omit for agents with no managed skills target. |

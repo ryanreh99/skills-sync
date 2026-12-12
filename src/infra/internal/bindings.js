@@ -1,5 +1,6 @@
 import fs from "fs-extra";
 import path from "node:path";
+import { detectInstalledAgents } from "./agent-detection.js";
 import {
   LOCAL_OVERRIDES_ROOT,
   MANAGED_BY,
@@ -491,6 +492,29 @@ export async function applyBindings(profileName, options = {}) {
 
   const effectiveTargets = await loadEffectiveTargets(osName);
   const statePath = await getStatePath();
+  // Without an explicit --agents selection, only agents that are installed (or already managed)
+  // receive bindings. Managed agents always count, so skipping never removes existing bindings.
+  // This must read the state before the previous bindings are unlinked below.
+  let specAgents = selectedAgents;
+  if (!selectedAgents) {
+    const stateForDetection = (await fs.pathExists(statePath)) ? await fs.readJson(statePath).catch(() => null) : null;
+    const detection = await detectInstalledAgents({
+      integrations,
+      targets: effectiveTargets,
+      osName,
+      stateBindings: Array.isArray(stateForDetection?.bindings) ? stateForDetection.bindings : []
+    });
+    specAgents = new Set();
+    for (const integration of integrations) {
+      const result = detection.get(integration.id);
+      if (result?.installed !== false) {
+        specAgents.add(integration.id);
+      } else {
+        info(`Skipped ${integration.id}: not installed (${result.reason}). Run 'sync --agents ${integration.id}' to sync it anyway.`);
+      }
+    }
+  }
+
   let previousInstructionBindings = [];
   if (await fs.pathExists(statePath)) {
     const existingState = await fs.readJson(statePath).catch(() => null);
@@ -541,17 +565,17 @@ export async function applyBindings(profileName, options = {}) {
     integrations,
     effectiveTargets,
     runtimeInternalRoot,
-    selectedAgents,
+    specAgents,
     selectedEntities
   );
   const configSpecs = getConfigSpecs(
     integrations,
     effectiveTargets,
     runtimeInternalRoot,
-    selectedAgents,
+    specAgents,
     selectedEntities
   );
-  const instructionsSpecs = getInstructionsSpecs(integrations, effectiveTargets, selectedAgents, selectedEntities);
+  const instructionsSpecs = getInstructionsSpecs(integrations, effectiveTargets, specAgents, selectedEntities);
   const bundleInstructions = instructionsSpecs.length > 0 ? await readBundleInstructions(runtimeInternalRoot) : null;
   const bindings = [];
   const createdTargets = [];

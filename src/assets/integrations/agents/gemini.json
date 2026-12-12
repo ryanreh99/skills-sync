@@ -6,6 +6,19 @@
     "adapter": "gemini",
     "projectionVersion": 1
   },
+  "detection": {
+    "targets": {
+      "windows": {
+        "homeDir": "%USERPROFILE%\\\\.gemini"
+      },
+      "macos": {
+        "homeDir": "$HOME/.gemini"
+      },
+      "linux": {
+        "homeDir": "$HOME/.gemini"
+      }
+    }
+  },
   "skills": {
     "internalDir": ".gemini/skills",
     "bindMode": "root",

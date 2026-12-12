@@ -10,6 +10,7 @@ Features
 - `agents drift` text output reports each agent as `in sync`, `ok (N warnings)` or `drifted`, instead of flagging warnings-only agents as `attention`
 - Codex hooks: shell hooks now project into `~/.codex/hooks.json` as Claude-shaped `PreToolUse`/`PostToolUse`/`SessionStart`/`SessionEnd`/`UserPromptSubmit`/`Stop` groups, merged with any hooks you wrote yourself. Codex runs new or changed hooks only after they are trusted with `/hooks`
 - Hook `targets`: a hook can list the agents it applies to (`profile add-hook --agent <id>`, repeatable). Other agents receive nothing and report no warning, which keeps agent-specific hook scripts away from agents whose payloads they do not understand
+- `sync` skips agents that are not installed instead of writing config into every known agent's home. Installed means skills-sync already manages the agent, or its home directory (`~/.codex`, `~/.claude`, ...) holds a file the agent wrote; leftovers from skills-sync itself do not count. `sync --agents <id>` forces one. Already-managed agents keep syncing, so nothing is removed. `detect`, `list agents`, `agents inventory` (new `installReason`) and `agents drift` (`not installed`) share the rule
 - Added `list instructions`, `--entities instructions`, instructions inventory/drift reporting, a doctor check, and profile/workspace export support
 
 Fixes

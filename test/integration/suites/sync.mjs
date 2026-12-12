@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { pathExists, runCli } from "../helpers.mjs";
+import os from "node:os";
+import { pathExists, runCli, runCliWithInput } from "../helpers.mjs";
 
 /**
  * Tests for:
@@ -260,4 +261,57 @@ export async function run({ localOverridesPath, runtimePath }) {
     importedProfileName,
     "profile import should auto-sync the imported profile by default."
   );
+
+  // --- install detection: sync skips agents that are not installed, in an isolated HOME ---
+  const detectionHome = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-detect-"));
+  const detectionEnv = {
+    HOME: detectionHome,
+    USERPROFILE: detectionHome,
+    SKILLS_SYNC_HOME: path.join(detectionHome, ".skills-sync")
+  };
+  try {
+    await fs.mkdir(path.join(detectionHome, ".claude", "projects"), { recursive: true });
+    await fs.writeFile(path.join(detectionHome, ".claude", "projects", "session.json"), "{\"id\": 1}\n", "utf8");
+    // What unlink leaves behind: the folder and an empty MCP shell, nothing the agent wrote.
+    await fs.mkdir(path.join(detectionHome, ".cursor"), { recursive: true });
+    await fs.writeFile(path.join(detectionHome, ".cursor", "mcp.json"), "{ \"mcpServers\": {} }\n", "utf8");
+    runCliWithInput(["init"], { env: detectionEnv });
+    runCliWithInput(
+      ["profile", "add-mcp", "detect_probe", "--url", "https://example.invalid/mcp", "--transport", "http", "--no-sync"],
+      { env: detectionEnv }
+    );
+
+    const firstSync = runCliWithInput(["sync"], { env: detectionEnv });
+    assert.match(firstSync.stdout, /Skipped codex: not installed/, "sync should skip an agent with no home directory.");
+    assert.match(
+      firstSync.stdout,
+      /Skipped cursor: not installed/,
+      "sync should skip an agent whose home holds only empty shells skills-sync could have left."
+    );
+    assert.doesNotMatch(firstSync.stdout, /Skipped claude/, "sync should project into an agent with files of its own.");
+    assert.equal(await pathExists(path.join(detectionHome, ".codex")), false, "sync must not create a skipped agent's home.");
+
+    const inventory = JSON.parse(runCliWithInput(["agents", "inventory", "--format", "json"], { env: detectionEnv }).stdout);
+    const installedById = Object.fromEntries(inventory.agents.map((agent) => [agent.tool, agent.installed]));
+    assert.deepEqual(
+      installedById,
+      { codex: false, claude: true, cursor: false, copilot: false, gemini: false },
+      "inventory should use the same install detection as sync."
+    );
+
+    const driftOutput = runCliWithInput(["agents", "drift", "--dry-run"], { env: detectionEnv }).stdout;
+    assert.match(driftOutput, /not installed/, "drift should report skipped agents as not installed without failing.");
+
+    runCliWithInput(["sync", "--agents", "cursor"], { env: detectionEnv });
+    const cursorMcp = JSON.parse(await fs.readFile(path.join(detectionHome, ".cursor", "mcp.json"), "utf8"));
+    assert.equal(Boolean(cursorMcp.mcpServers?.detect_probe), true, "sync --agents should project into an undetected agent.");
+
+    const resync = runCliWithInput(["sync"], { env: detectionEnv });
+    assert.doesNotMatch(resync.stdout, /Skipped cursor/, "an agent skills-sync already manages must keep syncing.");
+    const cursorMcpAfter = JSON.parse(await fs.readFile(path.join(detectionHome, ".cursor", "mcp.json"), "utf8"));
+    assert.equal(Boolean(cursorMcpAfter.mcpServers?.detect_probe), true, "a plain sync must not remove a managed agent's bindings.");
+  } finally {
+    runCliWithInput(["unlink"], { env: detectionEnv });
+    await fs.rm(detectionHome, { recursive: true, force: true });
+  }
 }

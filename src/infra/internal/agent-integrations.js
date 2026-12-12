@@ -419,7 +419,20 @@ function coerceAgentIntegrationDocument(entry) {
     mcp: normalizeMcpSection(entry),
     hooks: normalizeHooksSection(entry),
     instructions: normalizeInstructionsSection(entry),
+    detection: normalizeDetectionSection(entry),
     notes: Array.isArray(entry?.notes) ? [...entry.notes] : []
+  };
+}
+
+function normalizeDetectionSection(entry) {
+  const targets = entry?.detection?.targets;
+  return {
+    targets: Object.fromEntries(
+      SUPPORTED_OS_NAMES.map((osName) => {
+        const homeDir = typeof targets?.[osName]?.homeDir === "string" ? targets[osName].homeDir.trim() : "";
+        return [osName, homeDir.length > 0 ? { homeDir } : {}];
+      })
+    )
   };
 }
 
@@ -448,7 +461,8 @@ export function normalizeAgentIntegrationEntry(entry) {
           ...(authored.hooks.targets[osName]?.config ? { hooksConfig: authored.hooks.targets[osName].config } : {}),
           ...(authored.instructions.kind !== "unsupported" && authored.instructions.targets[osName]?.file
             ? { instructionsFile: authored.instructions.targets[osName].file }
-            : {})
+            : {}),
+          ...(authored.detection.targets[osName]?.homeDir ? { homeDir: authored.detection.targets[osName].homeDir } : {})
         }
       ])
     ),
@@ -488,6 +502,7 @@ export function buildTargetsDocument(integrations, osName) {
       ...(integration.targets?.[osName]?.instructionsFile
         ? { instructionsFile: integration.targets[osName].instructionsFile }
         : {}),
+      ...(integration.targets?.[osName]?.homeDir ? { homeDir: integration.targets[osName].homeDir } : {}),
       hasNonMcpConfig: integration.hasNonMcpConfig === true,
       hasNonHookConfig: integration.hasNonHookConfig === true
     }])

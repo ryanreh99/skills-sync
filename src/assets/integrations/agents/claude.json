@@ -6,6 +6,19 @@
     "adapter": "claude",
     "projectionVersion": 1
   },
+  "detection": {
+    "targets": {
+      "windows": {
+        "homeDir": "%USERPROFILE%\\\\.claude"
+      },
+      "macos": {
+        "homeDir": "$HOME/.claude"
+      },
+      "linux": {
+        "homeDir": "$HOME/.claude"
+      }
+    }
+  },
   "skills": {
     "internalDir": ".claude/skills",
     "bindMode": "root",

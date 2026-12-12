@@ -21,6 +21,7 @@ import { normalizeMcpManifest } from "../src/infra/internal/config.js";
 import { createSourceIdentity, normalizeSourceInput, inferUpstreamIdFromSourceDescriptor } from "../src/infra/internal/source-normalization.js";
 import { buildCommandProjection } from "../src/infra/internal/commands.js";
 import { buildHookProjection } from "../src/infra/internal/hook-config.js";
+import { detectAgentInstall } from "../src/infra/internal/agent-detection.js";
 import {
   mergeCommandsDocuments,
   mergeHooksDocuments,
@@ -2223,5 +2224,41 @@ test("only approximate hook event mappings are reported as lossy", () => {
       .map((entry) => entry.hookId);
     assert.deepEqual(lossyIds, ["approx"], `${agentId}: only beforeAgent -> UserPromptSubmit is an approximation.`);
     assert.equal(Boolean(projection.projectedDocument.hooks.UserPromptSubmit), true);
+  }
+});
+
+test("detectAgentInstall ignores what skills-sync leaves behind and finds agent-written files", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-detect-unit-"));
+  try {
+    const osName = process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : "linux";
+    const missing = await detectAgentInstall({ homeDirRaw: path.join(root, ".absent"), osName });
+    assert.equal(missing.installed, false);
+    assert.match(missing.reason, /does not exist/);
+
+    const shells = path.join(root, ".shells");
+    await fs.mkdir(path.join(shells, "skills", "vendor_imports"), { recursive: true });
+    await fs.writeFile(path.join(shells, "config.toml"), "", "utf8");
+    await fs.writeFile(path.join(shells, "mcp.json"), "{\n  \"mcpServers\": {}\n}\n", "utf8");
+    await fs.writeFile(path.join(shells, "hooks.json"), "{ \"hooks\": {}, \"list\": [] }", "utf8");
+    await fs.writeFile(path.join(shells, "AGENTS.md.skills-sync-backup-20260101T000000Z"), "old notes", "utf8");
+    const onlyShells = await detectAgentInstall({ homeDirRaw: shells, osName });
+    assert.equal(onlyShells.installed, false, "empty shells, backups and empty folders are not evidence");
+    assert.match(onlyShells.reason, /no files written by the agent/);
+
+    const nested = path.join(root, ".nested");
+    await fs.mkdir(path.join(nested, "sessions", "2026"), { recursive: true });
+    await fs.writeFile(path.join(nested, "sessions", "2026", "rollout.jsonl"), "{}\n", "utf8");
+    await fs.writeFile(path.join(nested, "mcp.json"), "{ \"mcpServers\": {} }", "utf8");
+    assert.equal((await detectAgentInstall({ homeDirRaw: nested, osName })).installed, true);
+
+    const settings = path.join(root, ".settings");
+    await fs.mkdir(settings, { recursive: true });
+    await fs.writeFile(path.join(settings, "settings.json"), "{ \"theme\": \"dark\" }", "utf8");
+    assert.equal((await detectAgentInstall({ homeDirRaw: settings, osName })).installed, true, "a non-empty config is evidence");
+
+    assert.equal((await detectAgentInstall({ homeDirRaw: path.join(root, ".absent"), osName, managed: true })).installed, true);
+    assert.equal((await detectAgentInstall({ homeDirRaw: null, osName })).installed, true, "no detection path keeps syncing");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
   }
 });

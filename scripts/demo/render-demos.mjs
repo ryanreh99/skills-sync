@@ -24,8 +24,10 @@ const AGENT_DIRS = [".codex", ".claude", ".cursor", ".copilot", ".gemini"];
 function createSandbox(name) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), `skills-sync-demo-${name}-`));
   const home = path.join(root, "home");
+  // Stand in for installed agents: sync skips an agent whose home holds no files it wrote.
   for (const dir of AGENT_DIRS) {
     fs.mkdirSync(path.join(home, dir), { recursive: true });
+    fs.writeFileSync(path.join(home, dir, "installation.json"), "{ \"demo\": true }\n");
   }
   const env = { ...process.env };
   for (const key of Object.keys(env)) {

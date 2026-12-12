@@ -22,6 +22,7 @@ import {
   resolveAgentMcpConfigKind
 } from "./mcp-config.js";
 import { applyBindings } from "./bindings.js";
+import { detectInstalledAgents } from "./agent-detection.js";
 import { getStatePath } from "./bindings.js";
 import { loadAgentIntegrations } from "./agent-integrations.js";
 import { buildProfile } from "./build.js";
@@ -98,6 +99,15 @@ function normalizeManagedBindingNames(values) {
     }
   }
   return names;
+}
+
+async function loadStateBindings() {
+  const statePath = await getStatePath();
+  if (!(await fs.pathExists(statePath))) {
+    return [];
+  }
+  const state = await fs.readJson(statePath).catch(() => null);
+  return Array.isArray(state?.bindings) ? state.bindings : [];
 }
 
 async function loadManagedMcpNamesByTool() {
@@ -297,6 +307,13 @@ export async function collectAgentInventories({ agents } = {}) {
   const integrations = await loadAgentIntegrations();
   const managedMcpNamesByTool = await loadManagedMcpNamesByTool();
   const rows = buildAgentRows(osName, targets, integrations, new Set(selectedAgentIds));
+  // The same rule sync uses: managed by skills-sync, or the agent's home holds files it wrote.
+  const installDetection = await detectInstalledAgents({
+    integrations,
+    targets,
+    osName,
+    stateBindings: await loadStateBindings()
+  });
 
   const detailedRows = [];
   for (const row of rows) {
@@ -420,7 +437,8 @@ export async function collectAgentInventories({ agents } = {}) {
       hasMcpPath,
       hasHooksPath,
       hasInstructionsPath,
-      installed: hasSkillsPath || hasCommandsPath || hasMcpPath || hasHooksPath,
+      installed: installDetection.get(row.tool)?.installed ?? (hasSkillsPath || hasCommandsPath || hasMcpPath || hasHooksPath),
+      installReason: installDetection.get(row.tool)?.reason ?? null,
       inventory: {
         skills,
         skillDetails,
@@ -522,6 +540,34 @@ function formatInventoryStatus(agent) {
   return agent.installed ? success("detected", process.stdout) : warning("not detected", process.stdout);
 }
 
+function buildNotInstalledDriftRow(agent) {
+  const emptyDrift = () => ({ missing: [], extra: [], changed: [] });
+  return {
+    tool: agent.tool,
+    name: agent.name,
+    managedSurface: agent.managedSurface,
+    installed: false,
+    parseErrors: agent.parseErrors,
+    featureWarnings: 0,
+    classes: [],
+    drift: {
+      skills: emptyDrift(),
+      commands: emptyDrift(),
+      mcpServers: emptyDrift(),
+      hooks: emptyDrift(),
+      instructions: emptyDrift()
+    },
+    summary: {
+      missingTotal: 0,
+      extraTotal: 0,
+      changedTotal: 0,
+      parseErrors: agent.parseErrors.length,
+      featureWarnings: 0,
+      byClass: {}
+    }
+  };
+}
+
 function countWarningClasses(agent) {
   return (agent.classes ?? []).filter((item) => item.severity === "warning").length;
 }
@@ -536,11 +582,11 @@ function agentHasErrorDrift(agent) {
 // "drifted" matches the conditions that make `agents drift` exit 1. Warnings alone (extra
 // entries, surfaces the agent does not support) read as "ok" so real drift stands out.
 function formatDriftStatus(agent) {
+  if (!agent.installed) {
+    return muted("not installed", process.stdout);
+  }
   if (isAgentInSync(agent)) {
     return success("in sync", process.stdout);
-  }
-  if (!agent.installed) {
-    return warning("not detected", process.stdout);
   }
   if (agentHasErrorDrift(agent)) {
     return danger("drifted", process.stdout);
@@ -987,6 +1033,7 @@ function toPublicInventoryPayload(payload) {
       hasNonMcpConfig: agent.hasNonMcpConfig,
       hasNonHookConfig: agent.hasNonHookConfig,
       installed: agent.installed,
+      installReason: agent.installReason ?? null,
       hasSkillsPath: agent.hasSkillsPath,
       hasCommandsPath: agent.hasCommandsPath,
       hasMcpPath: agent.hasMcpPath,
@@ -1298,6 +1345,11 @@ export async function buildAgentDrift({ profile, agents, entities } = {}) {
     const resolvedDriftAgents = [];
     for (const candidate of driftAgents) {
       const { agent, integration } = candidate;
+      // sync skips agents that are not installed, so nothing is expected of them.
+      if (!agent.installed) {
+        resolvedDriftAgents.push(buildNotInstalledDriftRow(agent));
+        continue;
+      }
       const expectedSkillsByPath = await buildExpectedSkillMap(
         expectedInventory,
         integration,
