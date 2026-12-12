@@ -1,6 +1,6 @@
 ## 1.3.0
 
-Global agent instructions, a cross-agent memory parity doctor check, Claude hook/skill fixes, and MCP cleanup fixes.
+Global agent instructions, Codex hooks with per-hook agent targets, install-aware sync, a drift exit code for CI, a cross-agent memory parity doctor check, Claude hook/skill fixes, and MCP cleanup fixes.
 
 Features
 - Added the `instructions` surface: an optional `packs/<profile>/instructions/AGENTS.md` is copied to each agent's global instructions file (Codex `~/.codex/AGENTS.md`, Claude Code `~/.claude/CLAUDE.md`, Gemini CLI `~/.gemini/GEMINI.md`, Copilot CLI `~/.copilot/copilot-instructions.md`)
