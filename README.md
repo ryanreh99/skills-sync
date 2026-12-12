@@ -135,6 +135,27 @@ Hooks merge into the `hooks` key of `~/.claude/settings.json`, `~/.codex/hooks.j
 
 Profile mutations sync automatically. Pass `--no-sync` to batch several changes and sync once.
 
+## Agent skill
+
+[`skills/skills-sync/SKILL.md`](skills/skills-sync/SKILL.md) tells an agent when skills-sync fits a request and which commands to run.
+
+Claude Code:
+
+```text
+/plugin marketplace add ryanreh99/skills-sync
+/plugin install skills-sync@skills-sync
+```
+
+On Claude Code 2.1.275 or later one line does both: `/plugin install skills-sync --marketplace ryanreh99/skills-sync`.
+
+Other agents: import it into your profile and sync it everywhere,
+
+```bash
+skills-sync profile add-skill --source ryanreh99/skills-sync --path skills/skills-sync
+```
+
+or copy the `skills/skills-sync` folder into the agent's skills directory (for example `~/.codex/skills`).
+
 ## Documentation
 
 - [Command reference](https://github.com/ryanreh99/skills-sync/blob/main/docs/commands.md)

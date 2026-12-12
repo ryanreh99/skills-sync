@@ -1,0 +1,20 @@
+{
+  "name": "skills-sync",
+  "description": "Agent skill for skills-sync, the CLI that syncs skills, MCP servers, slash commands, hooks and global instructions across Claude Code, Codex, Cursor, Copilot and Gemini CLI.",
+  "owner": {
+    "name": "Ryan Rehman",
+    "url": "https://github.com/ryanreh99"
+  },
+  "plugins": [
+    {
+      "name": "skills-sync",
+      "source": "./",
+      "description": "Teaches the agent when and how to use skills-sync to keep one agent setup in sync across Claude Code, Codex, Cursor, Copilot and Gemini CLI.",
+      "category": "development",
+      "tags": ["skills", "mcp", "agents-md", "codex", "cursor", "gemini-cli", "copilot"],
+      "homepage": "https://github.com/ryanreh99/skills-sync",
+      "repository": "https://github.com/ryanreh99/skills-sync",
+      "license": "MIT"
+    }
+  ]
+}

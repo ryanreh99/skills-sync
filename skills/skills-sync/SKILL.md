@@ -1,0 +1,57 @@
+---
+name: skills-sync
+description: Keeps one set of agent skills, MCP servers, slash commands, hooks and global instructions (AGENTS.md, CLAUDE.md, GEMINI.md) in sync across Claude Code, Codex, Cursor, GitHub Copilot CLI and Gemini CLI using the skills-sync CLI (npm package @ryanreh99/skills-sync). Use when the user wants to share or reuse skills or MCP servers between coding agents, copy a Claude Code setup into Codex (or the reverse), keep CLAUDE.md and AGENTS.md aligned, stop agent configs drifting apart, switch between agents without losing their setup, or reproduce the same agent setup on a new machine.
+---
+
+# skills-sync
+
+skills-sync keeps one profile in a local workspace (`~/.skills-sync/workspace`) and projects it into each installed agent in that agent's native format: MCP servers as TOML for Codex and JSON for Claude Code, commands as Markdown or TOML files, global instructions as `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` or `copilot-instructions.md`. It reports surfaces an agent cannot read instead of guessing, and detects hand edits that make an agent drift from the profile.
+
+## When to use
+
+- The user runs two or more of Claude Code, Codex, Cursor, Copilot CLI or Gemini CLI and wants the same skills, MCP servers, commands, hooks or global instructions in each.
+- Agent configs have drifted apart and the user wants to see or repair the differences.
+- The user is moving to another agent, or alternating between agents, and wants to keep the setup.
+- The user is setting up a new machine and wants the same agent configuration as before.
+
+## When not to use
+
+- Only one agent is in use. Its own config files are simpler.
+- The rules are project-scoped and already live in a repository `AGENTS.md`. skills-sync manages user-level (global) configuration, not per-repository files.
+
+## Install
+
+Try it without installing (Node.js 20 or later):
+
+```bash
+npx @ryanreh99/skills-sync detect
+```
+
+Install globally:
+
+```bash
+npm install -g @ryanreh99/skills-sync
+```
+
+The package name is scoped; the installed command is `skills-sync`.
+
+## Core workflow
+
+```bash
+skills-sync init                                   # create ~/.skills-sync/workspace
+skills-sync detect                                 # which agents are installed
+skills-sync profile new-skill code-review          # scaffold a local skill
+skills-sync profile add-skill --source anthropics/skills --path skills/frontend-design   # or import one
+skills-sync profile add-mcp github --url https://api.githubcopilot.com/mcp/ --transport http
+skills-sync sync --dry-run                         # preview every change
+skills-sync sync                                   # project into every installed agent
+skills-sync agents drift --dry-run                 # report drift; exits 1 on missing or changed entries
+```
+
+- Global instructions: put one file at `~/.skills-sync/workspace/packs/<profile>/instructions/AGENTS.md`, then run `skills-sync sync`. An existing instructions file that skills-sync did not write is backed up first.
+- Commands and hooks: `skills-sync profile add-command <name> --body "<prompt>"` and `skills-sync profile add-hook <name> --event beforeTool --command "<shell command>"`.
+- Profile mutations (`add-skill`, `add-mcp`, `add-command`, `add-hook` and their `remove-` forms) sync automatically unless `--no-sync` is passed.
+- New machine: `skills-sync workspace export` writes `workspace/skills-sync.manifest.json`; on the other machine, `skills-sync workspace import --input <path>` then `skills-sync sync`.
+- Undo: `skills-sync unlink` removes everything skills-sync installed and restores instruction files it replaced.
+
+Run `skills-sync help` or see the command reference at https://github.com/ryanreh99/skills-sync/blob/main/docs/commands.md for every flag.
