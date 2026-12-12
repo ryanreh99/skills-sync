@@ -1,6 +1,6 @@
 {
   "name": "@ryanreh99/skills-sync",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Sync skills, MCP servers, slash commands, hooks and global instructions from one profile into Codex, Claude Code, Cursor, Copilot and Gemini CLI.",
   "keywords": [
     "ai",

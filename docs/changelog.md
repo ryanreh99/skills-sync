@@ -1,3 +1,10 @@
+## 1.3.1
+
+Hook merges no longer rewrite hooks you wrote yourself.
+
+Fixes
+- Syncing hooks into `~/.claude/settings.json`, `~/.codex/hooks.json` or `~/.gemini/settings.json` rebuilt every hook entry from the fields skills-sync models, so hand-written hooks lost fields such as `onFailure: "block"` and `statusMessage` (a fail-closed guard became fail-open), and a group whose handlers were all of a type skills-sync does not model (for example Codex `mcp_tool`) was dropped. Hooks skills-sync does not manage are now written back exactly as found, and a group a managed hook shadows is recorded and restored by `unlink` verbatim
+
 ## 1.3.0
 
 Global agent instructions, Codex hooks with per-hook agent targets, install-aware sync, a drift exit code for CI, a cross-agent memory parity doctor check, Claude hook/skill fixes, and MCP cleanup fixes.

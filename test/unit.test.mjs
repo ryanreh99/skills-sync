@@ -20,7 +20,7 @@ import { createEmptyImportLock } from "../src/infra/internal/import-lock.js";
 import { normalizeMcpManifest } from "../src/infra/internal/config.js";
 import { createSourceIdentity, normalizeSourceInput, inferUpstreamIdFromSourceDescriptor } from "../src/infra/internal/source-normalization.js";
 import { buildCommandProjection } from "../src/infra/internal/commands.js";
-import { buildHookProjection } from "../src/infra/internal/hook-config.js";
+import { applyManagedHookConfigForAgent, buildHookProjection, removeManagedHookConfig } from "../src/infra/internal/hook-config.js";
 import { detectAgentInstall } from "../src/infra/internal/agent-detection.js";
 import {
   mergeCommandsDocuments,
@@ -2258,6 +2258,47 @@ test("detectAgentInstall ignores what skills-sync leaves behind and finds agent-
 
     assert.equal((await detectAgentInstall({ homeDirRaw: path.join(root, ".absent"), osName, managed: true })).installed, true);
     assert.equal((await detectAgentInstall({ homeDirRaw: null, osName })).installed, true, "no detection path keeps syncing");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("managed hook merges keep hand-written hooks exactly as written through sync and unlink", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-hook-merge-"));
+  try {
+    const targetPath = path.join(root, "settings.json");
+    const guard = {
+      matcher: "Bash|PowerShell",
+      hooks: [{ type: "command", command: "python guard.py", timeout: 10, onFailure: "block", statusMessage: "Checking" }]
+    };
+    const mcpToolGroup = { hooks: [{ type: "mcp_tool", server: "audit", tool: "log_prompt" }] };
+    const shadowed = { hooks: [{ type: "command", command: "echo mine", onFailure: "block" }] };
+    const original = {
+      permissions: { allow: ["Bash(echo:*)"] },
+      hooks: { PreToolUse: [guard], UserPromptSubmit: [mcpToolGroup], SessionStart: [shadowed] }
+    };
+    await fs.writeFile(targetPath, `${JSON.stringify(original, null, 2)}\n`, "utf8");
+
+    const projectedHooks = {
+      hooks: {
+        PostToolUse: [{ matcher: "Write|Edit", hooks: [{ type: "command", command: "python mirror.py", timeout: 15 }] }],
+        SessionStart: [{ hooks: [{ type: "command", command: "echo managed" }] }]
+      }
+    };
+    const applied = await applyManagedHookConfigForAgent({ targetPath, projectedHooks });
+    const afterSync = JSON.parse(await fs.readFile(targetPath, "utf8"));
+    assert.deepEqual(afterSync.permissions, original.permissions, "non-hook settings survive");
+    assert.deepEqual(afterSync.hooks.PreToolUse, [guard], "onFailure and statusMessage survive a sync");
+    assert.deepEqual(afterSync.hooks.UserPromptSubmit, [mcpToolGroup], "groups with unmodelled handler types are kept");
+    assert.deepEqual(afterSync.hooks.SessionStart, projectedHooks.hooks.SessionStart, "managed group replaces the shadowed one");
+    assert.deepEqual(applied.shadowedHooks["SessionStart::"], shadowed, "the shadowed group is recorded verbatim");
+
+    await removeManagedHookConfig({ targetPath, managedKeys: applied.managedKeys, shadowedHooks: applied.shadowedHooks });
+    const afterUnlink = JSON.parse(await fs.readFile(targetPath, "utf8"));
+    assert.deepEqual(afterUnlink.hooks.PreToolUse, [guard]);
+    assert.deepEqual(afterUnlink.hooks.UserPromptSubmit, [mcpToolGroup]);
+    assert.deepEqual(afterUnlink.hooks.SessionStart, [shadowed], "unlink restores the shadowed group with its onFailure");
+    assert.equal(afterUnlink.hooks.PostToolUse, undefined, "unlink removes the managed group");
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }

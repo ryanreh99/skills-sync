@@ -105,7 +105,15 @@ export async function seedUserConfigs(runtimePath) {
   await fs.mkdir(path.join(runtimePath, ".claude"), { recursive: true });
   await fs.writeFile(
     path.join(runtimePath, ".claude", "settings.json"),
-    `${JSON.stringify({ permissions: { allow: ["Bash(echo:*)"] } }, null, 2)}\n`,
+    `${JSON.stringify(
+      {
+        permissions: { allow: ["Bash(echo:*)"] },
+        // A hand-written hook with fields skills-sync does not model; sync must leave it untouched.
+        hooks: { Stop: [{ hooks: [{ type: "command", command: "echo user-stop", onFailure: "block", statusMessage: "Wrapping up" }] }] }
+      },
+      null,
+      2
+    )}\n`,
     "utf8"
   );
   await fs.writeFile(

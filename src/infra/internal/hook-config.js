@@ -304,10 +304,16 @@ function buildGroupsDocument(groups) {
   const sortedGroups = [...groups].sort((left, right) => left.key.localeCompare(right.key));
   for (const group of sortedGroups) {
     const current = hooks[group.event] ?? [];
-    current.push({
-      ...(group.matcher ? { matcher: group.matcher } : {}),
-      hooks: group.hooks.map((hook) => cloneStructured(hook))
-    });
+    // Groups read from an agent's file are written back exactly as found, so fields skills-sync
+    // does not model (onFailure, statusMessage, mcp_tool handlers, ...) survive a sync.
+    current.push(
+      group.raw
+        ? cloneStructured(group.raw)
+        : {
+            ...(group.matcher ? { matcher: group.matcher } : {}),
+            hooks: group.hooks.map((hook) => cloneStructured(hook))
+          }
+    );
     hooks[group.event] = current;
   }
   return { hooks };
@@ -611,6 +617,24 @@ export async function projectHooksForAgent({ bundleHooksPath, runtimeHooksPath, 
   };
 }
 
+// Reads one matcher group from an agent's hook file. The normalized view drives comparison and
+// drift; `raw` keeps the group exactly as written so it can be written back unchanged. A group
+// with no handler skills-sync understands is kept as an opaque group instead of being dropped.
+function readHookGroup(event, rawGroup) {
+  if (!rawGroup || typeof rawGroup !== "object" || Array.isArray(rawGroup)) {
+    return null;
+  }
+  const raw = cloneStructured(rawGroup);
+  const normalized = normalizeHookGroup(event, rawGroup);
+  const matcher = normalized?.matcher ?? normalizeOptionalText(rawGroup.matcher);
+  return {
+    ...(normalized ?? { event, matcher, hooks: [], spec: raw }),
+    key: normalized?.key ?? `${event}::${matcher ?? ""}`,
+    raw,
+    signature: stableJsonStringify({ event, ...raw })
+  };
+}
+
 function parseHooksRoot(rootDocument) {
   const hooksRoot = rootDocument?.hooks;
   if (!hooksRoot || typeof hooksRoot !== "object" || Array.isArray(hooksRoot)) {
@@ -620,9 +644,9 @@ function parseHooksRoot(rootDocument) {
   for (const event of Object.keys(hooksRoot).sort((left, right) => left.localeCompare(right))) {
     const eventGroups = Array.isArray(hooksRoot[event]) ? hooksRoot[event] : [];
     for (const rawGroup of eventGroups) {
-      const normalized = normalizeHookGroup(event, rawGroup);
-      if (normalized) {
-        groups.push(normalized);
+      const group = readHookGroup(event, rawGroup);
+      if (group) {
+        groups.push(group);
       }
     }
   }
@@ -667,7 +691,7 @@ export async function applyManagedHookConfigForAgent({
   for (const group of projectedGroups) {
     const existing = mergedByKey.get(group.key);
     if (existing && existing.signature !== group.signature) {
-      shadowedHooks[group.key] = existing.spec;
+      shadowedHooks[group.key] = existing.raw ?? existing.spec;
     }
     mergedByKey.set(group.key, group);
   }
@@ -713,9 +737,9 @@ export async function removeManagedHookConfig(binding, options = {}) {
     : {};
   for (const [key, spec] of Object.entries(shadowedHooks)) {
     const event = normalizeOptionalText(spec?.event) ?? key.split("::")[0];
-    const normalized = normalizeHookGroup(event, spec);
-    if (normalized) {
-      remainingByKey.set(key, normalized);
+    const restored = readHookGroup(event, spec);
+    if (restored) {
+      remainingByKey.set(key, restored);
     }
   }
 

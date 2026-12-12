@@ -248,6 +248,11 @@ export async function run({ distPath, runtimePath }) {
     "Bash(echo:*)",
     "Claude hook merge should preserve unrelated settings.json keys."
   );
+  assert.deepEqual(
+    claudeSettingsDoc.hooks?.Stop,
+    [{ hooks: [{ type: "command", command: "echo user-stop", onFailure: "block", statusMessage: "Wrapping up" }] }],
+    "Claude hook merge should keep hand-written hooks verbatim, including fields skills-sync does not model."
+  );
   assert.equal(
     "hooks" in claudeRuntimeDoc,
     false,
