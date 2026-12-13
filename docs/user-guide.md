@@ -147,16 +147,24 @@ skills-sync profile new-skill review-helper --profile personal --frontmatter --i
 
 ## Workspace Manifests
 
-Export the current workspace:
+Export the current workspace config (deterministic, lock left out):
 
 ```bash
 skills-sync workspace export
+skills-sync workspace export --include-lock   # also carry pinned revisions
 ```
 
-Compare manifest vs live state:
+Compare manifest vs live state (exit 1 when config differs; a lock-only difference exits 0):
 
 ```bash
 skills-sync workspace diff --format json
+```
+
+Restore into a fresh workspace:
+
+```bash
+skills-sync workspace import --input backup.json --replace
+skills-sync sync
 ```
 
 Reconcile from a manifest:
@@ -175,7 +183,7 @@ Important workspace files:
 - `workspace/packs/<profile>/sources.json`: imported skill bindings for a profile
 - `workspace/packs/<profile>/mcp/servers.json`: MCP servers defined for a profile
 - `workspace/skills-sync.lock.json`: resolved imported-source state, revisions, content digests, projection metadata, refresh metadata, and eval state
-- `workspace/skills-sync.manifest.json`: exported whole-workspace state for restore or reconcile workflows
+- `workspace/skills-sync.manifest.json`: exported workspace config for restore or reconcile workflows, plus lock pins when exported with `--include-lock`
 - `workspace/state/active-profile.json`: current synced runtime state used by `unlink` and drift checks
 
 ## Interactive Shell

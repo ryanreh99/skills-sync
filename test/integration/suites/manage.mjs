@@ -933,8 +933,7 @@ export async function run({ localOverridesPath }) {
     false,
     "workspace export should not include removed sourcePolicy state."
   );
-  assert.equal(typeof workspaceManifest.workspace?.lock, "object", "workspace export should include lock state.");
-  assert.equal(workspaceManifest.workspace.lock?.schemaVersion, 3, "workspace export should include lock schemaVersion 3.");
+  assert.equal("lock" in (workspaceManifest.workspace ?? {}), false, "workspace export should leave the lock out by default.");
   const workspaceDiff = JSON.parse(runCli(["workspace", "diff", "--input", manifestPath, "--format", "json"]).stdout.trim());
   assert.deepEqual(workspaceDiff.profiles.onlyLeft, [], "workspace diff should be clean immediately after export.");
   assert.deepEqual(workspaceDiff.upstreams.onlyLeft, [], "workspace diff should report no upstream drift immediately after export.");
@@ -943,7 +942,8 @@ export async function run({ localOverridesPath }) {
     false,
     "workspace diff should not expose removed sourcePolicyChanged output."
   );
-  assert.equal(workspaceDiff.lockChanged, false, "workspace diff should compare lock state.");
+  assert.equal(workspaceDiff.configChanged, false, "workspace diff should report no config change immediately after export.");
+  assert.equal(workspaceDiff.lockCompared, false, "workspace diff should not compare a lock the manifest does not carry.");
   const workspaceDiffText = runCli(["workspace", "diff", "--input", manifestPath]).stdout;
   assert.equal(workspaceDiffText.includes("Workspace Diff"), true, "workspace diff text should render a section heading.");
   assert.equal(workspaceDiffText.includes("Lock Changed"), true, "workspace diff text should render labeled rows.");

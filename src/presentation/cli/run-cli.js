@@ -1725,15 +1725,25 @@ function createProgram() {
   const workspaceCommand = program.command("workspace").description("Manage full workspace manifests.");
   workspaceCommand
     .command("export")
-    .description("Export the current workspace state to a manifest file.")
+    .description(
+      "Export workspace config (default profile, upstreams, profiles and packs) to a deterministic manifest. " +
+        "Machine-local lock state is left out unless --include-lock is passed."
+    )
     .option("--output <path>", "output path (defaults to workspace/skills-sync.manifest.json)")
+    .option(
+      "--include-lock",
+      "also export lock pins (upstream, ref, resolvedRevision, source identity) so imports restore exact revisions; runtime fields are never exported"
+    )
     .action((options) =>
       cmdWorkspaceExport({
-        output: options.output
+        output: options.output,
+        includeLock: options.includeLock === true
       }));
   workspaceCommand
     .command("import")
-    .description("Import workspace state from a manifest file.")
+    .description(
+      "Import workspace state from a manifest file. A manifest without a lock keeps the local lock; run sync afterwards to rebuild it."
+    )
     .option("--input <path>", "manifest path (defaults to workspace/skills-sync.manifest.json)")
     .option("--replace", "replace existing local profiles when conflicts are found")
     .action((options) =>
@@ -1743,7 +1753,10 @@ function createProgram() {
       }));
   workspaceCommand
     .command("diff")
-    .description("Compare a manifest file to the current live workspace state.")
+    .description(
+      "Compare a manifest file to the live workspace. Reports config and lock changes separately; " +
+        "exits 1 when config differs and 0 when only lock pins differ."
+    )
     .option("--input <path>", "manifest path (defaults to workspace/skills-sync.manifest.json)")
     .option("--format <format>", "output format: text|json", "text")
     .action((options) =>
