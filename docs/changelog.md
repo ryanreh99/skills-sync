@@ -1,3 +1,13 @@
+## Unreleased
+
+Portable workspace backups.
+
+Changes
+- `workspace export` writes config only by default (default profile, upstreams, profiles and packs). The lock is machine-local state that changed on every sync, so it made two exports of the same config differ. `--include-lock` exports lock pins only (`upstream`, `ref`, `resolvedRevision`, `sourceIdentity`, `sourceDescriptor`), never import records, timestamps or `materializedAgents`
+- Export output is deterministic: object keys are sorted and profiles, upstreams, skill files and pins are sorted by identity, so the same config exports to identical bytes
+- `workspace import` of a manifest without a lock keeps the local lock instead of emptying it, and warns for each pinned import that has no lock pin. Manifests with a full lock from earlier versions still import
+- `workspace diff` reports config and lock changes separately (`configChanged`, `upstreamContentChanged`, `defaultProfileChanged`, `lockCompared`), compares lock pins rather than runtime fields, and exits 1 when config differs; a lock-only difference exits 0
+
 ## 1.3.1
 
 Hook merges no longer rewrite hooks you wrote yourself.

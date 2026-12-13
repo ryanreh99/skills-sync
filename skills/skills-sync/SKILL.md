@@ -51,7 +51,7 @@ skills-sync agents drift --dry-run                 # report drift; exits 1 on mi
 - Global instructions: put one file at `~/.skills-sync/workspace/packs/<profile>/instructions/AGENTS.md`, then run `skills-sync sync`. An existing instructions file that skills-sync did not write is backed up first.
 - Commands and hooks: `skills-sync profile add-command <name> --body "<prompt>"` and `skills-sync profile add-hook <name> --event beforeTool --command "<shell command>"`.
 - Profile mutations (`add-skill`, `add-mcp`, `add-command`, `add-hook` and their `remove-` forms) sync automatically unless `--no-sync` is passed.
-- New machine: `skills-sync workspace export` writes `workspace/skills-sync.manifest.json`; on the other machine, `skills-sync workspace import --input <path>` then `skills-sync sync`.
+- New machine or backup: `skills-sync workspace export` writes the workspace config to `workspace/skills-sync.manifest.json` (deterministic, lock left out; add `--include-lock` to carry pinned revisions); on the other machine, `skills-sync workspace import --input <path> --replace` then `skills-sync sync`. `skills-sync workspace diff --input <path>` exits 1 only when config differs.
 - Undo: `skills-sync unlink` removes everything skills-sync installed and restores instruction files it replaced.
 
 Run `skills-sync help` or see the command reference at https://github.com/ryanreh99/skills-sync/blob/main/docs/commands.md for every flag.

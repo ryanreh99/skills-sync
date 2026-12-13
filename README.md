@@ -128,12 +128,27 @@ Hooks merge into the `hooks` key of `~/.claude/settings.json`, `~/.codex/hooks.j
 | Compare two profiles | `skills-sync profile diff personal work` |
 | See what a profile contains | `skills-sync profile show`, `skills-sync list skills --detail full` |
 | See what agents have installed | `skills-sync agents inventory`, `skills-sync detect` |
-| Share a whole workspace | `skills-sync workspace export`, `skills-sync workspace sync --dry-run` |
+| Back up or share a whole workspace | `skills-sync workspace export`, `skills-sync workspace diff` (see below) |
 | Remove everything skills-sync installed | `skills-sync unlink` |
 | Check Claude memory against your instructions | `skills-sync doctor --memory` |
 | Browse interactively | `skills-sync shell` |
 
 Profile mutations sync automatically. Pass `--no-sync` to batch several changes and sync once.
+
+## Back up a workspace
+
+`workspace export` writes the workspace config to one JSON manifest: the default profile, upstreams, and every profile with its pack (sources, MCP servers, commands, hooks, skill files and instructions). Output is deterministic, with sorted keys and identity-sorted lists, so exporting the same config twice gives identical bytes and a backup diff shows only real changes.
+
+The lock (`skills-sync.lock.json`) is machine-local resolution state and is left out by default. Pass `--include-lock` to also export one pin per upstream ref (`upstream`, `ref`, `resolvedRevision`, `sourceIdentity`, `sourceDescriptor`) so pinned imports restore their exact revisions. Timestamps, content hashes and per-agent materialization records are never exported.
+
+```bash
+skills-sync workspace export --output backup.json                  # config only
+skills-sync workspace export --output backup.json --include-lock   # config and pinned revisions
+skills-sync workspace diff --input backup.json                     # exit 1 if config differs, 0 otherwise
+skills-sync workspace import --input backup.json --replace && skills-sync sync   # restore
+```
+
+A manifest without a lock leaves the local lock untouched, and `sync` rebuilds whatever is missing: floating imports resolve to their ref's current head. `import` warns about each pinned import that has no lock pin, since its exact revision cannot be restored. `workspace diff` reports `Config Changed` and `Lock Changed` separately; a lock-only difference exits 0. Manifests exported with a full lock by older versions still import.
 
 ## Agent skill
 

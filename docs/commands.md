@@ -107,12 +107,18 @@ Supported native source locators:
 
 ## Workspace
 
-- `workspace export [--output <path>]`
+- `workspace export [--output <path>] [--include-lock]`
 - `workspace import [--input <path>] [--replace]`
 - `workspace diff [--input <path>] [--format text|json]`
 - `workspace sync [--input <path>] [--dry-run]`
 
 Default manifest path: `workspace/skills-sync.manifest.json`
+
+`workspace export` writes config only (default profile, upstreams, profiles and packs) with sorted keys and identity-sorted lists, so the same config always exports to the same bytes. `--include-lock` adds lock pins (`upstream`, `ref`, `resolvedRevision`, `sourceIdentity`, `sourceDescriptor`); import records, timestamps, content hashes and `materializedAgents` are never exported.
+
+`workspace import` writes the manifest's lock only when it has one; otherwise the local lock is kept and the next `sync` rebuilds what is missing. It warns for each pinned import with no lock pin, which the next `sync` pins to the ref's current head.
+
+`workspace diff` reports `configChanged` (with `defaultProfileChanged`, `upstreamContentChanged`, `profileContentChanged`) separately from `lockChanged`, and `lockCompared` is false when the manifest has no lock. It exits 1 when config differs and 0 when only lock pins differ. `workspace sync --dry-run` prints the same report and always exits 0.
 
 ## Behavior Notes
 

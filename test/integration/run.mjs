@@ -27,6 +27,7 @@ import * as suiteUnlink from "./suites/unlink.mjs";
 import * as suiteDoctor from "./suites/doctor.mjs";
 import * as suiteSync from "./suites/sync.mjs";
 import * as suiteInstructions from "./suites/instructions.mjs";
+import * as suiteWorkspace from "./suites/workspace.mjs";
 
 const runtimePath = testRuntimePath;
 const upstreamCachePath = path.join(testHomePath, "upstreams_cache");
@@ -119,7 +120,8 @@ async function runTests() {
     // SKILLS_SYNC_TEST_GROUP splits the chain so test/run-all.mjs can run the
     // halves concurrently, each in its own run root:
     //   commands     - phases 1-6 except manage (init, build, profiles, list, ...)
-    //   manage       - phase 3b, from a seeded workspace with a lockfile
+    //   manage       - phase 3b, from a seeded workspace with a lockfile, plus
+    //                  the workspace manifest suite in its own temporary homes
     //   runtime      - phases 8-9 (apply, agent drift, unlink, doctor)
     //   sync         - phase 10
     //   instructions - phase 11
@@ -145,6 +147,7 @@ async function runTests() {
       if (group === "all") {
         // Phase 3b: profile/upstream mutation and inventory commands
         await runSuite("manage (profile/upstream inventory + mutations)", () => suiteManage.run(ctx));
+        await runSuite("workspace manifests (isolated homes)", () => suiteWorkspace.run(ctx));
       }
 
       // Phase 4: upstream-list and search
@@ -163,6 +166,7 @@ async function runTests() {
       runCli(["use", "personal"]);
       runCli(["build", "--profile", "personal", "--lock=write"]);
       await runSuite("manage (profile/upstream inventory + mutations)", () => suiteManage.run(ctx));
+      await runSuite("workspace manifests (isolated homes)", () => suiteWorkspace.run(ctx));
     } else {
       // Standalone runtime groups: the seeded workspace phases 1-6 would leave.
       runCli(["init", "--seed"]);
