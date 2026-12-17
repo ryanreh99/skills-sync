@@ -18,6 +18,7 @@ import { parseSimpleFrontmatter } from "./core.js";
 export const CLAUDE_MEMORY_INDEX_MAX_LINES = 200;
 export const CLAUDE_MIRROR_NOTE_PREFIX = "claude-mirror--";
 const MIRROR_RETRACTED_MARKER = "RETRACTED:";
+const SHARED_MEMORY_PROJECT = "shared";
 const CODEX_STORE_NAMES = ["memories", "memories_v2"];
 export const CLAUDE_MEMORY_INDEX_MAX_BYTES = 25 * 1024;
 export const RULE_MEMORY_TYPES = Object.freeze(new Set(["feedback", "project"]));
@@ -380,6 +381,28 @@ async function loadOwner(filePath) {
 }
 
 /**
+ * The one folder every Claude project shares when user settings set `autoMemoryDirectory`, or null.
+ * The mirror script keys its notes for this folder as `shared/<file>`; keep SHARED_MEMORY_PROJECT in step.
+ */
+async function readSharedMemoryDir(claudeHome, homeDir) {
+  const raw = await readTextIfFile(path.join(claudeHome, "settings.json"));
+  if (raw === null) {
+    return null;
+  }
+  try {
+    const value = JSON.parse(raw)?.autoMemoryDirectory;
+    return typeof value === "string" && value.trim() ? path.resolve(expandHome(value.trim(), homeDir)) : null;
+  } catch {
+    return null;
+  }
+}
+
+function isSamePath(left, right) {
+  const normalize = (value) => (process.platform === "win32" ? path.resolve(value).toLowerCase() : path.resolve(value));
+  return normalize(left) === normalize(right);
+}
+
+/**
  * @param {{ claudeHome: string, codexHome: string, globalInstructionsPath?: string | null, homeDir?: string }} options
  */
 export async function runMemoryParityScan({ claudeHome, codexHome, globalInstructionsPath = null, homeDir = os.homedir() }) {
@@ -444,9 +467,20 @@ export async function runMemoryParityScan({ claudeHome, codexHome, globalInstruc
     });
   }
 
-  for (const entry of projectEntries.filter((item) => item.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
-    const projectDir = path.join(projectsRoot, entry.name);
-    const memoryDir = path.join(projectDir, "memory");
+  const sharedMemoryDir = await readSharedMemoryDir(claudeHome, homeDir);
+  summary.sharedMemoryDir = sharedMemoryDir;
+  const memoryFolders = projectEntries
+    .filter((item) => item.isDirectory())
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((item) => ({ name: item.name, projectDir: path.join(projectsRoot, item.name), shared: false }))
+    .map((folder) => ({ ...folder, memoryDir: path.join(folder.projectDir, "memory") }))
+    .filter((folder) => !sharedMemoryDir || !isSamePath(folder.memoryDir, sharedMemoryDir));
+  if (sharedMemoryDir) {
+    memoryFolders.push({ name: SHARED_MEMORY_PROJECT, projectDir: null, memoryDir: sharedMemoryDir, shared: true });
+  }
+
+  for (const entry of memoryFolders) {
+    const { projectDir, memoryDir } = entry;
     let memoryFiles = [];
     try {
       memoryFiles = (await fs.readdir(memoryDir)).filter((name) => name.toLowerCase().endsWith(".md")).sort();
@@ -456,12 +490,14 @@ export async function runMemoryParityScan({ claudeHome, codexHome, globalInstruc
     if (memoryFiles.length === 0) {
       continue;
     }
-    summary.claudeProjects += 1;
+    if (!entry.shared) {
+      summary.claudeProjects += 1;
+    }
 
-    const projectPath = await resolveClaudeProjectPath(projectDir);
+    const projectPath = entry.shared ? null : await resolveClaudeProjectPath(projectDir);
     const repoRoot = projectPath && (await fs.pathExists(projectPath)) ? await findGitRoot(projectPath) : null;
-    const subject = projectPath ?? entry.name;
-    if (!repoRoot) {
+    const subject = entry.shared ? "shared memory folder" : projectPath ?? entry.name;
+    if (!repoRoot && !entry.shared) {
       pushFinding(findings, {
         id: "M2",
         severity: "warn",

@@ -2044,6 +2044,38 @@ test("memory parity scan passes once rules are promoted and the import matches t
   }
 });
 
+test("memory parity reads the shared autoMemoryDirectory folder and verifies its mirror notes", async () => {
+  const { runMemoryParityScan, claudeMirrorNoteName } = await import("../src/infra/internal/memory-parity.js");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-memory-shared-"));
+  try {
+    const claudeHome = path.join(root, "claude");
+    const codexHome = path.join(root, "codex");
+    const sharedDir = path.join(claudeHome, "memory");
+    const notesDir = path.join(codexHome, "memories", "extensions", "ad_hoc", "notes");
+    await fs.mkdir(sharedDir, { recursive: true });
+    await fs.mkdir(path.join(claudeHome, "projects"), { recursive: true });
+    await fs.mkdir(notesDir, { recursive: true });
+    await fs.writeFile(path.join(claudeHome, "settings.json"), JSON.stringify({ autoMemoryDirectory: sharedDir }), "utf8");
+    await fs.writeFile(path.join(sharedDir, "MEMORY.md"), "- [Everywhere](everywhere.md) - applies in all projects\n", "utf8");
+    const body = "---\nname: everywhere\nmetadata:\n  type: feedback\n---\n\nApplies in all projects.\n";
+    await fs.writeFile(path.join(sharedDir, "everywhere.md"), body, "utf8");
+    const noteName = claudeMirrorNoteName("shared/everywhere.md", "shared--everywhere");
+    await fs.writeFile(path.join(notesDir, noteName), `# Mirrored Claude memory\n\nSource: x\n\n${body}`, "utf8");
+
+    const result = await runMemoryParityScan({ claudeHome, codexHome, homeDir: root });
+    assert.equal(result.summary.sharedMemoryDir, path.resolve(sharedDir));
+    assert.equal(result.summary.claudeProjects, 0);
+    assert.equal(result.summary.claudeMemories, 1);
+    assert.deepEqual(
+      [result.summary.mirror.fresh, result.summary.mirror.missing, result.summary.mirror.orphaned],
+      [1, 0, 0]
+    );
+    assert.equal(result.findings.filter((finding) => ["M2", "M6", "M7"].includes(finding.id)).length, 0);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test("memory parity detects the Codex store from config and flags an oversized Claude index", async () => {
   const { detectCodexMemoryStore, runMemoryParityScan, encodeClaudeProjectKey } = await import("../src/infra/internal/memory-parity.js");
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-memory-store-"));

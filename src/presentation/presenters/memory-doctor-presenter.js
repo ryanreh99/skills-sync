@@ -30,7 +30,7 @@ export function presentMemoryDoctorResult(result, { format = "text", stream = pr
     stream.write(
       `${renderSimpleList(
         [
-          `Claude projects with memory: ${summary.claudeProjects}; memories: ${summary.claudeMemories}`,
+          `Claude projects with memory: ${summary.claudeProjects}; memories: ${summary.claudeMemories}${summary.sharedMemoryDir ? ` (shared folder: ${summary.sharedMemoryDir})` : ""}`,
           `Rule memories (feedback/project): ${summary.ruleMemories}; in a shared file: ${summary.present}, partial: ${summary.partial}, missing: ${summary.missing}`,
           `Codex memory store: ${codexStore.active ?? "none"} (${codexStore.reason})`,
           summary.mirror?.active
