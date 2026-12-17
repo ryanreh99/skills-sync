@@ -2056,7 +2056,12 @@ test("memory parity reads the shared autoMemoryDirectory folder and verifies its
     await fs.mkdir(path.join(claudeHome, "projects"), { recursive: true });
     await fs.mkdir(notesDir, { recursive: true });
     await fs.writeFile(path.join(claudeHome, "settings.json"), JSON.stringify({ autoMemoryDirectory: sharedDir }), "utf8");
-    await fs.writeFile(path.join(sharedDir, "MEMORY.md"), "- [Everywhere](everywhere.md) - applies in all projects\n", "utf8");
+    await fs.writeFile(
+      path.join(sharedDir, "MEMORY.md"),
+      "- [Everywhere](everywhere.md) - applies in all projects\n- [Codex](codex-mirror--preferences.md) - from Codex\n",
+      "utf8"
+    );
+    await fs.writeFile(path.join(sharedDir, "codex-mirror--preferences.md"), "Mirrored from Codex.\n", "utf8");
     const body = "---\nname: everywhere\nmetadata:\n  type: feedback\n---\n\nApplies in all projects.\n";
     await fs.writeFile(path.join(sharedDir, "everywhere.md"), body, "utf8");
     const noteName = claudeMirrorNoteName("shared/everywhere.md", "shared--everywhere");
@@ -2065,7 +2070,7 @@ test("memory parity reads the shared autoMemoryDirectory folder and verifies its
     const result = await runMemoryParityScan({ claudeHome, codexHome, homeDir: root });
     assert.equal(result.summary.sharedMemoryDir, path.resolve(sharedDir));
     assert.equal(result.summary.claudeProjects, 0);
-    assert.equal(result.summary.claudeMemories, 1);
+    assert.equal(result.summary.claudeMemories, 2);
     assert.deepEqual(
       [result.summary.mirror.fresh, result.summary.mirror.missing, result.summary.mirror.orphaned],
       [1, 0, 0]

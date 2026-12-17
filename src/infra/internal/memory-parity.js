@@ -19,6 +19,8 @@ export const CLAUDE_MEMORY_INDEX_MAX_LINES = 200;
 export const CLAUDE_MIRROR_NOTE_PREFIX = "claude-mirror--";
 const MIRROR_RETRACTED_MARKER = "RETRACTED:";
 const SHARED_MEMORY_PROJECT = "shared";
+// Files the mirror script copies from Codex into Claude memory; it never mirrors them back.
+const CODEX_MIRROR_FILE_PREFIX = "codex-mirror--";
 const CODEX_STORE_NAMES = ["memories", "memories_v2"];
 export const CLAUDE_MEMORY_INDEX_MAX_BYTES = 25 * 1024;
 export const RULE_MEMORY_TYPES = Object.freeze(new Set(["feedback", "project"]));
@@ -567,7 +569,7 @@ export async function runMemoryParityScan({ claudeHome, codexHome, globalInstruc
         }
       }
 
-      const mirrored = mirror.active
+      const mirrored = mirror.active && !name.startsWith(CODEX_MIRROR_FILE_PREFIX)
         ? await recordMirror({
             key: `${entry.name}/${name}`,
             label: `${entry.name.slice(-30)}--${name.replace(/\.md$/i, "")}`,
