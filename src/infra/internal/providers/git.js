@@ -9,7 +9,7 @@ import {
 } from "../git-runtime.js";
 import { hashPathContent } from "../digest.js";
 import { normalizeSelectionPath } from "../source-normalization.js";
-import { scanSkillDirectory } from "../skill-capabilities.js";
+import { assertSkillSource, scanSkillDirectory } from "../skill-capabilities.js";
 
 async function walkSkills(rootPath, currentRelative = "", entries = []) {
   const absolute = currentRelative.length > 0 ? path.join(rootPath, currentRelative) : rootPath;
@@ -107,6 +107,11 @@ export const gitProvider = {
       normalized === "."
         ? checkedOut.rootPath
         : path.join(checkedOut.rootPath, normalized.split("/").join(path.sep));
+    await assertSkillSource(sourcePath, {
+      upstreamId: upstream.id,
+      selectionPath: normalized,
+      revision: checkedOut.revision
+    });
     const scan = await scanSkillDirectory(sourcePath);
     return {
       sourcePath,
@@ -118,7 +123,9 @@ export const gitProvider = {
       summary: scan.summary
     };
   },
-  async refresh(upstream, selectionPath, options = {}) {
-    return this.materialize(upstream, selectionPath, options);
+  /** Fetches the ref and returns the revision it points at now. */
+  async resolveLatest(upstream, options = {}) {
+    const { ref, revision } = await resolveRevision(upstream, { ref: options.ref });
+    return { ref, revision };
   }
 };

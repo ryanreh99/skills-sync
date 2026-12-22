@@ -685,6 +685,9 @@
         "retry": {
           "type": "boolean"
         },
+        "onFailure": {
+          "type": "boolean"
+        },
         "async": {
           "type": "boolean"
         }

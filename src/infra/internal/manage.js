@@ -18,6 +18,7 @@ import {
   loadCommandsManifest,
   loadHooksManifest,
   normalizeCommandsDocument,
+  HOOK_FAILURE_MODES,
   normalizeHooksDocument
 } from "./profile-entities.js";
 import { getProvider } from "./providers/index.js";
@@ -639,6 +640,7 @@ export async function cmdProfileAddHook({
   conditions = [],
   timeoutMs = null,
   retry = null,
+  onFailure = null,
   async: isAsync = false,
   disabled = false,
   agents = []
@@ -653,6 +655,10 @@ export async function cmdProfileAddHook({
   }
   if (actionPayload === null || actionPayload === undefined || actionPayload === "") {
     throw new Error("Hook action payload is required.");
+  }
+
+  if (onFailure !== null && !HOOK_FAILURE_MODES.includes(onFailure)) {
+    throw new Error(`Hook failure mode must be one of: ${HOOK_FAILURE_MODES.join(", ")}.`);
   }
 
   const hookConditions = normalizeConditionValues(conditions);
@@ -674,6 +680,7 @@ export async function cmdProfileAddHook({
       ...(Number.isInteger(timeoutMs) && timeoutMs > 0 ? { timeoutMs } : {}),
       ...(normalizedRetry ? { retry: normalizedRetry } : {}),
       ...(isAsync === true ? { async: true } : {}),
+      ...(onFailure !== null ? { onFailure } : {}),
       ...(hookTargets.length > 0 ? { targets: hookTargets } : {})
     };
 

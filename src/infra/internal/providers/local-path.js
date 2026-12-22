@@ -2,7 +2,7 @@ import fs from "fs-extra";
 import path from "node:path";
 import { hashPathContent } from "../digest.js";
 import { normalizeSelectionPath } from "../source-normalization.js";
-import { scanSkillDirectory } from "../skill-capabilities.js";
+import { assertSkillSource, scanSkillDirectory } from "../skill-capabilities.js";
 
 async function walkSkills(rootPath, currentRelative = "", entries = []) {
   const absolute = currentRelative.length > 0 ? path.join(rootPath, currentRelative) : rootPath;
@@ -66,6 +66,7 @@ export const localPathProvider = {
     const normalized = normalizeSelectionPath(selectionPath, "selection path");
     const rootPath = upstream.root ? path.join(upstream.path, upstream.root.split("/").join(path.sep)) : upstream.path;
     const sourcePath = normalized === "." ? rootPath : path.join(rootPath, normalized.split("/").join(path.sep));
+    await assertSkillSource(sourcePath, { upstreamId: upstream.id, selectionPath: normalized });
     const scan = await scanSkillDirectory(sourcePath);
     return {
       sourcePath,
@@ -76,7 +77,8 @@ export const localPathProvider = {
       summary: scan.summary
     };
   },
-  async refresh(upstream, selectionPath) {
-    return this.materialize(upstream, selectionPath);
+  /** A local folder has no revisions: what is on disk is the latest. */
+  async resolveLatest() {
+    return { ref: null, revision: null };
   }
 };

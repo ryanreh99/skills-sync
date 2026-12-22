@@ -28,38 +28,25 @@ import { importAgentProjector, loadAgentIntegrations } from "./agent-integration
 import { getAgentRegistryById } from "./agent-registry.js";
 import { assertAgentSupportsMcp } from "./mcp-config.js";
 import { getNormalizedSourceDescriptor } from "./source-normalization.js";
+import { commitStagedDirectory, discardStagedDirectory, prepareStagedDirectory } from "./runtime-swap.js";
 
 export { collectImportedSkillEntries, collectLocalSkillEntries } from "./bundle.js";
 
-function sleep(ms) {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-async function removeDirectoryRobust(targetPath) {
-  const maxAttempts = 6;
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    try {
-      await fs.rm(targetPath, {
-        recursive: true,
-        force: true,
-        maxRetries: 5,
-        retryDelay: 100
-      });
-      return;
-    } catch (error) {
-      const code = error?.code;
-      const retryable = code === "EPERM" || code === "ENOTEMPTY" || code === "EBUSY";
-      if (!retryable || attempt === maxAttempts) {
-        throw error;
-      }
-      await sleep(150 * attempt);
-    }
+/**
+ * Builds the runtime agents link into. The new runtime is built beside the live one and swapped in
+ * only when it is complete, so a missing source or an invalid manifest leaves every agent's skills,
+ * commands and hooks as they were.
+ */
+export async function buildProfile(profileName, options = {}) {
+  try {
+    return await buildStagedProfile(profileName, options);
+  } catch (error) {
+    await discardStagedDirectory(RUNTIME_INTERNAL_ROOT);
+    throw error;
   }
 }
 
-export async function buildProfile(profileName, options = {}) {
+async function buildStagedProfile(profileName, options) {
   const { quiet = false, lockMode = "write", suggestNextStep = true } = options;
 
   const { profile } = await resolveProfile(profileName);
@@ -117,9 +104,7 @@ export async function buildProfile(profileName, options = {}) {
         })
       : new Map();
 
-  const runtimeInternalRoot = RUNTIME_INTERNAL_ROOT;
-  await removeDirectoryRobust(runtimeInternalRoot);
-  await fs.ensureDir(runtimeInternalRoot);
+  const runtimeInternalRoot = await prepareStagedDirectory(RUNTIME_INTERNAL_ROOT);
 
   let localConfigPolicy = {};
   try {
@@ -268,6 +253,7 @@ export async function buildProfile(profileName, options = {}) {
       }
     });
   }
+  await commitStagedDirectory(RUNTIME_INTERNAL_ROOT);
   lockState.changed = true;
   if (lockState.changed && lockConfig.allowLockUpdate) {
     await saveLockfile(lockState);
@@ -287,7 +273,7 @@ export async function buildProfile(profileName, options = {}) {
   return {
     profile,
     packRoot,
-    runtimeInternalRoot,
+    runtimeInternalRoot: RUNTIME_INTERNAL_ROOT,
     normalizedMcp,
     normalizedCommands,
     normalizedHooks,

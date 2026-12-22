@@ -31,6 +31,19 @@ function detectCapabilitiesFromEntries(entries) {
   return uniqueSorted(capabilities);
 }
 
+/** Reports a skill its source no longer has by name, instead of a bare ENOENT on its SKILL.md. */
+export async function assertSkillSource(skillRoot, { upstreamId, selectionPath, revision = null }) {
+  if (await fs.pathExists(path.join(skillRoot, "SKILL.md"))) {
+    return;
+  }
+  throw new Error(
+    `Skill '${selectionPath}' was not found in upstream '${upstreamId}'${revision ? ` at revision ${revision.slice(0, 7)}` : ""}. ` +
+      "It was moved or deleted at the source. " +
+      `To drop it, run 'profile remove-skill --upstream ${upstreamId} --path ${selectionPath}'.` +
+      (revision ? " To keep it, restore a lock that pins a revision that still has it (see 'workspace export --include-lock')." : "")
+  );
+}
+
 export async function scanSkillDirectory(skillRoot) {
   const skillMdPath = path.join(skillRoot, "SKILL.md");
   const raw = await fs.readFile(skillMdPath, "utf8");

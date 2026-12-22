@@ -28,6 +28,7 @@ import * as suiteDoctor from "./suites/doctor.mjs";
 import * as suiteSync from "./suites/sync.mjs";
 import * as suiteInstructions from "./suites/instructions.mjs";
 import * as suiteWorkspace from "./suites/workspace.mjs";
+import * as suiteReliability from "./suites/reliability.mjs";
 
 const runtimePath = testRuntimePath;
 const upstreamCachePath = path.join(testHomePath, "upstreams_cache");
@@ -110,7 +111,7 @@ async function releaseUpstreamCache() {
 async function runTests() {
   await fs.mkdir(testHomePath, { recursive: true });
   // SKILLS_SYNC_TEST_COLD_CACHE=1 exercises first-clone behaviour end to end.
-  const coldRequested = process.env.SKILLS_SYNC_TEST_COLD_CACHE === "1";
+  const coldRequested = process.env.SKILLS_SYNC_TEST_COLD_CACHE === "1" || process.env.SKILLS_SYNC_TEST_GROUP === "reliability";
   const slot = coldRequested ? null : await claimUpstreamCache();
   process.stdout.write(
     `[tests] Upstream cache: ${slot === null ? "cold" : `warm (slot ${slot})`} in ${path.relative(repoRoot, testRunRoot)}\n`
@@ -125,10 +126,12 @@ async function runTests() {
     //   runtime      - phases 8-9 (apply, agent drift, unlink, doctor)
     //   sync         - phase 10
     //   instructions - phase 11
-    // The last three start from a seeded workspace plus the Phase 7 build.
+    //   reliability  - phase 12, in its own temporary homes with local git
+    //                  repositories, so it claims no upstream cache slot
+    // runtime, sync and instructions start from a seeded workspace plus the Phase 7 build.
     // Unset runs everything in order in one root, as before.
     const group = process.env.SKILLS_SYNC_TEST_GROUP ?? "all";
-    const groups = ["commands", "manage", "runtime", "sync", "instructions"];
+    const groups = ["commands", "manage", "runtime", "sync", "instructions", "reliability"];
     if (group !== "all" && !groups.includes(group)) {
       throw new Error(`Unknown SKILLS_SYNC_TEST_GROUP '${group}'. Use one of: ${groups.join(", ")}.`);
     }
@@ -167,14 +170,14 @@ async function runTests() {
       runCli(["build", "--profile", "personal", "--lock=write"]);
       await runSuite("manage (profile/upstream inventory + mutations)", () => suiteManage.run(ctx));
       await runSuite("workspace manifests (isolated homes)", () => suiteWorkspace.run(ctx));
-    } else {
+    } else if (group !== "reliability") {
       // Standalone runtime groups: the seeded workspace phases 1-6 would leave.
       runCli(["init", "--seed"]);
       runCli(["use", "personal"]);
       await seedRuntimeGroupPack(localOverridesPath);
     }
 
-    if (!["commands", "manage"].includes(group)) {
+    if (!["commands", "manage", "reliability"].includes(group)) {
       // Phase 7: integration - wire up test-scoped targets, seed user configs, rebuild
       await writeTargetsOverride(localOverridesPath, runtimePath);
       await seedUserConfigs(runtimePath);
@@ -199,6 +202,11 @@ async function runTests() {
     if (runs("instructions")) {
       // Phase 11: global instructions surface, Claude hook target, remove-mcp shadow handling
       await runSuite("instructions", () => suiteInstructions.run(ctx));
+    }
+
+    if (runs("reliability")) {
+      // Phase 12: missing sources, adoption, upstream refresh, fail-closed hooks
+      await runSuite("reliability (isolated homes)", () => suiteReliability.run(ctx));
     }
   } finally {
     if (!coldRequested) {

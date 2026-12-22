@@ -1219,8 +1219,29 @@ function chooseMcpCandidate(candidates) {
   return { selected, conflicts };
 }
 
-async function promoteExtraMcpServersIntoProfile({ profile, drift, agents }) {
+function listExtraMcpServers(drift) {
+  return drift.agents.flatMap((agent) =>
+    (agent.drift?.mcpServers?.extra ?? []).map((name) => ({ name, tool: agent.tool }))
+  );
+}
+
+/**
+ * Copies the named MCP servers from the agents that have them into the profile. Servers are adopted
+ * only by name: agents register servers of their own, and adopting one spreads it, and any secret in
+ * its env, to every other agent.
+ */
+async function adoptMcpServersIntoProfile({ profile, drift, agents, names }) {
+  const extraNames = new Set(listExtraMcpServers(drift).map((extra) => extra.name));
+  const unknown = names.filter((name) => !extraNames.has(name));
+  if (unknown.length > 0) {
+    throw new Error(
+      `No agent has an MCP server outside the profile named: ${unknown.join(", ")}. ` +
+        `Available: ${extraNames.size > 0 ? sortStrings([...extraNames]).join(", ") : "none"}.`
+    );
+  }
   const candidates = collectExtraMcpCandidates({ drift, inventory: agents });
+  candidates.byName = new Map([...candidates.byName].filter(([name]) => names.includes(name)));
+  candidates.unresolved = candidates.unresolved.filter((issue) => names.includes(issue.name));
   const selectedByName = new Map();
   const conflicts = [];
 
@@ -1749,30 +1770,35 @@ export async function cmdListAgents({ format = "text", agents } = {}) {
   }
 }
 
-export async function cmdAgentDrift({ profile, dryRun = false, format = "text", agents, entities } = {}) {
+export async function cmdAgentDrift({ profile, dryRun = false, adopt = [], format = "text", agents, entities } = {}) {
+  const adoptNames = [...new Set(adopt.map((name) => String(name).trim()).filter(Boolean))];
+  if (dryRun && adoptNames.length > 0) {
+    throw new Error("--adopt changes the profile and cannot be combined with --dry-run.");
+  }
   const initialDrift = await buildAgentDrift({ profile, agents, entities });
   const selectedEntities = entities ? new Set(parseEntityFilterOption(entities)) : null;
   const includeMcp = !selectedEntities || selectedEntities.size === 0 || selectedEntities.has("mcp");
   if (!dryRun) {
-    if (includeMcp) {
+    if (includeMcp && adoptNames.length > 0) {
       const detectedInventory = await collectAgentInventories({ agents });
-      const promotion = await promoteExtraMcpServersIntoProfile({
+      const promotion = await adoptMcpServersIntoProfile({
         profile: initialDrift.profile,
         drift: initialDrift,
-        agents: detectedInventory
+        agents: detectedInventory,
+        names: adoptNames
       });
       if (format !== "json") {
         if (promotion.added.length > 0) {
           logInfo(
-            `Adopted ${promotion.added.length} MCP drift entr${promotion.added.length === 1 ? "y" : "ies"} into profile '${initialDrift.profile}': ${promotion.added.join(", ")}`
+            `Adopted ${promotion.added.length} MCP server${promotion.added.length === 1 ? "" : "s"} into profile '${initialDrift.profile}': ${promotion.added.join(", ")}`
           );
         }
         for (const issue of promotion.unresolved) {
-          logWarn(`Could not adopt MCP drift '${issue.name}' from ${issue.tool}: ${issue.reason}.`);
+          logWarn(`Could not adopt MCP server '${issue.name}' from ${issue.tool}: ${issue.reason}.`);
         }
         for (const issue of promotion.conflicts) {
           logWarn(
-            `MCP drift conflict for '${issue.name}': kept ${issue.keptTool}, ignored ${issue.ignoredTool}.`
+            `MCP server conflict for '${issue.name}': kept ${issue.keptTool}, ignored ${issue.ignoredTool}.`
           );
         }
       }
@@ -1792,6 +1818,13 @@ export async function cmdAgentDrift({ profile, dryRun = false, format = "text", 
     return;
   }
   process.stdout.write(`${driftToText(drift)}\n`);
+  const extras = listExtraMcpServers(drift);
+  if (extras.length > 0) {
+    logInfo(
+      `Not in the profile, left alone: ${extras.map((extra) => `${extra.name} (${extra.tool})`).join(", ")}. ` +
+        "Copy one into the profile with 'agents drift --adopt <server>'."
+    );
+  }
 }
 
 function hasErrorDrift(drift) {

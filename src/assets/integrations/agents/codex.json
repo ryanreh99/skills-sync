@@ -151,7 +151,8 @@
         "conditions": true,
         "timeoutMs": true,
         "retry": false,
-        "async": true
+        "async": true,
+        "onFailure": false
       }
     }
   },
@@ -173,6 +174,6 @@
   "notes": [
     "Uses a vendor_imports skills path for managed materialization.",
     "Codex natively supports SKILL.md packages with frontmatter and optional scripts, references, and assets.",
-    "Slash-command projection is skills-backed; hooks remain unsupported in conservative v1."
+    "Slash-command projection is skills-backed. Shell hooks merge into ~/.codex/hooks.json."
   ]
 }

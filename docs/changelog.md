@@ -1,8 +1,16 @@
 ## Unreleased
 
-Portable workspace backups.
+Portable workspace backups, syncs that cannot take skills away when they fail, and refreshes that reach the agents.
+
+Features
+- Hooks accept `onFailure` (`profile add-hook --on-failure block|continue`), so a Claude Code guard can fail closed from the profile. Agents without the setting get the hook and a warning that it fails open there
+- `profile inspect --check` compares imported skills with their sources and flags the stale and unavailable ones
 
 Changes
+- `agents drift` no longer copies an agent's own MCP servers into the profile. It lists them, and `--adopt <server>` copies the named one
+- `profile refresh` marks a skill `changed` only when its files differ, exits 1 when a skill cannot be read, and reports skills as `held` when another skill sharing their pin is gone upstream or pinned
+- `profile inspect` shows `Stale Imports` as `not checked` (`null` in JSON) without `--check`. It used to print 0 without asking any source
+- Command errors show the paths and file names involved instead of `<path>` and `<file>`
 - `workspace export` writes config only by default (default profile, upstreams, profiles and packs). The lock is machine-local state that changed on every sync, so it made two exports of the same config differ. `--include-lock` exports lock pins only (`upstream`, `ref`, `resolvedRevision`, `sourceIdentity`, `sourceDescriptor`), never import records, timestamps or `materializedAgents`
 - Export output is deterministic: object keys are sorted and profiles, upstreams, skill files and pins are sorted by identity, so the same config exports to identical bytes
 - `workspace import` of a manifest without a lock keeps the local lock instead of emptying it, and warns for each pinned import that has no lock pin. Manifests with a full lock from earlier versions still import
@@ -11,6 +19,10 @@ Changes
 - `npm run install:global` installs the checkout as the global command from a packed tarball, without linking to it
 
 Fixes
+- A failed `sync` deleted the runtime every agent links into, so one missing source skill removed all skills from every agent. The runtime is now built aside and swapped in when complete, and the error names the missing skill
+- `profile refresh` did not update skills from git upstreams: it left the lock pin where it was, and the sync that followed reinstalled the old revision
+- Syncing an MCP server that `~/.codex/config.toml` already defined wrote its table twice, which Codex cannot parse. The existing tables are replaced and restored by `unlink`
+- `[mcp_servers.<name>.env]` in the Codex config was read as a separate server, and its values were lost
 - `doctor` reported a skill imported from an upstream's repository root (path `.`) as missing at its commit
 - `sync --entities ...` and `sync --agents ...` dropped the Codex commands binding when `~/.codex/skills/vendor_imports` is a single link, because that binding lives inside the runtime every sync rebuilds. `doctor` then reported a missing binding target until the next full sync
 - `doctor` no longer reports a missing hooks file for an agent that receives no hooks, or mismatched Codex MCP tables for a profile without MCP servers

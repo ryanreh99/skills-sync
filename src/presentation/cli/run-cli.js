@@ -66,7 +66,6 @@ import { getProvider } from "../../infra/internal/providers/index.js";
 import { danger, renderSection, renderTable, styleHelpOutput } from "../../infra/internal/terminal-ui.js";
 import { cmdWorkspaceDiff, cmdWorkspaceExport, cmdWorkspaceImport, cmdWorkspaceSync } from "../../infra/internal/workspace-manifest.js";
 import { cmdShell } from "../shell/index.js";
-import { redactPathDetails } from "../../shared/text.js";
 import {
   runPostMutationSyncUseCase,
   runSyncProfileUseCase
@@ -1179,10 +1178,12 @@ function createProgram() {
   profileCommand
     .command("inspect [name]")
     .description("Inspect imported skill provenance, freshness, and capability tolerance for a profile.")
+    .option("--check", "compare imported skills with their sources and mark the stale ones")
     .option("--format <format>", "output format: text|json", "text")
     .action(async (name, options) =>
       cmdProfileInspect({
         profile: await resolveProfileForProfileMutation(name, "profile inspect [name]"),
+        check: options.check === true,
         format: parseFormatOption(options.format)
       }));
   profileCommand
@@ -1406,6 +1407,7 @@ function createProgram() {
     .option("--url <url>", "http payload")
     .option("--condition <value>", "hook condition or matcher (repeatable)", collectOptionValues, [])
     .option("--timeout-ms <ms>", "timeout in milliseconds")
+    .option("--on-failure <mode>", "what happens to the triggering action when the hook itself fails: block|continue")
     .option("--retry <count>", "retry count")
     .option("--async", "run the hook asynchronously where supported")
     .option("--agent <id>", "only project the hook to this agent (repeatable; default: every agent)", collectOptionValues, [])
@@ -1453,6 +1455,7 @@ function createProgram() {
         actionPayload,
         conditions: Array.isArray(options.condition) ? options.condition : [],
         timeoutMs: options.timeoutMs ? Number.parseInt(options.timeoutMs, 10) : null,
+        onFailure: options.onFailure ?? null,
         retry: options.retry ? Number.parseInt(options.retry, 10) : null,
         async: options.async === true,
         disabled: options.disabled === true,
@@ -1643,6 +1646,7 @@ function createProgram() {
     .option("--profile <name>", "profile name (falls back to default profile)")
     .option("--entities <entities>", "optional comma-separated entity filter: skills,mcp,commands,hooks,instructions")
     .option("--dry-run", "report drift only without mutating files")
+    .option("--adopt <server>", "copy an agent's own MCP server into the profile (repeatable)", collectOptionValues, [])
     .option("--format <format>", "output format: text|json", "text")
     .action(async (options) => {
       const format = parseFormatOption(options.format);
@@ -1650,6 +1654,7 @@ function createProgram() {
       return cmdAgentDrift({
         profile,
         dryRun: options.dryRun === true,
+        adopt: Array.isArray(options.adopt) ? options.adopt : [],
         format,
         entities: options.entities
       });
@@ -1821,7 +1826,7 @@ export async function runCli(argv = process.argv.slice(2)) {
       process.stderr.write("Prompt cancelled.\n");
       return 130;
     }
-    process.stderr.write(`${danger("[skills-sync] ERROR:", process.stderr)} ${redactPathDetails(error.message)}\n`);
+    process.stderr.write(`${danger("[skills-sync] ERROR:", process.stderr)} ${error.message}\n`);
     return 1;
   }
 }

@@ -41,7 +41,8 @@ function cloneDefaultHookSupport() {
       conditions: false,
       timeoutMs: false,
       retry: false,
-      async: false
+      async: false,
+      onFailure: false
     }
   };
 }

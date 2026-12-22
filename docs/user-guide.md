@@ -106,8 +106,11 @@ Capability mismatches are surfaced as warnings or metadata. They do not block im
 Preview changes:
 
 ```bash
+skills-sync profile inspect personal --check
 skills-sync profile refresh personal --dry-run
 ```
+
+Both compare file contents, so a skill counts as changed only when its own files differ. A refresh moves all skills from one upstream ref together, and holds them at the current revision if one of them no longer exists there.
 
 Refresh one source and sync:
 

@@ -33,7 +33,7 @@ const COMMAND_SUPPORT_KEYS = Object.freeze(["description", "args", "tags", "fron
 const HOOK_SUPPORT_KEYS = Object.freeze({
   actions: ["shell", "prompt", "http", "other"],
   events: ["sessionStart", "beforeAgent", "afterAgent", "beforeTool", "afterTool", "notification"],
-  config: ["conditions", "timeoutMs", "retry", "async"]
+  config: ["conditions", "timeoutMs", "retry", "async", "onFailure"]
 });
 
 /**

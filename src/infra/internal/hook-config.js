@@ -1,5 +1,6 @@
 import fs from "fs-extra";
 import { fileSha256, readJsonFile, sha256Text, stableJsonStringify, writeJsonFile } from "./core.js";
+import { HOOK_FAILURE_MODES } from "./profile-entities.js";
 
 const CLAUDE_EVENT_ALIASES = Object.freeze({
   sessionstart: "SessionStart",
@@ -238,7 +239,8 @@ function normalizeHookActionSpec(rawHook) {
       ...(normalizeOptionalText(rawHook?.name) ? { name: rawHook.name.trim() } : {}),
       ...(normalizeOptionalText(rawHook?.description) ? { description: rawHook.description.trim() } : {}),
       ...(Number.isInteger(rawHook?.timeout) && rawHook.timeout > 0 ? { timeout: rawHook.timeout } : {}),
-      ...(rawHook?.async === true ? { async: true } : {})
+      ...(rawHook?.async === true ? { async: true } : {}),
+      ...(HOOK_FAILURE_MODES.includes(rawHook?.onFailure) ? { onFailure: rawHook.onFailure } : {})
     };
   }
   if (type === "prompt") {
@@ -267,7 +269,8 @@ function normalizeHookActionSpec(rawHook) {
         : {}),
       ...(Object.prototype.hasOwnProperty.call(rawHook, "body") ? { body: cloneStructured(rawHook.body) } : {}),
       ...(Number.isInteger(rawHook?.timeout) && rawHook.timeout > 0 ? { timeout: rawHook.timeout } : {}),
-      ...(rawHook?.async === true ? { async: true } : {})
+      ...(rawHook?.async === true ? { async: true } : {}),
+      ...(HOOK_FAILURE_MODES.includes(rawHook?.onFailure) ? { onFailure: rawHook.onFailure } : {})
     };
   }
   return null;
@@ -305,7 +308,7 @@ function buildGroupsDocument(groups) {
   for (const group of sortedGroups) {
     const current = hooks[group.event] ?? [];
     // Groups read from an agent's file are written back exactly as found, so fields skills-sync
-    // does not model (onFailure, statusMessage, mcp_tool handlers, ...) survive a sync.
+    // does not model (statusMessage, mcp_tool handlers, ...) survive a sync.
     current.push(
       group.raw
         ? cloneStructured(group.raw)
@@ -336,6 +339,7 @@ function projectClaudeHookAction(hook, diagnostics) {
         ...(payload.cwd ? { cwd: payload.cwd } : {}),
         ...(payload.env ? { env: payload.env } : {}),
         ...(hook.async === true ? { async: true } : {}),
+        ...(hook.onFailure ? { onFailure: hook.onFailure } : {}),
         ...(Number.isInteger(hook.timeoutMs) && hook.timeoutMs > 0
           ? { timeout: Math.max(1, Math.ceil(hook.timeoutMs / 1000)) }
           : {})
@@ -390,6 +394,7 @@ function projectClaudeHookAction(hook, diagnostics) {
         ...(payload.headers ? { headers: payload.headers } : {}),
         ...(Object.prototype.hasOwnProperty.call(payload, "body") ? { body: payload.body } : {}),
         ...(hook.async === true ? { async: true } : {}),
+        ...(hook.onFailure ? { onFailure: hook.onFailure } : {}),
         ...(Number.isInteger(hook.timeoutMs) && hook.timeoutMs > 0
           ? { timeout: Math.max(1, Math.ceil(hook.timeoutMs / 1000)) }
           : {})
@@ -541,6 +546,18 @@ export function buildHookProjection(hooksDocument, agent) {
         hookId: hook.id,
         hookName: hook.name,
         message: `Hook '${hook.name}' drops retry settings on agent '${agentId}'.`
+      });
+    }
+
+    // Only Claude's command and http hooks can block on their own failure. Elsewhere a guard that
+    // crashes lets the action through, which the profile's author has to know.
+    if (hook.onFailure === "block" && (agentId !== "claude" || hook.action?.type === "prompt")) {
+      diagnostics.push({
+        code: "lossy-hook-translation",
+        severity: "warning",
+        hookId: hook.id,
+        hookName: hook.name,
+        message: `Hook '${hook.name}' drops onFailure 'block' on agent '${agentId}': if the hook fails there, the action still runs.`
       });
     }
 

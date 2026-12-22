@@ -109,6 +109,8 @@ function normalizeRetry(value) {
   };
 }
 
+export const HOOK_FAILURE_MODES = Object.freeze(["block", "continue"]);
+
 export function normalizeHooksDocument(document) {
   const hooks = [];
   for (const entry of Array.isArray(document?.hooks) ? document.hooks : []) {
@@ -132,6 +134,7 @@ export function normalizeHooksDocument(document) {
       ...(Number.isInteger(entry?.timeoutMs) && entry.timeoutMs > 0 ? { timeoutMs: entry.timeoutMs } : {}),
       ...(retry ? { retry } : {}),
       ...(entry?.async === true ? { async: true } : {}),
+      ...(HOOK_FAILURE_MODES.includes(entry?.onFailure) ? { onFailure: entry.onFailure } : {}),
       ...(targets.length > 0 ? { targets } : {}),
       ...(entry?.metadata && typeof entry.metadata === "object" && !Array.isArray(entry.metadata)
         ? { metadata: cloneStructuredObject(entry.metadata) }

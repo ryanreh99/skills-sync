@@ -16,7 +16,7 @@ const stages = [
   { name: "unit", command: process.execPath, args: ["--test", "./test/smoke.test.mjs", "./test/unit.test.mjs"] },
   // The integration chain split into independent groups, each in its own
   // run root; see SKILLS_SYNC_TEST_GROUP in test/integration/run.mjs.
-  ...["commands", "manage", "runtime", "sync", "instructions"].map((group) => ({
+  ...["commands", "manage", "runtime", "sync", "instructions", "reliability"].map((group) => ({
     name: `integration:${group}`,
     command: process.execPath,
     args: ["./test/integration/run.mjs"],

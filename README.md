@@ -78,7 +78,7 @@ skills-sync records a content hash for everything it writes. A hand edit shows u
 
 ```bash
 skills-sync agents drift --dry-run      # report only; exits 1 on missing or changed entries
-skills-sync agents drift                # report and reconcile
+skills-sync agents drift                # report, then sync the profile to the agents
 skills-sync doctor                      # validate manifests, state, pins and runtime artifacts
 ```
 

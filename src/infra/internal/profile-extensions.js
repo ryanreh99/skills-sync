@@ -5,9 +5,9 @@ import { cmdApply } from "./bindings.js";
 import { loadImportLock, saveImportLock, upsertImportRecord } from "./import-lock.js";
 import { getAgentRegistryById } from "./agent-registry.js";
 import { buildProfileInventory } from "./inventory.js";
-import { getProvider } from "./providers/index.js";
 import { loadEffectiveProfileState } from "./profile-runtime.js";
-import { collectSourcePlanning, loadUpstreamsConfig } from "./upstreams.js";
+import { collectSourcePlanning, loadUpstreamsConfig, setPin } from "./upstreams.js";
+import { compareImportsWithUpstream } from "./upstream-status.js";
 import { LOCAL_OVERRIDES_ROOT, logInfo, writeJsonFile } from "./core.js";
 import { resolvePack, resolveProfile } from "./config.js";
 import { getNormalizedSourceDescriptor } from "./source-normalization.js";
@@ -41,6 +41,7 @@ function summarizeRefreshRows(rows) {
     changed: rows.filter((row) => row.status === "changed").length,
     unchanged: rows.filter((row) => row.status === "unchanged").length,
     pinned: rows.filter((row) => row.status === "pinned").length,
+    held: rows.filter((row) => row.status === "held").length,
     errors: rows.filter((row) => row.status === "error").length
   };
 }
@@ -52,6 +53,7 @@ function toneForImportFlag(flag) {
     case "imported-local":
       return "accent";
     case "stale":
+    case "unavailable":
       return "warning";
     case "pinned":
       return "accent";
@@ -75,6 +77,7 @@ function formatImportState(flags, staleProjectionAgents) {
 function formatRefreshStatus(status) {
   switch (status) {
     case "changed":
+    case "held":
       return warning(status, process.stdout);
     case "unchanged":
       return success(status, process.stdout);
@@ -87,16 +90,107 @@ function formatRefreshStatus(status) {
   }
 }
 
-export async function cmdProfileInspect({ profile, format = "text" }) {
+function toRefreshRow(row) {
+  return {
+    upstream: row.entry.upstreamId,
+    path: row.entry.selectionPath,
+    status: row.status,
+    ...(row.status === "pinned"
+      ? { resolvedRevision: row.previousRevision }
+      : {
+          previousRevision: row.previousRevision,
+          nextRevision: row.nextRevision ?? null,
+          previousHash: row.previousHash ?? null,
+          nextHash: row.nextHash ?? null
+        }),
+    ...(row.reason ? { reason: row.reason } : {}),
+    ...(row.error ? { error: row.error } : {})
+  };
+}
+
+function upsertRefreshedImport(lock, profileName, upstream, { entry, record, status, nextRevision, nextHash, materialized }) {
+  const now = new Date().toISOString();
+  const installedAt = record?.installedAt ?? now;
+  upsertImportRecord(lock, {
+    profile: profileName,
+    upstream: entry.upstreamId,
+    selectionPath: entry.selectionPath,
+    destRelative: entry.destRelative,
+    capabilities: materialized.capabilities,
+    materializedAgents: record?.materializedAgents ?? [],
+    source: {
+      provider: upstream.provider,
+      originalInput: upstream.originalInput ?? (upstream.provider === "local-path" ? upstream.path : upstream.repo),
+      identity: upstream.sourceIdentity,
+      descriptor: getNormalizedSourceDescriptor(upstream)
+    },
+    resolution: {
+      tracking: entry.tracking,
+      ...(entry.ref ? { ref: entry.ref } : {}),
+      resolvedRevision: nextRevision,
+      latestRevision: nextRevision
+    },
+    digests: { contentSha256: nextHash },
+    projection: {
+      adapters: record?.projection?.adapters ?? {},
+      materializedAgents: record?.materializedAgents ?? []
+    },
+    refresh: { installedAt, lastRefreshedAt: now, lastOutcome: status, changed: status === "changed" },
+    eval: { status: record?.eval?.status ?? "pending", updatedAt: record?.eval?.updatedAt ?? null }
+  });
+}
+
+function formatRefreshDetail(row) {
+  if (row.error) {
+    return warning(row.error, process.stdout);
+  }
+  if (row.reason) {
+    return row.reason;
+  }
+  const revision = row.nextRevision ?? row.resolvedRevision ?? null;
+  if (row.status === "changed" && row.previousRevision && revision) {
+    return `${row.previousRevision.slice(0, 7)} -> ${revision.slice(0, 7)}`;
+  }
+  return revision ?? muted("-", process.stdout);
+}
+
+async function markStaleImports(profileName, imported) {
+  const effectiveState = await loadEffectiveProfileState(profileName);
+  const upstreams = await loadUpstreamsConfig();
+  const { skillImports } = collectSourcePlanning(effectiveState.effectiveSources, upstreams.byId);
+  const { lock } = await loadImportLock();
+  const groups = await compareImportsWithUpstream({ profileName, skillImports, upstreamById: upstreams.byId, lock });
+  const rowsByName = new Map(groups.flatMap((group) => group.rows).map((row) => [row.entry.destRelative, row]));
+  for (const item of imported) {
+    const row = rowsByName.get(item.name);
+    if (!row || row.status === "pinned") {
+      continue;
+    }
+    item.latestRevision = row.nextRevision ?? null;
+    if (row.status === "error") {
+      item.flags.push("unavailable");
+      item.upstreamError = row.error;
+    } else if (row.status !== "unchanged") {
+      item.flags.push("stale");
+    }
+  }
+}
+
+export async function cmdProfileInspect({ profile, check = false, format = "text" }) {
   const profileName = normalizeRequiredText(profile, "Profile name");
   const inventory = await buildProfileInventory(profileName, { detail: "full" });
   const agentRegistryById = await getAgentRegistryById();
   const imported = inventory.skills.items.filter((item) => item.sourceType === "imported");
+  if (check) {
+    await markStaleImports(profileName, imported);
+  }
   const summary = {
     imports: imported.length,
     commands: inventory.commands.total,
     hooks: inventory.hooks.total,
-    stale: imported.filter((item) => item.flags.includes("stale")).length,
+    // null means the sources were not asked, which is not the same as nothing being stale.
+    stale: check ? imported.filter((item) => item.flags.includes("stale")).length : null,
+    missingUpstream: check ? imported.filter((item) => item.flags.includes("unavailable")).length : null,
     pinned: imported.filter((item) => item.flags.includes("pinned")).length,
     floating: imported.filter((item) => item.flags.includes("floating")).length,
     projectionStale: imported.filter((item) =>
@@ -129,7 +223,17 @@ export async function cmdProfileInspect({ profile, format = "text" }) {
         { key: "Imported Skills", value: String(summary.imports) },
         { key: "Commands", value: String(summary.commands) },
         { key: "Hooks", value: String(summary.hooks) },
-        { key: "Stale Imports", value: summary.stale > 0 ? warning(String(summary.stale), process.stdout) : success("0", process.stdout) },
+        {
+          key: "Stale Imports",
+          value: summary.stale === null
+            ? muted("not checked (add --check)", process.stdout)
+            : summary.stale > 0
+              ? warning(String(summary.stale), process.stdout)
+              : success("0", process.stdout)
+        },
+        ...(summary.missingUpstream > 0
+          ? [{ key: "Unavailable Upstream", value: warning(String(summary.missingUpstream), process.stdout) }]
+          : []),
         { key: "Pinned", value: String(summary.pinned) },
         { key: "Floating", value: String(summary.floating) },
         {
@@ -188,122 +292,38 @@ export async function cmdProfileRefresh({
   const planning = collectSourcePlanning(effectiveState.effectiveSources, upstreams.byId);
   const pathFilter = asPathSet(skillPaths);
   const lockState = await loadImportLock();
+  const isSelected = (entry) =>
+    (!upstream || entry.upstreamId === upstream) &&
+    (all || pathFilter.size === 0 || pathFilter.has(entry.selectionPath));
+  // A pin covers every skill of its upstream, so a selected skill brings its siblings into the check.
+  const selectedUpstreams = new Set(planning.skillImports.filter(isSelected).map((entry) => entry.upstreamId));
+  const groups = await compareImportsWithUpstream({
+    profileName,
+    skillImports: planning.skillImports.filter((entry) => selectedUpstreams.has(entry.upstreamId)),
+    upstreamById: upstreams.byId,
+    lock: lockState.lock
+  });
+
   const rows = [];
   let changed = false;
-
-  for (const entry of planning.skillImports) {
-    if (upstream && entry.upstreamId !== upstream) {
+  for (const group of groups) {
+    if (!group.rows.some((row) => isSelected(row.entry))) {
       continue;
     }
-    if (!all && pathFilter.size > 0 && !pathFilter.has(entry.selectionPath)) {
-      continue;
-    }
-    if (!all && pathFilter.size === 0 && upstream && entry.upstreamId !== upstream) {
-      continue;
-    }
-
-    const upstreamDoc = upstreams.byId.get(entry.upstreamId);
-    if (!upstreamDoc) {
-      continue;
-    }
-
-    const provider = getProvider(upstreamDoc.provider);
-    const record = (lockState.lock.imports ?? []).find(
-      (item) =>
-        item.profile === profileName &&
-        item.upstream === entry.upstreamId &&
-        item.selectionPath === entry.selectionPath &&
-        item.destRelative === entry.destRelative
-    );
-
-    try {
-      if (entry.tracking === "pinned" && upstreamDoc.provider === "git") {
-        rows.push({
-          upstream: entry.upstreamId,
-          path: entry.selectionPath,
-          status: "pinned",
-          resolvedRevision: record?.resolvedRevision ?? null
-        });
-        continue;
+    for (const row of group.rows) {
+      if (isSelected(row.entry) || row.status === "changed" || row.status === "error") {
+        rows.push(toRefreshRow(row));
       }
-
-      const materialized = await provider.refresh(upstreamDoc, entry.selectionPath, {
-        ref: entry.ref || upstreamDoc.defaultRef || undefined
-      });
-      const nextRevision = materialized.resolvedRevision ?? null;
-      const nextHash = materialized.contentHash;
-      const didChange =
-        (record?.resolvedRevision ?? null) !== nextRevision ||
-        (record?.contentHash ?? null) !== nextHash;
-
-      rows.push({
-        upstream: entry.upstreamId,
-        path: entry.selectionPath,
-        status: didChange ? "changed" : "unchanged",
-        previousRevision: record?.resolvedRevision ?? null,
-        nextRevision,
-        previousHash: record?.contentHash ?? null,
-        nextHash
-      });
-
-      if (!dryRun) {
-        const installedAt = record?.installedAt ?? new Date().toISOString();
-        upsertImportRecord(lockState.lock, {
-          profile: profileName,
-          upstream: entry.upstreamId,
-          provider: upstreamDoc.provider,
-          originalInput: upstreamDoc.originalInput ?? (upstreamDoc.provider === "local-path" ? upstreamDoc.path : upstreamDoc.repo),
-          selectionPath: entry.selectionPath,
-          destRelative: entry.destRelative,
-          ...(entry.ref ? { ref: entry.ref } : {}),
-          tracking: entry.tracking,
-          resolvedRevision: nextRevision,
-          latestRevision: nextRevision,
-          contentHash: nextHash,
-          installedAt,
-          refreshedAt: new Date().toISOString(),
-          capabilities: materialized.capabilities,
-          materializedAgents: record?.materializedAgents ?? [],
-          sourceIdentity: upstreamDoc.sourceIdentity,
-          source: {
-            provider: upstreamDoc.provider,
-            originalInput: upstreamDoc.originalInput ?? (upstreamDoc.provider === "local-path" ? upstreamDoc.path : upstreamDoc.repo),
-            identity: upstreamDoc.sourceIdentity,
-            descriptor: getNormalizedSourceDescriptor(upstreamDoc)
-          },
-          resolution: {
-            tracking: entry.tracking,
-            ...(entry.ref ? { ref: entry.ref } : {}),
-            resolvedRevision: nextRevision,
-            latestRevision: nextRevision
-          },
-          digests: {
-            contentSha256: nextHash
-          },
-          projection: {
-            adapters: record?.projection?.adapters ?? {},
-            materializedAgents: record?.materializedAgents ?? []
-          },
-          refresh: {
-            installedAt,
-            lastRefreshedAt: new Date().toISOString(),
-            lastOutcome: didChange ? "changed" : "unchanged",
-            changed: didChange
-          },
-          eval: {
-            status: record?.eval?.status ?? "pending",
-            updatedAt: record?.eval?.updatedAt ?? null
-          }
-        });
-        changed = changed || didChange;
-      }
-    } catch (error) {
-      rows.push({
-        upstream: entry.upstreamId,
-        path: entry.selectionPath,
-        status: "error",
-        error: error.message
-      });
+    }
+    if (dryRun || !group.movable) {
+      continue;
+    }
+    if (group.latestRevision && setPin(lockState.lock, group.upstream, group.ref, group.latestRevision)) {
+      changed = true;
+    }
+    for (const row of group.rows) {
+      upsertRefreshedImport(lockState.lock, profileName, group.upstream, row);
+      changed = changed || row.status === "changed";
     }
   }
 
@@ -318,6 +338,9 @@ export async function cmdProfileRefresh({
   }
 
   const summary = summarizeRefreshRows(rows);
+  if (summary.errors > 0) {
+    process.exitCode = 1;
+  }
   if (format === "json") {
     process.stdout.write(`${JSON.stringify({ profile: profileName, dryRun, summary, results: rows }, null, 2)}\n`);
     return;
@@ -332,6 +355,7 @@ export async function cmdProfileRefresh({
         { key: "Changed", value: String(summary.changed) },
         { key: "Unchanged", value: String(summary.unchanged) },
         { key: "Pinned", value: String(summary.pinned) },
+        { key: "Held", value: summary.held > 0 ? warning(String(summary.held), process.stdout) : success("0", process.stdout) },
         { key: "Errors", value: summary.errors > 0 ? warning(String(summary.errors), process.stdout) : success("0", process.stdout) }
       ],
       { stream: process.stdout }
@@ -348,9 +372,7 @@ export async function cmdProfileRefresh({
         rows.map((row) => [
           `${row.upstream}:${row.path}`,
           formatRefreshStatus(row.status),
-          row.status === "error"
-            ? warning(row.error, process.stdout)
-            : row.nextRevision ?? row.resolvedRevision ?? muted("-", process.stdout)
+          formatRefreshDetail(row)
         ]),
         { stream: process.stdout }
       )

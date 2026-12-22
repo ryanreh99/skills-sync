@@ -160,7 +160,7 @@ The authored shape is grouped into five sections:
 | Agent | Commands | Hooks | Notes |
 | --- | --- | --- | --- |
 | Codex | yes | yes | Commands are projected as skill-backed slash commands. Shell hooks merge into the `hooks` key of `~/.codex/hooks.json` (Claude-shaped `PreToolUse`/`PostToolUse`/`SessionStart`/`SessionEnd`/`UserPromptSubmit`/`Stop` groups). Codex has no `Notification` event, runs hooks without `cwd`/`env`, and skips new or changed user hooks until they are trusted with `/hooks` in the Codex CLI. |
-| Claude Code | yes | yes | Commands render as markdown files with frontmatter. Hooks merge into the `hooks` key of `~/.claude/settings.json`. |
+| Claude Code | yes | yes | Commands render as markdown files with frontmatter. Hooks merge into the `hooks` key of `~/.claude/settings.json`. The only agent with `onFailure`, which lets a guard fail closed. |
 | Cursor | yes | no | Commands render as markdown files. Cursor documents `~/.cursor/hooks.json`, but its event model differs from the normalized one and user-level loading is unreliable in the Cursor CLI, so hooks stay unsupported for now. |
 | Gemini CLI | yes | yes | Commands render as TOML files. Hooks merge into the shared JSON settings file. |
 | GitHub Copilot | no | no | Repo-scoped custom instructions and hooks are out of scope for v1 user-scope sync. |

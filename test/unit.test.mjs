@@ -20,6 +20,7 @@ import { createEmptyImportLock } from "../src/infra/internal/import-lock.js";
 import { normalizeMcpManifest } from "../src/infra/internal/config.js";
 import { createSourceIdentity, normalizeSourceInput, inferUpstreamIdFromSourceDescriptor } from "../src/infra/internal/source-normalization.js";
 import { buildCommandProjection } from "../src/infra/internal/commands.js";
+import { prepareStagedDirectory, commitStagedDirectory } from "../src/infra/internal/runtime-swap.js";
 import { applyManagedHookConfigForAgent, buildHookProjection, removeManagedHookConfig } from "../src/infra/internal/hook-config.js";
 import { detectAgentInstall } from "../src/infra/internal/agent-detection.js";
 import {
@@ -2387,4 +2388,105 @@ test("managed hook merges keep hand-written hooks exactly as written through syn
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
+});
+
+test("a staged directory replaces its target even when Windows refuses to rename the live one", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-swap-"));
+  const target = path.join(root, "internal");
+  try {
+    await fs.mkdir(target);
+    await fs.writeFile(path.join(target, "old.txt"), "old", "utf8");
+    await fs.writeFile(path.join(await prepareStagedDirectory(target), "new.txt"), "new", "utf8");
+    const refuseLiveRename = async (from, to) => {
+      if (from === target) {
+        throw Object.assign(new Error("in use"), { code: "EPERM" });
+      }
+      await fs.rename(from, to);
+    };
+    await commitStagedDirectory(target, { rename: refuseLiveRename });
+    assert.deepEqual(await fs.readdir(target), ["new.txt"]);
+    assert.deepEqual(await fs.readdir(root), ["internal"]);
+
+    // A replacement that cannot be moved in puts the live copy back.
+    await prepareStagedDirectory(target);
+    const refuseStagedRename = async (from, to) => {
+      if (from !== target) {
+        throw Object.assign(new Error("disk error"), { code: "EIO" });
+      }
+      await fs.rename(from, to);
+    };
+    await assert.rejects(commitStagedDirectory(target, { rename: refuseStagedRename }), /disk error/);
+    assert.deepEqual(await fs.readdir(target), ["new.txt"]);
+
+    // A run stopped between the two renames is recovered by the next one.
+    await fs.rename(target, `${target}.previous`);
+    await prepareStagedDirectory(target);
+    assert.deepEqual(await fs.readdir(target), ["new.txt"]);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Codex MCP sync replaces only the tables of managed servers and unlink restores them", async () => {
+  const { applyManagedMcpConfig, readInstalledMcpServersForKind, removeManagedMcpConfig } = await import(
+    "../src/infra/internal/mcp-config.js"
+  );
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-codex-toml-"));
+  const targetPath = path.join(root, "config.toml");
+  const original = [
+    "model = \"x\"",
+    "",
+    "[mcp_servers.\"dotted.name\"] # quoted",
+    "command = \"a\"",
+    "",
+    "[mcp_servers.\"dotted.name\".env]",
+    "TOKEN = \"t\"",
+    "",
+    "[mcp_servers.other]",
+    "command = \"b\"",
+    "",
+    "[features]",
+    "memories = true",
+    ""
+  ].join("\n");
+  try {
+    await fs.writeFile(targetPath, original, "utf8");
+    const installed = await readInstalledMcpServersForKind({ configKind: "toml-managed-block", configPath: targetPath });
+    assert.deepEqual(installed.map((server) => [server.name, server.env]), [["dotted.name", { TOKEN: "t" }], ["other", {}]]);
+
+    const applied = await applyManagedMcpConfig({
+      tool: "codex",
+      configKind: "toml-managed-block",
+      targetPath,
+      canonicalMcp: { mcpServers: { "dotted.name": { command: "managed", args: [] } } }
+    });
+    const synced = await fs.readFile(targetPath, "utf8");
+    assert.equal(synced.match(/dotted\.name/g).length, 1);
+    assert.equal(synced.includes("[mcp_servers.other]"), true);
+    assert.equal(synced.includes("[features]\nmemories = true"), true);
+
+    await removeManagedMcpConfig({ ...applied, configKind: "toml-managed-block", targetPath });
+    const restored = await fs.readFile(targetPath, "utf8");
+    const tables = (text) => text.split(/\n(?=\[)/).map((table) => table.trim()).sort();
+    assert.deepEqual(tables(restored), tables(original));
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("onFailure reaches Claude command and http hooks and is reported where it is dropped", () => {
+  const hook = (id, type, payload) => ({ id, name: id, event: "beforeTool", action: { type, payload }, onFailure: "block" });
+  const hooks = normalizeHooksDocument({
+    hooks: [hook("cmd", "shell", "guard"), hook("web", "http", "https://example.com"), hook("ask", "prompt", "ok?")]
+  });
+  const claude = buildHookProjection(hooks, { id: "claude", hookKind: "json-hooks" });
+  const actions = claude.items.flatMap((item) => item.hooks);
+  assert.deepEqual(
+    Object.fromEntries(actions.map((action) => [action.type, action.onFailure ?? null])),
+    { command: "block", http: "block", prompt: null }
+  );
+  assert.deepEqual(claude.diagnostics.map((entry) => entry.hookId), ["ask"]);
+  const codex = buildHookProjection({ hooks: hooks.hooks.filter((entry) => entry.id === "cmd") }, { id: "codex", hookKind: "json-hooks" });
+  assert.equal("onFailure" in codex.items[0].hooks[0], false);
+  assert.match(codex.diagnostics[0].message, /onFailure 'block'/);
 });

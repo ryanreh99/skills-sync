@@ -90,6 +90,7 @@ Notes:
 - Unsupported or partial hook translations are surfaced in sync, inventory, and drift instead of being silently dropped.
 - Hook projections are global profile intent. Agent capability metadata decides whether an agent gets a real projection, a lossy projection warning, or an unsupported skip.
 - An optional `targets` array of agent ids limits a hook to those agents (for example a script that only understands one agent's hook payload). Agents outside `targets` receive nothing and report no diagnostic.
+- An optional `onFailure` (`"block"` or `"continue"`) says whether the triggering action goes ahead when the hook itself fails. It reaches Claude Code command and http hooks; `"block"` anywhere else is reported as a lossy translation.
 - Event translations from the portable names (`sessionStart`, `sessionEnd`, `beforeTool`, `afterTool`, `notification`) are one-to-one and silent; `beforeAgent` and `afterAgent` map to the nearest native event and are reported as lossy.
 
 ### MCP Servers Input
@@ -182,11 +183,13 @@ All `~/.skills-sync/internal/.<agent>/*` paths are projections.
 ## Runtime Mutation Contract
 
 `sync` behavior:
+- The runtime is built in `~/.skills-sync/internal.next` and replaces `internal` only when complete.
 - Skills directories are linked where supported.
 - Command directories or files are linked or copied where supported.
 - Hook config is merged only for agents that declare managed hook support.
 - MCP config is written through the configured `mcp.kind`.
 - Managed MCP servers keep their canonical profile names in target configs.
+- Codex tables that define a managed server themselves are replaced, because TOML rejects a table defined twice, and `unlink` restores them.
 - Unmanaged local config is preserved only when `mcp.hasNonMcpConfig` is `true`.
 
 `unlink` behavior:

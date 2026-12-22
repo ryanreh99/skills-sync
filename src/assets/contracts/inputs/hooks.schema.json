@@ -63,6 +63,13 @@
         "async": {
           "type": "boolean"
         },
+        "onFailure": {
+          "type": "string",
+          "enum": [
+            "block",
+            "continue"
+          ]
+        },
         "targets": {
           "type": "array",
           "items": {

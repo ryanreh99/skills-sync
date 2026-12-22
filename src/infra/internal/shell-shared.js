@@ -97,7 +97,7 @@ const SUBCOMMAND_OPTIONS = {
   },
   profile: {
     show: ["--detail", "--format"],
-    inspect: ["--format"],
+    inspect: ["--check", "--format"],
     refresh: ["--upstream", "--path", "--all", "--no-sync", "--dry-run", "--format"],
     diff: ["--format"],
     clone: [],
@@ -138,8 +138,10 @@ const SUBCOMMAND_OPTIONS = {
       "--url",
       "--condition",
       "--timeout-ms",
+      "--on-failure",
       "--retry",
       "--async",
+      "--agent",
       "--disabled",
       "--no-sync"
     ],
@@ -153,7 +155,7 @@ const SUBCOMMAND_OPTIONS = {
   },
   agents: {
     inventory: ["--format"],
-    drift: ["--profile", "--entities", "--dry-run", "--format"]
+    drift: ["--profile", "--entities", "--dry-run", "--adopt", "--format"]
   },
   upstream: {
     add: ["--source", "--repo", "--provider", "--root", "--default-ref", "--type"],

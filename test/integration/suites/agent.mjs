@@ -120,8 +120,16 @@ export async function run({ runtimePath, localOverridesPath }) {
   assert.equal(Array.isArray(reconcileDriftPayload.agents), true, "agents drift reconcile should include per-agent rows.");
   assert.equal(
     reconcileDriftPayload.expected?.mcpServers?.includes("keep_me"),
+    false,
+    "agents drift reconcile should leave an agent's own MCP servers out of the profile."
+  );
+  const adoptPayload = JSON.parse(
+    runCli(["agents", "drift", "--profile", "personal", "--adopt", "keep_me", "--format", "json"]).stdout.trim()
+  );
+  assert.equal(
+    adoptPayload.expected?.mcpServers?.includes("keep_me"),
     true,
-    "agents drift reconcile should promote detected extra MCP servers into profile expectations."
+    "agents drift --adopt should add the named MCP server to profile expectations."
   );
 
   const localSourceRoot = path.join(localOverridesPath, "fixtures", "agent-drift-source");

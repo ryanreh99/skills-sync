@@ -138,9 +138,6 @@ function mergeImportRecords(
     const flags = [];
     flags.push(upstream.provider === "local-path" ? "imported-local" : "imported");
     flags.push(entry.tracking === "pinned" ? "pinned" : "floating");
-    if (record?.resolvedRevision && record?.latestRevision && record.resolvedRevision !== record.latestRevision) {
-      flags.push("stale");
-    }
 
     const materializedAgents = [];
     for (const agentId of targetAgentIds) {
@@ -170,7 +167,8 @@ function mergeImportRecords(
       selectionPath: entry.selectionPath,
       tracking: entry.tracking,
       resolvedRevision: record?.resolvedRevision ?? null,
-      latestRevision: record?.latestRevision ?? null,
+      // The lock only knows the installed revision. 'profile inspect --check' asks the source.
+      latestRevision: null,
       flags,
       capabilities,
       materializedAgents,

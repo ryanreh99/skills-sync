@@ -295,6 +295,48 @@ function stripCodexManagedBlock(content) {
   return content.replace(pattern, "\n").replace(/\n{3,}/g, "\n\n");
 }
 
+/** Splits a TOML dotted key, so `own.env` and `"a.b".env` both name a server and one of its sub-tables. */
+function splitTomlDottedKey(rawKey) {
+  return Array.from(String(rawKey ?? "").matchAll(/"(?:[^"\\]|\\.)*"|'[^']*'|[^.\s]+/g), ([segment]) => {
+    if (segment.startsWith("\"")) {
+      return JSON.parse(segment);
+    }
+    return segment.startsWith("'") ? segment.slice(1, -1) : segment;
+  });
+}
+
+/** The key path below `mcp_servers` of a TOML table header line, or null for any other line. */
+function parseCodexMcpHeader(line) {
+  const match = String(line ?? "").match(/^\s*\[mcp_servers\.(.+)\]\s*(?:#.*)?$/);
+  return match ? splitTomlDottedKey(match[1]) : null;
+}
+
+/**
+ * Takes the tables Codex or the user wrote for these servers out of the config. TOML rejects a table
+ * defined twice, so a managed server replaces them; the text is returned so unlink can put it back.
+ */
+function extractOwnCodexTables(content, names) {
+  const wanted = new Set(names);
+  const kept = [];
+  const taken = new Map();
+  let current = null;
+  for (const line of content.split("\n")) {
+    if (/^\s*\[/.test(line)) {
+      const name = parseCodexMcpHeader(line)?.[0] ?? null;
+      current = wanted.has(name) ? name : null;
+    }
+    if (current === null) {
+      kept.push(line);
+    } else {
+      taken.set(current, [...(taken.get(current) ?? []), line]);
+    }
+  }
+  return {
+    content: kept.join("\n"),
+    shadowedServers: Object.fromEntries(Array.from(taken, ([name, lines]) => [name, lines.join("\n").trimEnd()]))
+  };
+}
+
 function normalizeJsonMcpServer(name, value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error(`mcpServers['${name}'] must be an object.`);
@@ -431,15 +473,6 @@ async function readCodexInstalledMcpServers(configPath) {
     return env;
   }
 
-  function parseCodexMcpTableHeader(line) {
-    const trimmed = String(line ?? "").trim();
-    const match = trimmed.match(/^\[mcp_servers\.(.+)\]$/);
-    if (!match) {
-      return null;
-    }
-    return parseTomlTableKey(match[1]);
-  }
-
   function parseCodexMcpServerBlock(name, blockLines) {
     let command = null;
     let url = null;
@@ -489,10 +522,22 @@ async function readCodexInstalledMcpServers(configPath) {
     };
   }
 
+  function parseCodexEnvTable(blockLines) {
+    const env = {};
+    for (const line of blockLines) {
+      const pair = line.trim().match(/^("[^"]+"|[A-Za-z0-9_-]+)\s*=\s*(.+)$/);
+      if (pair) {
+        env[parseTomlTableKey(pair[1])] = String(parseTomlStringValue(pair[2]) ?? "");
+      }
+    }
+    return env;
+  }
+
+  const envTables = new Map();
   let index = 0;
   while (index < lines.length) {
-    const tableName = parseCodexMcpTableHeader(lines[index]);
-    if (!tableName) {
+    const tableKey = parseCodexMcpHeader(lines[index]);
+    if (!tableKey || tableKey.length === 0) {
       index += 1;
       continue;
     }
@@ -500,15 +545,23 @@ async function readCodexInstalledMcpServers(configPath) {
     const blockLines = [];
     while (index < lines.length) {
       const candidate = lines[index].trim();
-      if (/^\[.+\]$/.test(candidate)) {
+      if (/^\[.+\]\s*(?:#.*)?$/.test(candidate)) {
         break;
       }
       blockLines.push(lines[index]);
       index += 1;
     }
-    servers.push(parseCodexMcpServerBlock(tableName, blockLines));
+    const [serverName, ...subTable] = tableKey;
+    if (subTable.length === 0) {
+      servers.push(parseCodexMcpServerBlock(serverName, blockLines));
+    } else if (subTable.length === 1 && subTable[0] === "env") {
+      envTables.set(serverName, parseCodexEnvTable(blockLines));
+    }
   }
 
+  for (const server of servers) {
+    server.env = { ...server.env, ...(envTables.get(server.name) ?? {}) };
+  }
   return servers.sort((left, right) => left.name.localeCompare(right.name));
 }
 
@@ -693,8 +746,12 @@ async function applyManagedTomlConfig({ targetPath, canonicalMcp, dryRun = false
   if (await fs.pathExists(targetPath)) {
     existing = await fs.readFile(targetPath, "utf8");
   }
-  const stripped = stripCodexManagedBlock(existing).trimEnd();
   const managedEntries = kindDefinition.buildManagedEntries(canonicalMcp);
+  const { content, shadowedServers } = extractOwnCodexTables(
+    stripCodexManagedBlock(existing),
+    managedEntries.map((entry) => entry.managedName)
+  );
+  const stripped = content.trimEnd();
   const managedBlock = parseTomlManagedBlock(canonicalMcp, managedEntries).trimEnd();
   const next = `${stripped.length > 0 ? `${stripped}\n\n` : ""}${managedBlock}\n`;
   const wouldWrite = next !== existing;
@@ -706,14 +763,20 @@ async function applyManagedTomlConfig({ targetPath, canonicalMcp, dryRun = false
     method: kindDefinition.bindingMethod,
     hash: dryRun ? null : await fileSha256(targetPath),
     managedNames: managedEntries.map((entry) => entry.managedName),
+    shadowedServers,
     wouldWrite
   };
 }
 
-async function removeManagedTomlConfig({ targetPath, dryRun = false }) {
+async function removeManagedTomlConfig({ targetPath, dryRun = false, shadowedServers = {} }) {
   const existing = await fs.readFile(targetPath, "utf8");
   const stripped = stripCodexManagedBlock(existing).trimEnd();
-  const next = stripped.length > 0 ? `${stripped}\n` : "";
+  const present = extractOwnCodexTables(stripped, Object.keys(shadowedServers ?? {})).shadowedServers;
+  const restored = Object.entries(shadowedServers ?? {})
+    .filter(([name, tables]) => typeof tables === "string" && !(name in present))
+    .map(([, tables]) => tables);
+  const sections = [stripped, ...restored].filter((section) => section.length > 0);
+  const next = sections.length > 0 ? `${sections.join("\n\n")}\n` : "";
   if (next !== existing) {
     if (!dryRun) {
       await fs.writeFile(targetPath, next, "utf8");

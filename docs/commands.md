@@ -52,7 +52,7 @@ When TTY features are unavailable, use normal CLI commands directly instead of s
 ## Profile
 
 - `profile show [name] [--detail concise|full] [--format text|json]`
-- `profile inspect [name] [--format text|json]`
+- `profile inspect [name] [--check] [--format text|json]`
 - `profile refresh [name] [--upstream <id>] [--path <repoPath> ...] [--all] [--no-sync] [--dry-run] [--format text|json]`
 - `profile diff <left> <right> [--format text|json]`
 - `profile clone <source> <target>`
@@ -61,7 +61,7 @@ When TTY features are unavailable, use normal CLI commands directly instead of s
 - `profile remove-skill [name] [--upstream <id>] [--path <repoPath> ...] [--all] [--interactive] [--ref <ref>] [--dest-prefix <prefix>] [--prune-upstream] [--no-sync] [--yes]`
 - `profile add-command [name] [command] [--display-name <name>] [--description <text>] [--body <text> | --body-file <path>] [--arg <name> ...] [--tag <tag> ...] [--disabled] [--no-sync]`
 - `profile remove-command [name] [command] [--no-sync]`
-- `profile add-hook [name] [hook] [--display-name <name>] [--event <event>] [--type shell|prompt|http|other] [--command <text> | --prompt <text> | --url <url>] [--condition <value> ...] [--timeout-ms <ms>] [--retry <count>] [--async] [--agent <id> ...] [--disabled] [--no-sync]`
+- `profile add-hook [name] [hook] [--display-name <name>] [--event <event>] [--type shell|prompt|http|other] [--command <text> | --prompt <text> | --url <url>] [--condition <value> ...] [--timeout-ms <ms>] [--on-failure block|continue] [--retry <count>] [--async] [--agent <id> ...] [--disabled] [--no-sync]`
 - `profile remove-hook [name] [hook] [--no-sync]`
 - `profile add-mcp [name] [server] [--command <command> [--args <arg...> | --arg <arg>...] [--env <KEY=VALUE...>] | --url <url>] [--no-sync]`
 - `profile remove-mcp [name] [server] [--no-sync]`
@@ -80,6 +80,9 @@ Notes:
 - profile-managed commands and hooks are authored once per profile and then projected to every supported agent automatically
 - `profile add-hook` requires exactly one payload option from `--command`, `--prompt`, or `--url`
 - `profile add-hook --agent <id>` (repeatable) limits the hook to the listed agents and stores them as `targets`; without it the hook reaches every agent that supports hooks. Agents left out by `targets` are not reported as unsupported
+- `profile add-hook --on-failure block` makes a guard fail closed: if the hook crashes, times out or cannot start, the action it guards is blocked. Only Claude Code's command and http hooks support it. Other agents still get the hook, without the setting, and `agents drift` warns that the action runs there if the hook fails
+- `profile inspect` reads only the lock, so `Stale Imports` says `not checked` (`null` in JSON). `--check` asks each source, flags skills whose files differ upstream as `stale` and skills it cannot read there as `unavailable`, and changes nothing
+- `profile refresh` reports a skill as `changed` only when its files differ, not when its repository has newer commits. The lock holds one pin for each upstream and ref, so a refresh moves every skill imported from that ref together, including ones `--path` did not name. If one of them is gone upstream or is pinned, the pin stays and the changed skills are reported as `held`. Any `error` row exits 1
 - these commands sync automatically unless `--no-sync` is passed:
   `profile add-skill`, `profile remove-skill`, `profile add-command`, `profile remove-command`, `profile add-hook`, `profile remove-hook`, `profile add-mcp`, `profile remove-mcp`, `profile refresh`, `profile import`
 
@@ -100,9 +103,11 @@ Supported native source locators:
 ## Agents
 
 - `agents inventory [--format text|json]`
-- `agents drift [--profile <name>] [--entities <comma-list>] [--dry-run] [--format text|json]`
+- `agents drift [--profile <name>] [--entities <comma-list>] [--dry-run] [--adopt <server> ...] [--format text|json]`
 
 `agents drift` includes structured classes such as `missing-skill`, `content-mismatch`, `projection-mismatch`, `compatibility-degraded`, `missing-managed-mcp`, `changed-managed-mcp`, `extra-managed-mcp`, `missing-command`, `changed-command`, `unsupported-command`, `missing-hook`, `changed-hook`, and `unsupported-hook`.
+
+Without `--dry-run`, `agents drift` syncs the profile to the agents. It never copies the other way unless asked: MCP servers an agent has outside the profile are listed and left alone, because agents register servers of their own. `--adopt <server>` (repeatable) copies the named one into the profile, including its `env` values, and so into every other agent.
 
 `agents drift` exits 1 when any error-severity class (a missing or changed entry) or an unparseable agent config remains after it runs, so it can gate CI or a pre-commit hook. Warning-severity classes, such as extra entries and surfaces an agent does not support, leave the exit code at 0. The text status column matches: `drifted` for errors, `ok (N warnings)` for warnings only, and `in sync` when there is nothing to report.
 
@@ -117,7 +122,7 @@ Default manifest path: `workspace/skills-sync.manifest.json`
 
 `workspace export` writes config only (default profile, upstreams, profiles and packs) with sorted keys and identity-sorted lists, so the same config always exports to the same bytes. `--include-lock` adds lock pins (`upstream`, `ref`, `resolvedRevision`, `sourceIdentity`, `sourceDescriptor`); import records, timestamps, content hashes and `materializedAgents` are never exported.
 
-`workspace import` writes the manifest's lock only when it has one; otherwise the local lock is kept and the next `sync` rebuilds what is missing. It warns for each pinned import with no lock pin, which the next `sync` pins to the ref's current head.
+`workspace import` writes the manifest's lock only when it has one; otherwise the local lock is kept and the next `sync` rebuilds what is missing. It warns for each pinned import with no lock pin, which the next `sync` pins to the ref's current head. A floating import resolves to the current head too, so restoring without `--include-lock` fails if a skill has since been deleted upstream; a manifest with lock pins restores it.
 
 `workspace diff` reports `configChanged` (with `defaultProfileChanged`, `upstreamContentChanged`, `profileContentChanged`) separately from `lockChanged`, and `lockCompared` is false when the manifest has no lock. It exits 1 when config differs and 0 when only lock pins differ. `workspace sync --dry-run` prints the same report and always exits 0.
 
@@ -128,6 +133,7 @@ Default manifest path: `workspace/skills-sync.manifest.json`
 - `sync` and `doctor` can omit `--profile` when a default profile is set
 - `sync`, `detect`, `list agents`, `agents inventory`, and `agents drift` always operate across all managed agents; use `--entities` when you only want a surface-level slice
 - `sync` skips agents that are not installed and says so (`Skipped cursor: not installed (...)`). An agent counts as installed when skills-sync already manages it, or when its home directory (`~/.codex`, `~/.claude`, `~/.cursor`, `~/.copilot`, `~/.gemini`) holds a file the agent wrote. Empty folders, `*.skills-sync-backup-*` files and the empty config shells `unlink` leaves behind do not count. `sync --agents <id>` syncs an agent regardless; after that it is managed and keeps syncing until `unlink --agents <id>`. `detect`, `list agents`, `agents inventory` (`installed`, `installReason`) and `agents drift` (`not installed`) use the same rule
+- `sync` builds the new runtime in a folder beside the live one and swaps it in only when it is complete, so a sync that fails, for example because an imported skill was deleted at its source, leaves every agent as it was
 - `workspace/skills-sync.lock.json` is the canonical imported-source lockfile
 - `workspace/skills-sync.manifest.json` is the canonical whole-workspace manifest
 - `--entities` accepts `skills`, `commands`, `hooks`, `mcp`, and `instructions` for partial sync/apply/unlink/drift flows
