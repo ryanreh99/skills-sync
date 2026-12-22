@@ -10,6 +10,7 @@ import {
   detectOsName,
   existsOrLink,
   expandTargetPath,
+  isInsidePath,
   logInfo,
   logWarn,
   pathsEqual,
@@ -325,6 +326,29 @@ async function adoptExistingDirectoryBinding({ tool, bindingKind, sourcePath, ta
     managedBy: MANAGED_BY
   });
   return true;
+}
+
+/**
+ * An agent's commands directory can sit inside its skills directory (Codex: vendor_imports/commands).
+ * When the skills binding is one link to the generated runtime, the nested binding lives in that
+ * runtime and disappears whenever it is rebuilt. A partial sync rebuilds every agent's runtime but
+ * rebinds only the selected surfaces, so nested bindings outside the selection are recreated here.
+ * Any other missing target is left for doctor to report.
+ */
+async function restoreNestedDirectoryBindings(untouchedBindings, allBindings, osName) {
+  const isDirectoryKind = (binding) => binding.kind === "dir" || binding.kind === "command-dir";
+  const linkedRoots = allBindings.filter(isDirectoryKind);
+  for (const binding of untouchedBindings) {
+    if (!isDirectoryKind(binding) || (await existsOrLink(binding.targetPath)) || !(await fs.pathExists(binding.sourcePath))) {
+      continue;
+    }
+    for (const root of linkedRoots) {
+      if (root !== binding && isInsidePath(root.targetPath, binding.targetPath) && (await bindingMatches(root))) {
+        binding.method = await createDirectoryBinding(binding.sourcePath, binding.targetPath, osName);
+        break;
+      }
+    }
+  }
 }
 
 export async function unlinkInternal(options = {}) {
@@ -838,6 +862,7 @@ export async function applyBindings(profileName, options = {}) {
     const existingBindings = Array.isArray(existingState.bindings) ? existingState.bindings : [];
     const untouched = filterBindings(existingBindings, selectedAgents, selectedEntities).untouched;
     stateDocument.bindings = [...untouched, ...bindings];
+    await restoreNestedDirectoryBindings(untouched, stateDocument.bindings, osName);
   }
   await writeJsonFile(statePath, stateDocument);
 

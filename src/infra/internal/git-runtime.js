@@ -169,7 +169,8 @@ export async function ensureCommitAvailable(repoPath, commit) {
 }
 
 export async function getCommitObjectType(repoPath, commit, repoRelativePath) {
-  const gitPath = `${commit}:${repoRelativePath}`;
+  // Git names the root tree `<commit>:`; `<commit>:.` is not a valid path.
+  const gitPath = `${commit}:${repoRelativePath === "." ? "" : repoRelativePath}`;
   const exists = await runGit(["cat-file", "-e", gitPath], { cwd: repoPath, allowFailure: true });
   if (exists === null) {
     return null;

@@ -4,6 +4,7 @@
 
 - installed globally: `skills-sync <command> [options]`
 - local dev source: `npm run dev -- <command> [options]`
+- global command from this checkout: `npm run install:global` (builds, packs and installs a copy; rerun it after every change, because the installed copy does not follow the checkout)
 - built local binary: `node ./dist/index.js <command> [options]`
 
 Running `skills-sync` with no command opens interactive shell mode.

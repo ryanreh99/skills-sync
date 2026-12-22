@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
+import { spawnSync } from "node:child_process";
 import { pathExists, runCli, runCliWithInput } from "../helpers.mjs";
 
 /**
@@ -313,5 +314,92 @@ export async function run({ localOverridesPath, runtimePath }) {
   } finally {
     runCliWithInput(["unlink"], { env: detectionEnv });
     await fs.rm(detectionHome, { recursive: true, force: true });
+  }
+
+  await runFreshCodexHomeChecks();
+}
+
+function runGit(args, cwd) {
+  const result = spawnSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: "skills-sync-tests",
+      GIT_AUTHOR_EMAIL: "skills-sync-tests@example.com",
+      GIT_COMMITTER_NAME: "skills-sync-tests",
+      GIT_COMMITTER_EMAIL: "skills-sync-tests@example.com"
+    }
+  });
+  assert.equal(result.status, 0, `git ${args.join(" ")} should succeed.\n${result.stdout ?? ""}\n${result.stderr ?? ""}`);
+}
+
+/**
+ * In a Codex home without a vendor_imports folder, the skills binding is one link into the generated
+ * runtime and the commands binding lives inside it. Rebuilding the runtime removes that nested
+ * binding, so a sync that selects other surfaces or agents has to put it back.
+ */
+async function runFreshCodexHomeChecks() {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-codex-home-"));
+  const env = { HOME: home, USERPROFILE: home, SKILLS_SYNC_HOME: path.join(home, ".skills-sync") };
+  const vendorImports = path.join(home, ".codex", "skills", "vendor_imports");
+  const commandSkill = path.join(vendorImports, "commands", "nested-command", "SKILL.md");
+  const rootSkillRepo = path.join(home, "root-skill");
+  try {
+    for (const agentHome of [".codex", ".claude"]) {
+      await fs.mkdir(path.join(home, agentHome, "sessions"), { recursive: true });
+      await fs.writeFile(path.join(home, agentHome, "sessions", "session.json"), "{\"id\": 1}\n", "utf8");
+    }
+    await fs.writeFile(path.join(home, ".codex", "hooks.json"), "{}\n", "utf8");
+    await fs.writeFile(path.join(home, ".claude", "settings.json"), "{}\n", "utf8");
+    // The skill is the repository itself, so its selection path is ".".
+    await fs.mkdir(rootSkillRepo, { recursive: true });
+    await fs.writeFile(
+      path.join(rootSkillRepo, "SKILL.md"),
+      "---\nname: root-skill\ndescription: Skill at the repository root.\n---\n\n# root-skill\n",
+      "utf8"
+    );
+    runGit(["init"], rootSkillRepo);
+    runGit(["checkout", "-B", "main"], rootSkillRepo);
+    runGit(["add", "."], rootSkillRepo);
+    runGit(["commit", "-m", "init"], rootSkillRepo);
+
+    runCliWithInput(["init"], { env });
+    runCliWithInput(["use", "personal"], { env });
+    runCliWithInput(
+      ["profile", "add-command", "personal", "nested-command", "--body", "Summarize the staged changes.", "--no-sync"],
+      { env }
+    );
+    runCliWithInput(
+      ["profile", "add-mcp", "personal", "probe", "--command", "node", "--args", "noop", "--no-sync"],
+      { env }
+    );
+    runCliWithInput(
+      ["upstream", "add", "root-skill", "--source", rootSkillRepo, "--provider", "git", "--default-ref", "main"],
+      { env }
+    );
+    runCliWithInput(
+      ["profile", "add-skill", "personal", "--upstream", "root-skill", "--all", "--dest-prefix", "custom", "--no-sync"],
+      { env }
+    );
+
+    runCliWithInput(["sync"], { env });
+    assert.equal((await fs.lstat(vendorImports)).isSymbolicLink(), true, "a fresh Codex home should get one skills link.");
+    assert.equal(await pathExists(commandSkill), true, "a full sync should bind Codex commands inside the skills link.");
+    // Also covers importing a skill from the repository root.
+    runCliWithInput(["doctor"], { env });
+
+    for (const args of [
+      ["--entities", "instructions"],
+      ["--entities", "skills"],
+      ["--agents", "claude"]
+    ]) {
+      runCliWithInput(["sync", ...args], { env });
+      assert.equal(await pathExists(commandSkill), true, `sync ${args.join(" ")} should keep the nested Codex commands binding.`);
+      runCliWithInput(["doctor"], { env });
+    }
+  } finally {
+    runCliWithInput(["unlink"], { env });
+    await fs.rm(home, { recursive: true, force: true });
   }
 }

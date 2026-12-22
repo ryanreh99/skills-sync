@@ -8,6 +8,11 @@ Changes
 - `workspace import` of a manifest without a lock keeps the local lock instead of emptying it, and warns for each pinned import that has no lock pin. Manifests with a full lock from earlier versions still import
 - `workspace diff` reports config and lock changes separately (`configChanged`, `upstreamContentChanged`, `defaultProfileChanged`, `lockCompared`), compares lock pins rather than runtime fields, and exits 1 when config differs; a lock-only difference exits 0
 - `doctor --memory` reads the shared Claude memory folder named by `autoMemoryDirectory` in `~/.claude/settings.json` and verifies its `claude-mirror--shared--*` notes, instead of reporting them as orphaned. `codex-mirror--*` files in that folder are copies of Codex memory and are not expected to have a mirror note
+- `npm run install:global` installs the checkout as the global command from a packed tarball, without linking to it
+
+Fixes
+- `doctor` reported a skill imported from an upstream's repository root (path `.`) as missing at its commit
+- `sync --entities ...` and `sync --agents ...` dropped the Codex commands binding when `~/.codex/skills/vendor_imports` is a single link, because that binding lives inside the runtime every sync rebuilds. `doctor` then reported a missing binding target until the next full sync
 
 ## 1.3.1
 

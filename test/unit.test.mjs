@@ -59,7 +59,7 @@ import {
   shouldHandoffShellCommand,
   tokenizeCommandLine
 } from "../src/presentation/shell/index.js";
-import { fetchRefAndResolveCommit } from "../src/infra/internal/git-runtime.js";
+import { fetchRefAndResolveCommit, getCommitObjectType } from "../src/infra/internal/git-runtime.js";
 import {
   materializeProjectedSkillDirectory,
   projectSkillsForAgent,
@@ -1212,6 +1212,33 @@ test("movePathWithFallback copies and removes source when rename is blocked", as
   } finally {
     fsExtra.rename = originalRename;
     await fs.rm(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test("getCommitObjectType resolves the repository root and nested paths", async () => {
+  const repoPath = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-commit-object-type-"));
+  const runGitChecked = (args) => {
+    const result = spawnSync("git", ["-c", "user.name=skills-sync-tests", "-c", "user.email=skills-sync-tests@example.com", ...args], {
+      cwd: repoPath,
+      encoding: "utf8"
+    });
+    assert.equal(result.status, 0, `git ${args.join(" ")} should succeed.\n${result.stderr ?? ""}`);
+    return result.stdout.trim();
+  };
+  try {
+    await fs.mkdir(path.join(repoPath, "nested"));
+    await fs.writeFile(path.join(repoPath, "nested", "SKILL.md"), "fixture\n", "utf8");
+    runGitChecked(["init"]);
+    runGitChecked(["add", "."]);
+    runGitChecked(["commit", "-m", "init"]);
+    const commit = runGitChecked(["rev-parse", "HEAD"]);
+
+    assert.equal(await getCommitObjectType(repoPath, commit, "."), "tree");
+    assert.equal(await getCommitObjectType(repoPath, commit, "nested"), "tree");
+    assert.equal(await getCommitObjectType(repoPath, commit, "nested/SKILL.md"), "blob");
+    assert.equal(await getCommitObjectType(repoPath, commit, "absent"), null);
+  } finally {
+    await fs.rm(repoPath, { recursive: true, force: true });
   }
 });
 

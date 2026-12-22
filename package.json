@@ -49,6 +49,7 @@
   "scripts": {
     "clean": "node ./src/scripts/clean.mjs",
     "build": "node ./src/scripts/build.mjs",
+    "install:global": "node ./src/scripts/install-global.mjs",
     "lint": "eslint .",
     "format": "prettier --check .",
     "test": "npm run build && node ./test/run-all.mjs",
