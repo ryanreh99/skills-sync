@@ -59,6 +59,8 @@ import {
   shouldHandoffShellCommand,
   tokenizeCommandLine
 } from "../src/presentation/shell/index.js";
+import { hashPathContent } from "../src/infra/internal/digest.js";
+import { extractCodexMcpTables, renderCodexMcpTables } from "../src/infra/internal/adapters/codex.js";
 import { fetchRefAndResolveCommit, getCommitObjectType } from "../src/infra/internal/git-runtime.js";
 import {
   materializeProjectedSkillDirectory,
@@ -1240,6 +1242,25 @@ test("getCommitObjectType resolves the repository root and nested paths", async 
   } finally {
     await fs.rm(repoPath, { recursive: true, force: true });
   }
+});
+
+test("hashPathContent ignores git metadata", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-hash-git-"));
+  try {
+    await fs.writeFile(path.join(root, "SKILL.md"), "fixture\n", "utf8");
+    const before = await hashPathContent(root);
+    await fs.mkdir(path.join(root, ".git"));
+    await fs.writeFile(path.join(root, ".git", "FETCH_HEAD"), "changes on every fetch\n", "utf8");
+    assert.equal(await hashPathContent(root), before);
+    await fs.writeFile(path.join(root, ".gitignore"), "node_modules\n", "utf8");
+    assert.notEqual(await hashPathContent(root), before, "tracked dotfiles are skill content");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("codex MCP tables render and extract identically with no servers", () => {
+  assert.equal(renderCodexMcpTables({ mcpServers: {} }), extractCodexMcpTables('model = "gpt"\n'));
 });
 
 test("fetchRefAndResolveCommit falls back from missing main to master", async () => {

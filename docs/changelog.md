@@ -13,6 +13,8 @@ Changes
 Fixes
 - `doctor` reported a skill imported from an upstream's repository root (path `.`) as missing at its commit
 - `sync --entities ...` and `sync --agents ...` dropped the Codex commands binding when `~/.codex/skills/vendor_imports` is a single link, because that binding lives inside the runtime every sync rebuilds. `doctor` then reported a missing binding target until the next full sync
+- `doctor` no longer reports a missing hooks file for an agent that receives no hooks, or mismatched Codex MCP tables for a profile without MCP servers
+- A skill imported from a repository root no longer deploys that repository's `.git` folder, and its content hash no longer changes when git updates its own files
 
 ## 1.3.1
 

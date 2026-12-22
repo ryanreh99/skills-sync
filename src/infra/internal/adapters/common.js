@@ -1,5 +1,6 @@
 import fs from "fs-extra";
 import path from "node:path";
+import { isGitMetadata } from "../digest.js";
 import { createDirectoryBinding, createFileBinding, detectOsName, parseSimpleFrontmatter } from "../core.js";
 import { getAgentRegistryById } from "../agent-registry.js";
 
@@ -87,6 +88,9 @@ async function resolveAgentSkillSupport(agent) {
 
 function shouldProjectSkillEntry(entryName, skillSupport) {
   const normalizedName = String(entryName ?? "").trim().toLowerCase();
+  if (isGitMetadata(normalizedName)) {
+    return false;
+  }
   if (normalizedName === "scripts") {
     return skillSupport.scripts;
   }

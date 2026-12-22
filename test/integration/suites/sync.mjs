@@ -350,8 +350,6 @@ async function runFreshCodexHomeChecks() {
       await fs.mkdir(path.join(home, agentHome, "sessions"), { recursive: true });
       await fs.writeFile(path.join(home, agentHome, "sessions", "session.json"), "{\"id\": 1}\n", "utf8");
     }
-    await fs.writeFile(path.join(home, ".codex", "hooks.json"), "{}\n", "utf8");
-    await fs.writeFile(path.join(home, ".claude", "settings.json"), "{}\n", "utf8");
     // The skill is the repository itself, so its selection path is ".".
     await fs.mkdir(rootSkillRepo, { recursive: true });
     await fs.writeFile(
@@ -371,10 +369,6 @@ async function runFreshCodexHomeChecks() {
       { env }
     );
     runCliWithInput(
-      ["profile", "add-mcp", "personal", "probe", "--command", "node", "--args", "noop", "--no-sync"],
-      { env }
-    );
-    runCliWithInput(
       ["upstream", "add", "root-skill", "--source", rootSkillRepo, "--provider", "git", "--default-ref", "main"],
       { env }
     );
@@ -386,8 +380,18 @@ async function runFreshCodexHomeChecks() {
     runCliWithInput(["sync"], { env });
     assert.equal((await fs.lstat(vendorImports)).isSymbolicLink(), true, "a fresh Codex home should get one skills link.");
     assert.equal(await pathExists(commandSkill), true, "a full sync should bind Codex commands inside the skills link.");
-    // Also covers importing a skill from the repository root.
+    for (const skillPath of [
+      path.join(vendorImports, "custom", "root-skill"),
+      path.join(home, ".claude", "skills", "vendor__custom__root-skill")
+    ]) {
+      assert.equal(await pathExists(path.join(skillPath, "SKILL.md")), true, "a repository-root skill should be deployed.");
+      assert.equal(await pathExists(path.join(skillPath, ".git")), false, "git metadata should not be deployed with a skill.");
+    }
+    // Also covers importing a skill from the repository root, and a profile without hooks or MCP
+    // servers: sync writes no hooks file for it, and doctor must not ask for one.
+    assert.equal(await pathExists(path.join(home, ".codex", "hooks.json")), false, "sync should not write an empty hooks file.");
     runCliWithInput(["doctor"], { env });
+    runCliWithInput(["agents", "drift", "--dry-run"], { env });
 
     for (const args of [
       ["--entities", "instructions"],

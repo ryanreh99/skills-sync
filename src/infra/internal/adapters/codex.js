@@ -75,6 +75,9 @@ export function renderCodexConfigToml(canonicalMcp, bundledSkills = []) {
 export function renderCodexMcpTables(canonicalMcp) {
   const servers = canonicalMcp?.mcpServers ?? {};
   const names = Object.keys(servers).sort((left, right) => left.localeCompare(right));
+  if (names.length === 0) {
+    return "";
+  }
   const lines = [];
 
   for (const name of names) {

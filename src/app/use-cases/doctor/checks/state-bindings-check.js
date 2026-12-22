@@ -141,6 +141,10 @@ export async function runStateBindingsCheck(report, state) {
 
     if (binding.kind === "hook-config") {
       if (!(await fs.pathExists(binding.targetPath))) {
+        // Sync does not create a hooks file for an agent that receives no hooks.
+        if (Array.isArray(binding.managedKeys) && binding.managedKeys.length === 0) {
+          continue;
+        }
         addDoctorError(report, `Missing managed hooks target: ${binding.targetPath}`);
         continue;
       }

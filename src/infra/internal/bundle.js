@@ -7,6 +7,7 @@ import {
   toFileSystemRelativePath,
   writeJsonFile
 } from "./core.js";
+import { isGitMetadata } from "./digest.js";
 import { getNormalizedSourceDescriptor } from "./source-normalization.js";
 import { resolveImportedMaterialization } from "./upstreams.js";
 
@@ -85,6 +86,10 @@ function assertNoSkillCollisions(entries) {
   }
 }
 
+async function copySkill(sourcePath, destination) {
+  await fs.copy(sourcePath, destination, { filter: (entryPath) => !isGitMetadata(entryPath) });
+}
+
 async function materializeBundleSkills(entries, destinationRoot) {
   const sortedEntries = [...entries].sort((left, right) => left.destRelative.localeCompare(right.destRelative));
 
@@ -97,7 +102,7 @@ async function materializeBundleSkills(entries, destinationRoot) {
     await fs.ensureDir(path.dirname(destination));
 
     if (entry.sourceType === "local") {
-      await fs.copy(entry.sourcePath, destination);
+      await copySkill(entry.sourcePath, destination);
       continue;
     }
 
@@ -107,7 +112,7 @@ async function materializeBundleSkills(entries, destinationRoot) {
         `Imported source path '${entry.selectionPath}' from upstream '${entry.upstreamId}' is not a directory.`
       );
     }
-    await fs.copy(entry.sourcePath, destination);
+    await copySkill(entry.sourcePath, destination);
   }
 }
 
