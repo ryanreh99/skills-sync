@@ -1,3 +1,11 @@
+## 1.4.1
+
+Imports read the ref and the repository they name.
+
+Fixes
+- `profile add-skill --source` with a ref in the URL (`.../tree/v1.0`) recorded the upstream's default ref when that repository was already registered, and so installed the default branch. The ref in the URL is used now, and `--ref` still wins over it
+- An upstream id given to another repository kept reading the clone of the earlier one. `list upstream-content --source` and `search skills --source` mixed up git sources the same way, because every unregistered source shares one cache folder. A clone made from a different repository is replaced
+
 ## 1.4.0
 
 Portable workspace backups, syncs that cannot take skills away when they fail, refreshes that reach the agents, and dry runs that change nothing.
