@@ -1,6 +1,6 @@
-## Unreleased
+## 1.4.0
 
-Portable workspace backups, syncs that cannot take skills away when they fail, and refreshes that reach the agents.
+Portable workspace backups, syncs that cannot take skills away when they fail, refreshes that reach the agents, and dry runs that change nothing.
 
 Features
 - Hooks accept `onFailure` (`profile add-hook --on-failure block|continue`), so a Claude Code guard can fail closed from the profile. Agents without the setting get the hook and a warning that it fails open there
@@ -16,10 +16,14 @@ Changes
 - `workspace import` of a manifest without a lock keeps the local lock instead of emptying it, and warns for each pinned import that has no lock pin. Manifests with a full lock from earlier versions still import
 - `workspace diff` reports config and lock changes separately (`configChanged`, `upstreamContentChanged`, `defaultProfileChanged`, `lockCompared`), compares lock pins rather than runtime fields, and exits 1 when config differs; a lock-only difference exits 0
 - `doctor --memory` reads the shared Claude memory folder named by `autoMemoryDirectory` in `~/.claude/settings.json` and verifies its `claude-mirror--shared--*` notes, instead of reporting them as orphaned. `codex-mirror--*` files in that folder are copies of Codex memory and are not expected to have a mirror note
+- A ref that its repository does not have is an error instead of a silent switch to the default branch. That includes a recorded default branch that was renamed upstream; import from the new name with `--ref`. Only an assumed `main` (nobody named a ref and the default branch could not be read) still gives way to the real default branch
 - `npm run install:global` installs the checkout as the global command from a packed tarball, without linking to it
 
 Fixes
 - A failed `sync` deleted the runtime every agent links into, so one missing source skill removed all skills from every agent. The runtime is now built aside and swapped in when complete, and the error names the missing skill
+- `sync --dry-run` (and `apply --build --dry-run`) replaced the runtime every agent links into and rewrote the lock file, so the preview deployed changed skills and then reported that no files were modified. It now builds the preview in a temporary folder; only the upstream git cache can change
+- `unlink --dry-run` created `workspace/state` in a home without one
+- `profile add-skill --ref <ref>` with a ref that does not exist installed the default branch under that ref's name. The ref, from `--ref` or from the source URL, is now checked before anything is recorded, and the error names it and the repository. `sync`, `profile refresh`, `list upstream-content` and `search skills` refuse a missing ref too; an import that is already pinned stays at its pinned commit
 - `profile refresh` did not update skills from git upstreams: it left the lock pin where it was, and the sync that followed reinstalled the old revision
 - Syncing an MCP server that `~/.codex/config.toml` already defined wrote its table twice, which Codex cannot parse. The existing tables are replaced and restored by `unlink`
 - `[mcp_servers.<name>.env]` in the Codex config was read as a separate server, and its values were lost
