@@ -114,7 +114,8 @@ export const gitProvider = {
     await assertSkillSource(sourcePath, {
       upstreamId: upstream.id,
       selectionPath: normalized,
-      revision: checkedOut.revision
+      revision: checkedOut.revision,
+      repoPath: checkedOut.repoPath
     });
     const scan = await scanSkillDirectory(sourcePath);
     return {

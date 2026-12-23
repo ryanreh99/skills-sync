@@ -362,11 +362,101 @@ async function runSourceMixupChecks() {
   });
 }
 
+async function removeLinks(root) {
+  for (const entry of await fs.readdir(root, { withFileTypes: true })) {
+    const entryPath = path.join(root, entry.name);
+    if (entry.isSymbolicLink()) {
+      await fs.unlink(entryPath);
+    } else if (entry.isDirectory()) {
+      await removeLinks(entryPath);
+    }
+  }
+}
+
+async function runLinkChecks() {
+  if (process.platform === "win32") {
+    // Windows needs extra rights to create symlinks, and git writes them as text files without those.
+    return;
+  }
+  await withHome("links", async ({ home, cli, json }) => {
+    const repo = path.join(home, "linked");
+    const secrets = path.join(home, "secrets");
+    const claudeSkills = path.join(home, ".claude", "skills");
+    const addSkill = (selection, status = 0) =>
+      cli(["profile", "add-skill", "personal", "--upstream", "linked", "--path", selection], status);
+    const removeSkill = (selection, upstream = "linked") =>
+      cli(["profile", "remove-skill", "personal", "--upstream", upstream, "--path", selection, "--yes"]);
+    try {
+      await writeSkill(secrets, "notes", "Private notes.");
+      await fs.writeFile(path.join(secrets, "key"), "private\n", "utf8");
+      const outside = {
+        "absolute-file": path.join(secrets, "key"),
+        "relative-file": "../../../../secrets/key",
+        folder: secrets,
+        dangling: path.join(home, "not-there")
+      };
+      for (const [name, target] of Object.entries(outside)) {
+        await writeSkill(repo, name, "Links outside.");
+        await fs.mkdir(path.join(repo, name, "references"));
+        await fs.symlink(target, path.join(repo, name, "references", "extra"));
+      }
+      await writeSkill(repo, "inside", "Links inside.");
+      await fs.mkdir(path.join(repo, "inside", "references"));
+      await fs.symlink("../SKILL.md", path.join(repo, "inside", "references", "extra"));
+      await writeSkill(repo, "clean", "No links yet.");
+      await fs.symlink(secrets, path.join(repo, "through"));
+      git(["init"], repo);
+      git(["checkout", "-B", "main"], repo);
+      commitAll(repo, "init");
+      cli(["upstream", "add", "linked", "--source", repo, "--provider", "git"]);
+      cli(["sync"]);
+
+      for (const name of Object.keys(outside)) {
+        const { stderr } = addSkill(name, 1);
+        assert.match(stderr, new RegExp(`'${name}'.*'linked'.*outside`), "the error should name the skill and its upstream.");
+        assert.match(stderr, /references\/extra/, "the error should name the link.");
+        assert.deepEqual(await fs.readdir(claudeSkills), [], `the skill with a ${name} link should not be installed.`);
+        removeSkill(name);
+      }
+      assert.match(addSkill("through/notes", 1).stderr, /'through\/notes'.*outside/, "a path through a link should be refused.");
+      assert.deepEqual(await fs.readdir(claudeSkills), []);
+      removeSkill("through/notes");
+
+      addSkill("inside");
+      const extra = path.join(claudeSkills, "vendor__linked__inside", "references", "extra");
+      assert.match(await fs.readFile(extra, "utf8"), /Links inside\./, "a link inside the skill should keep working.");
+
+      // A link that arrives with a later revision holds the installed one.
+      addSkill("clean");
+      await writeSkill(repo, "clean", "Now with a link.");
+      await fs.symlink(path.join(secrets, "key"), path.join(repo, "clean", "extra"));
+      commitAll(repo, "add a link");
+      const refresh = json(["profile", "refresh", "personal", "--no-sync"], 1);
+      assert.match(refresh.results.find((row) => row.path === "clean").error, /outside/);
+      cli(["sync"]);
+      const clean = path.join(claudeSkills, "vendor__linked__clean");
+      assert.match(await fs.readFile(path.join(clean, "SKILL.md"), "utf8"), /No links yet\./);
+      assert.deepEqual(await fs.readdir(clean), ["SKILL.md"]);
+
+      const local = path.join(home, "local");
+      await writeSkill(local, "folder", "Links outside.");
+      await fs.symlink(secrets, path.join(local, "folder", "references"));
+      const fromFolder = ["profile", "add-skill", "personal", "--source", local, "--provider", "local-path", "--all"];
+      assert.match(cli(fromFolder, 1).stderr, /'folder'.*'local'.*outside/, "a local source should follow the same rule.");
+      assert.match(await fs.readFile(extra, "utf8"), /Links inside\./, "a refused skill should leave the installed ones alone.");
+      removeSkill("folder", "local");
+    } finally {
+      await removeLinks(home);
+    }
+  });
+}
+
 export async function run() {
   const scenarios = [
     runMissingSourceChecks,
     runMissingRefChecks,
     runSourceMixupChecks,
+    runLinkChecks,
     runAdoptionChecks,
     runRefreshChecks,
     runFailClosedHookChecks

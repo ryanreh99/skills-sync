@@ -1,6 +1,7 @@
 import fs from "fs-extra";
 import path from "node:path";
-import { extractSkillSummary, extractSkillTitleFromMarkdown, parseSimpleFrontmatter } from "./core.js";
+import { extractSkillSummary, extractSkillTitleFromMarkdown, isInsidePath, parseSimpleFrontmatter } from "./core.js";
+import { isGitMetadata } from "./digest.js";
 
 function uniqueSorted(values) {
   return [...new Set(values)].sort((left, right) => left.localeCompare(right));
@@ -31,9 +32,58 @@ function detectCapabilitiesFromEntries(entries) {
   return uniqueSorted(capabilities);
 }
 
-/** Reports a skill its source no longer has by name, instead of a bare ENOENT on its SKILL.md. */
-export async function assertSkillSource(skillRoot, { upstreamId, selectionPath, revision = null }) {
+async function findLinkLeaving(realRoot, currentPath = realRoot) {
+  for (const entry of await fs.readdir(currentPath, { withFileTypes: true })) {
+    const entryPath = path.join(currentPath, entry.name);
+    if (isGitMetadata(entryPath)) {
+      continue;
+    }
+    if (entry.isSymbolicLink()) {
+      // A link to nothing has no real path, so it is judged by the place it names.
+      const target = await fs
+        .realpath(entryPath)
+        .catch(async () => path.resolve(currentPath, await fs.readlink(entryPath)));
+      if (!isInsidePath(realRoot, target)) {
+        return entryPath;
+      }
+    } else if (entry.isDirectory()) {
+      const found = await findLinkLeaving(realRoot, entryPath);
+      if (found) {
+        return found;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Refuses a skill that reaches outside its own folder. Agents read whatever a link leads to as part of
+ * the skill, so a link could hand them any file the user can read. A git repository is not trusted to
+ * place the skill folder itself either: with repoPath, the folder has to be inside the repository.
+ */
+async function assertStaysInside(skillRoot, { upstreamId, selectionPath, repoPath }) {
+  const realRoot = await fs.realpath(skillRoot);
+  const remedy = `To drop it, run 'profile remove-skill --upstream ${upstreamId} --path ${selectionPath}'.`;
+  if (repoPath && !isInsidePath(await fs.realpath(repoPath), realRoot)) {
+    throw new Error(`Skill '${selectionPath}' in upstream '${upstreamId}' is a link to a folder outside its repository. ${remedy}`);
+  }
+  const link = await findLinkLeaving(realRoot);
+  if (link) {
+    const relative = path.relative(realRoot, link).split(path.sep).join("/");
+    throw new Error(
+      `Skill '${selectionPath}' in upstream '${upstreamId}' has a link that points outside the skill folder: ` +
+        `'${relative}' -> '${await fs.readlink(link)}'. ${remedy}`
+    );
+  }
+}
+
+/**
+ * Checks a skill before anything reads or copies it. A skill its source no longer has is reported by
+ * name, instead of a bare ENOENT on its SKILL.md.
+ */
+export async function assertSkillSource(skillRoot, { upstreamId, selectionPath, revision = null, repoPath = null }) {
   if (await fs.pathExists(path.join(skillRoot, "SKILL.md"))) {
+    await assertStaysInside(skillRoot, { upstreamId, selectionPath, repoPath });
     return;
   }
   throw new Error(

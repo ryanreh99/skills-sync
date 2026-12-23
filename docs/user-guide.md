@@ -114,6 +114,8 @@ Both compare file contents, so a skill counts as changed only when its own files
 
 If the branch or tag itself is gone from the repository, the refresh reports an error that names it. The installed skills stay at their pinned commit; a missing ref is never replaced by the default branch.
 
+An imported skill may contain symlinks only to files inside its own folder. One that links to anything else is refused, because agents would read the target as part of the skill.
+
 Refresh one source and sync:
 
 ```bash
