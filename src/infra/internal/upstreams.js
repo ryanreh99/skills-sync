@@ -18,6 +18,7 @@ import {
   fetchRefAndResolveCommit,
   getCommitObjectType,
   getUpstreamRepoPath,
+  isAssumedDefaultRef,
   runGit,
   ensureGitAvailable
 } from "./git-runtime.js";
@@ -324,6 +325,7 @@ async function resolveReferenceCandidatesForSkillLookup({
       ? [{
           upstreamId: adHocUpstream.id,
           ref: ref || adHocUpstream.defaultRef || "main",
+          requested: Boolean(ref),
           tracking: "floating"
         }]
       : [];
@@ -342,6 +344,7 @@ async function resolveReferenceCandidatesForSkillLookup({
       ? [{
           upstreamId: upstream.id,
           ref: ref || upstream.defaultRef,
+          requested: Boolean(ref),
           tracking: "floating"
         }]
       : [];
@@ -925,7 +928,10 @@ export async function resolveReferences({
           "Run sync to refresh local runtime artifacts and lock state."
       );
     } else {
-      const fetched = await fetchRefAndResolveCommit(repoPath, reference.ref, { repo: upstream.repo });
+      const fetched = await fetchRefAndResolveCommit(repoPath, reference.ref, {
+        repo: upstream.repo,
+        fallbackToDefault: !reference.requested && isAssumedDefaultRef(upstream, reference.ref)
+      });
       commit = fetched.commit;
       resolvedRef = fetched.ref;
     }

@@ -5,7 +5,8 @@ import {
   detectDefaultRefFromRepo,
   ensureCommitAvailable,
   ensureUpstreamClone,
-  fetchRefAndResolveCommit
+  fetchRefAndResolveCommit,
+  isAssumedDefaultRef
 } from "../git-runtime.js";
 import { hashPathContent } from "../digest.js";
 import { normalizeSelectionPath } from "../source-normalization.js";
@@ -44,7 +45,10 @@ async function resolveRevision(upstream, options = {}) {
   const requestedRef = options.ref || upstream.defaultRef || await detectDefaultRefFromRepo(upstream.repo) || "main";
   const resolved = options.revision
     ? { ref: requestedRef, commit: options.revision }
-    : await fetchRefAndResolveCommit(repoPath, requestedRef, { repo: upstream.repo });
+    : await fetchRefAndResolveCommit(repoPath, requestedRef, {
+        repo: upstream.repo,
+        fallbackToDefault: isAssumedDefaultRef(upstream, requestedRef)
+      });
   await ensureCommitAvailable(repoPath, resolved.commit);
   return {
     repoPath,

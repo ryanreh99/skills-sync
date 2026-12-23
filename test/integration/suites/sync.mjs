@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
@@ -317,6 +318,7 @@ export async function run({ localOverridesPath, runtimePath }) {
   }
 
   await runFreshCodexHomeChecks();
+  await runDryRunChecks();
 }
 
 function runGit(args, cwd) {
@@ -404,6 +406,141 @@ async function runFreshCodexHomeChecks() {
     }
   } finally {
     runCliWithInput(["unlink"], { env });
+    await fs.rm(home, { recursive: true, force: true });
+  }
+}
+
+/** Maps every path under root to its kind, content, link target and write time, without following links. */
+async function snapshotTree(root, ignored) {
+  const entries = {};
+  async function visit(relative) {
+    const absolute = path.join(root, relative);
+    const stats = await fs.lstat(absolute);
+    if (stats.isSymbolicLink()) {
+      entries[relative] = `link ${await fs.readlink(absolute)}`;
+    } else if (stats.isDirectory()) {
+      entries[relative] = "dir";
+      for (const name of await fs.readdir(absolute)) {
+        if (path.join(relative, name) !== ignored) {
+          await visit(path.join(relative, name));
+        }
+      }
+    } else {
+      const digest = crypto.createHash("sha256").update(await fs.readFile(absolute)).digest("hex");
+      entries[relative] = `file ${digest} ${stats.mtimeMs}`;
+    }
+  }
+  await visit("");
+  return entries;
+}
+
+/** No --dry-run command may write anything except the upstream git cache, whatever state it starts from. */
+async function runDryRunChecks() {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-dry-run-"));
+  const temp = path.join(home, "temp");
+  // The temporary folder is inside the compared tree, so files a dry run leaves behind count as changes.
+  const env = {
+    HOME: home,
+    USERPROFILE: home,
+    SKILLS_SYNC_HOME: path.join(home, ".skills-sync"),
+    TEMP: temp,
+    TMP: temp,
+    TMPDIR: temp
+  };
+  const cli = (args, expectedStatus = 0) => runCliWithInput(args, { env, expectedStatus });
+  const upstreamCache = path.join(".skills-sync", "upstreams_cache");
+  const assertUnchangedBy = async (args, expectedStatus = 0) => {
+    const before = await snapshotTree(home, upstreamCache);
+    const result = cli(args, expectedStatus);
+    const after = await snapshotTree(home, upstreamCache);
+    const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((key) => before[key] !== after[key]);
+    assert.deepEqual(changed, [], `'${args.join(" ")}' should not change any file.`);
+    return result;
+  };
+  const writeSkill = async (root, name, body) => {
+    await fs.mkdir(path.join(root, name), { recursive: true });
+    await fs.writeFile(path.join(root, name, "SKILL.md"), `---\nname: ${name}\ndescription: Fixture.\n---\n\n${body}\n`, "utf8");
+  };
+
+  try {
+    await fs.mkdir(temp);
+    const packRoot = path.join(home, ".skills-sync", "workspace", "packs", "personal");
+    const localSource = path.join(home, "local-source");
+    const gitSource = path.join(home, "git-source");
+    const manifestPath = path.join(home, "manifest.json");
+    const installed = path.join(home, ".claude", "skills", "vendor__local__alpha", "SKILL.md");
+    await fs.mkdir(path.join(home, ".claude"));
+    await fs.writeFile(path.join(home, ".claude", "settings.json"), "{\"model\": \"x\"}\n", "utf8");
+    await fs.writeFile(path.join(home, ".claude", "CLAUDE.md"), "Own notes.\n", "utf8");
+    // An existing vendor_imports folder makes Codex link each skill on its own.
+    await fs.mkdir(path.join(home, ".codex", "skills", "vendor_imports"), { recursive: true });
+    await fs.writeFile(path.join(home, ".codex", "config.toml"), "model = \"x\"\n", "utf8");
+    await writeSkill(localSource, "alpha", "Version one.");
+    await writeSkill(gitSource, "beta", "Version one.");
+    runGit(["init"], gitSource);
+    runGit(["checkout", "-B", "main"], gitSource);
+    runGit(["add", "."], gitSource);
+    runGit(["commit", "-m", "init"], gitSource);
+
+    // Before a workspace exists, and before a first sync.
+    await assertUnchangedBy(["init", "--dry-run"]);
+    await assertUnchangedBy(["unlink", "--dry-run"]);
+    cli(["init"]);
+    cli(["use", "personal"]);
+    for (const args of [
+      ["add-skill", "personal", "--source", localSource, "--provider", "local-path", "--upstream-id", "local", "--all"],
+      ["add-skill", "personal", "--source", gitSource, "--provider", "git", "--upstream-id", "remote", "--all"],
+      ["add-mcp", "personal", "first_server", "--command", "node"],
+      ["add-command", "personal", "first-command", "--body", "Summarize."]
+    ]) {
+      cli(["profile", ...args, "--no-sync"]);
+    }
+    const planned = (result, tool) => Number(new RegExp(`${tool}: (\\d+) planned`).exec(result.stdout)?.[1]);
+    const firstPreview = await assertUnchangedBy(["sync", "--dry-run"]);
+    assert.equal(planned(firstPreview, "claude") > 0, true, "a dry run before the first sync should still show a preview.");
+
+    cli(["sync"]);
+    cli(["workspace", "export", "--output", manifestPath]);
+    const syncedPreview = await assertUnchangedBy(["sync", "--dry-run"]);
+
+    // Change every kind of source, then preview.
+    await writeSkill(localSource, "alpha", "Version two.");
+    await writeSkill(gitSource, "beta", "Version two.");
+    runGit(["commit", "-am", "beta two"], gitSource);
+    await writeSkill(path.join(packRoot, "skills"), "gamma", "New.");
+    await fs.writeFile(path.join(packRoot, "instructions", "AGENTS.md"), "Shared rules.\n", "utf8");
+    cli(["profile", "add-mcp", "personal", "second_server", "--command", "node", "--no-sync"]);
+    cli(["profile", "add-hook", "personal", "a-hook", "--event", "beforeTool", "--command", "echo", "--no-sync"]);
+
+    const preview = await assertUnchangedBy(["sync", "--dry-run"]);
+    assert.match(preview.stdout, /No files were modified/);
+    assert.match(preview.stderr, /claude instructions existed.*Would back up/, "the preview should cover the changed profile.");
+    assert.equal(
+      planned(preview, "codex"),
+      planned(syncedPreview, "codex") + 2,
+      "the preview should count the new skill link and the new instructions file."
+    );
+    await assertUnchangedBy(["sync", "--dry-run", "--entities", "skills"]);
+    await assertUnchangedBy(["sync", "--dry-run", "--agents", "cursor"]);
+    await assertUnchangedBy(["apply", "--dry-run"]);
+    await assertUnchangedBy(["apply", "--build", "--dry-run"]);
+    await assertUnchangedBy(["unlink", "--dry-run"]);
+    await assertUnchangedBy(["agents", "drift", "--dry-run"], 1);
+    await assertUnchangedBy(["profile", "refresh", "personal", "--dry-run"]);
+    await assertUnchangedBy(["workspace", "sync", "--input", manifestPath, "--dry-run"]);
+    await assertUnchangedBy(["init", "--dry-run"]);
+    await assertUnchangedBy(["init", "--seed", "--dry-run"]);
+    assert.match(await fs.readFile(installed, "utf8"), /Version one\./, "a dry run should not install the changed skill.");
+
+    // A dry run that fails must be as harmless as one that succeeds.
+    await fs.rename(path.join(localSource, "alpha"), path.join(home, "alpha-aside"));
+    await assertUnchangedBy(["sync", "--dry-run"], 1);
+    await fs.rename(path.join(home, "alpha-aside"), path.join(localSource, "alpha"));
+
+    cli(["sync"]);
+    assert.match(await fs.readFile(installed, "utf8"), /Version two\./, "the sync after a dry run should install the change.");
+  } finally {
+    cli(["unlink"]);
     await fs.rm(home, { recursive: true, force: true });
   }
 }

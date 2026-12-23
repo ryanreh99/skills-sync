@@ -28,6 +28,8 @@ When TTY features are unavailable, use normal CLI commands directly instead of s
 - `shell [--profile <name>]`
 - `help`
 
+`sync --dry-run` builds the preview in a temporary folder. The runtime, the lock file, the active state and every agent file stay as they are; only `upstreams_cache/` can change, when a git import without a lock pin has to be fetched.
+
 ## List
 
 - `list skills [--profile <name>] [--detail concise|full] [--format text|json]`
@@ -73,6 +75,8 @@ When TTY features are unavailable, use normal CLI commands directly instead of s
 Notes:
 
 - `profile add-upstream` and `profile remove-upstream` are aliases of `upstream add/remove`
+- `--ref` takes a branch, tag or full commit id. `profile add-skill` checks a ref named by `--ref` or by the source URL first, and changes nothing if the repository does not have it
+- Without a ref, an import uses the default ref recorded for its upstream. If that is `main` and the repository has no `main`, its real default branch is used
 - `--repo` remains supported as a backward-compatible alias for git sources
 - `profile add-skill` can auto-register an upstream from `--source`
 - `profile remove-skill` prompts for confirmation in TTY mode unless `--yes` is passed

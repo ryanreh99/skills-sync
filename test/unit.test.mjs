@@ -1264,7 +1264,7 @@ test("codex MCP tables render and extract identically with no servers", () => {
   assert.equal(renderCodexMcpTables({ mcpServers: {} }), extractCodexMcpTables('model = "gpt"\n'));
 });
 
-test("fetchRefAndResolveCommit falls back from missing main to master", async () => {
+test("fetchRefAndResolveCommit falls back from missing main to master only when allowed", async () => {
   const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-main-master-fallback-"));
   const originPath = path.join(tempRoot, "origin");
   const clonePath = path.join(tempRoot, "clone");
@@ -1301,7 +1301,13 @@ test("fetchRefAndResolveCommit falls back from missing main to master", async ()
 
     runGitChecked(["clone", "--filter=blob:none", "--no-checkout", originPath, clonePath], tempRoot);
 
-    const resolved = await fetchRefAndResolveCommit(clonePath, "main", { repo: originPath });
+    await assert.rejects(
+      fetchRefAndResolveCommit(clonePath, "main", { repo: originPath }),
+      (error) => error.message.includes("'main'") && error.message.includes(originPath),
+      "A missing ref should be an error that names the ref and the repository."
+    );
+
+    const resolved = await fetchRefAndResolveCommit(clonePath, "main", { repo: originPath, fallbackToDefault: true });
     assert.equal(
       resolved.ref,
       "master",

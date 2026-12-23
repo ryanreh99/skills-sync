@@ -6,11 +6,17 @@
 // the stage ends, so logs never interleave. Set SKILLS_SYNC_TEST_SERIAL=1 to
 // run the stages one after another (useful when debugging a failure).
 import { spawn } from "node:child_process";
+import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const npx = process.platform === "win32" ? "npx.cmd" : "npx";
+
+// Agent folders resolve from the user's home, so every stage runs with an empty one.
+const userHome = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-test-home-"));
+const isolatedEnv = { HOME: userHome, USERPROFILE: userHome, SKILLS_SYNC_HOME: path.join(userHome, ".skills-sync") };
 
 const stages = [
   { name: "unit", command: process.execPath, args: ["--test", "./test/smoke.test.mjs", "./test/unit.test.mjs"] },
@@ -31,7 +37,7 @@ function runStage(stage) {
     const chunks = [];
     const child = spawn(stage.command, stage.args, {
       cwd: repoRoot,
-      env: { ...process.env, ...stage.env },
+      env: { ...process.env, ...isolatedEnv, ...stage.env },
       shell: stage.shell ?? false,
       stdio: ["ignore", "pipe", "pipe"]
     });
@@ -57,6 +63,8 @@ if (process.env.SKILLS_SYNC_TEST_SERIAL === "1") {
 } else {
   results.push(...(await Promise.all(stages.map(runStage))));
 }
+
+await fs.rm(userHome, { recursive: true, force: true });
 
 const total = ((performance.now() - startedAt) / 1000).toFixed(1);
 process.stdout.write("\n===== summary =====\n");

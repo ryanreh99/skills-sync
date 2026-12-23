@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { applyBindings, cmdApply } from "../../../infra/internal/bindings.js";
-import { buildProfile } from "../../../infra/internal/build.js";
+import { buildProfile, previewProfile } from "../../../infra/internal/build.js";
 import { readDefaultProfile } from "../../../infra/internal/config.js";
 import { RUNTIME_INTERNAL_ROOT } from "../../../infra/internal/core.js";
 import { normalizeOptionalText } from "../../../shared/text.js";
@@ -31,6 +31,11 @@ export async function runSyncProfileUseCase({
         throw new Error("An active profile is required. Set one with 'use <name>'.");
       }
       resolvedProfile = await resolveMissingProfile();
+    }
+    if (dryRun) {
+      return previewProfile(resolvedProfile, (previewRoot) =>
+        applyBindings(resolvedProfile, { dryRun: true, previewRoot, entities, agents })
+      );
     }
     await buildProfile(resolvedProfile, { lockMode: "write", suggestNextStep: false });
   }

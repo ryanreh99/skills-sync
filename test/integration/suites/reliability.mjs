@@ -5,9 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import { pathExists, runCliWithInput } from "../helpers.mjs";
 
-// Failure behaviour that a healthy workspace never exercises: a source that disappears, an agent's
-// own MCP servers, upstream commits that do and do not touch a skill, and fail-closed hooks. Every
-// scenario has its own home under os.tmpdir() and local git repositories, so none needs the network.
+// Failure behaviour that a healthy workspace never exercises: a source or a ref that disappears, an
+// agent's own MCP servers, upstream commits that do and do not touch a skill, and fail-closed hooks.
+// Every scenario has its own home under os.tmpdir() and local git repositories, so none needs the network.
 
 function git(args, cwd) {
   const result = spawnSync("git", args, {
@@ -215,8 +215,97 @@ async function runFailClosedHookChecks() {
   });
 }
 
+/** Reads every file under root, so that a refused command can be shown to have written nothing. */
+async function readTree(root) {
+  const files = {};
+  for (const entry of await fs.readdir(root, { recursive: true, withFileTypes: true })) {
+    if (entry.isFile()) {
+      const filePath = path.join(entry.parentPath, entry.name);
+      files[path.relative(root, filePath)] = await fs.readFile(filePath, "utf8");
+    }
+  }
+  return files;
+}
+
+async function runMissingRefChecks() {
+  await withHome("missing-ref", async ({ home, cli, json }) => {
+    const repo = path.join(home, "tagged");
+    const workspace = path.join(home, ".skills-sync", "workspace");
+    const runtime = path.join(home, ".skills-sync", "internal");
+    const claudeSkills = path.join(home, ".claude", "skills");
+    const assertRefused = async (args, ref, source = repo) => {
+      const before = [await readTree(workspace), await readTree(runtime), await fs.readdir(claudeSkills)];
+      const { stderr } = cli(args, 1);
+      assert.equal(stderr.includes(`'${ref}'`), true, `'${args.join(" ")}' should name the ref.\n${stderr}`);
+      assert.equal(stderr.includes(source), true, `'${args.join(" ")}' should name the repository.\n${stderr}`);
+      const after = [await readTree(workspace), await readTree(runtime), await fs.readdir(claudeSkills)];
+      assert.deepEqual(after, before, `'${args.join(" ")}' should change nothing.`);
+    };
+
+    await writeSkill(repo, "alpha", "Tagged version.");
+    git(["init"], repo);
+    git(["checkout", "-B", "main"], repo);
+    commitAll(repo, "init");
+    git(["tag", "v1.0"], repo);
+    git(["tag", "v2.0"], repo);
+    await writeSkill(repo, "alpha", "Main version.");
+    commitAll(repo, "main moves on");
+    cli(["sync"]);
+
+    // Asking for a ref that was never there, by every way of naming the skills and the source.
+    const fromSource = ["profile", "add-skill", "personal", "--source", repo, "--provider", "git"];
+    await assertRefused([...fromSource, "--path", "alpha", "--ref", "v9.9"], "v9.9");
+    await assertRefused([...fromSource, "--all", "--ref", "v9.9"], "v9.9");
+    cli(["upstream", "add", "tagged", "--source", repo, "--provider", "git"]);
+    const fromUpstream = ["profile", "add-skill", "personal", "--upstream", "tagged"];
+    await assertRefused([...fromUpstream, "--path", "alpha", "--ref", "v9.9"], "v9.9");
+    await assertRefused([...fromUpstream, "--path", "alpha", "--ref", "v9.9", "--no-sync"], "v9.9");
+    await assertRefused(["list", "upstream-content", "--upstream", "tagged", "--ref", "v9.9"], "v9.9");
+    await assertRefused(["search", "skills", "--query", "alpha", "--upstream", "tagged", "--ref", "v9.9"], "v9.9");
+
+    // A tag deleted after the import was recorded, but before anything was installed from it.
+    cli([...fromUpstream, "--path", "alpha", "--ref", "v1.0", "--no-sync"]);
+    git(["tag", "-d", "v1.0"], repo);
+    await assertRefused(["sync"], "v1.0");
+    await assertRefused(["sync", "--dry-run"], "v1.0");
+    cli(["profile", "remove-skill", "personal", "--upstream", "tagged", "--all", "--yes"]);
+
+    // A tag deleted after it was installed: the lock still pins its commit, so sync keeps it.
+    const installed = path.join(claudeSkills, "vendor__tagged__alpha", "SKILL.md");
+    cli([...fromUpstream, "--path", "alpha", "--ref", "v2.0"]);
+    assert.match(await fs.readFile(installed, "utf8"), /Tagged version\./);
+    git(["tag", "-d", "v2.0"], repo);
+    const refresh = json(["profile", "refresh", "personal", "--no-sync"], 1);
+    assert.equal(refresh.results[0].status, "error", "refresh should not move a deleted tag to the default branch.");
+    assert.match(refresh.results[0].error, /'v2\.0'/);
+    cli(["sync"]);
+    assert.match(await fs.readFile(installed, "utf8"), /Tagged version\./, "sync should keep the pinned commit.");
+    cli(["profile", "remove-skill", "personal", "--upstream", "tagged", "--all", "--yes"]);
+
+    // "main" that nobody asked for is a guess, so a repository that uses "master" still works.
+    const masterRepo = path.join(home, "on-master");
+    await writeSkill(masterRepo, "omega", "Master version.");
+    git(["init"], masterRepo);
+    git(["checkout", "-B", "master"], masterRepo);
+    commitAll(masterRepo, "init");
+    cli(["upstream", "add", "on-master", "--source", masterRepo, "--provider", "git", "--default-ref", "main"]);
+    const fromMaster = ["profile", "add-skill", "personal", "--upstream", "on-master"];
+    await assertRefused([...fromMaster, "--path", "omega", "--ref", "main"], "main", masterRepo);
+    await assertRefused([...fromMaster, "--all", "--ref", "main"], "main", masterRepo);
+    await assertRefused(["list", "upstream-content", "--upstream", "on-master", "--ref", "main"], "main", masterRepo);
+    cli([...fromMaster, "--all"]);
+    assert.match(await fs.readFile(path.join(claudeSkills, "vendor__on-master__omega", "SKILL.md"), "utf8"), /Master version\./);
+  });
+}
+
 export async function run() {
-  const scenarios = [runMissingSourceChecks, runAdoptionChecks, runRefreshChecks, runFailClosedHookChecks];
+  const scenarios = [
+    runMissingSourceChecks,
+    runMissingRefChecks,
+    runAdoptionChecks,
+    runRefreshChecks,
+    runFailClosedHookChecks
+  ];
   const failures = [];
   for (const scenario of scenarios) {
     try {

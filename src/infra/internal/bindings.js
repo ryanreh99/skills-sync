@@ -45,9 +45,7 @@ function redactPathDetails(message) {
 }
 
 export async function getStatePath() {
-  const stateDir = path.join(LOCAL_OVERRIDES_ROOT, "state");
-  await fs.ensureDir(stateDir);
-  return path.join(stateDir, "active-profile.json");
+  return path.join(LOCAL_OVERRIDES_ROOT, "state", "active-profile.json");
 }
 
 function getDirectoryBindingSpecs(
@@ -242,6 +240,7 @@ async function bindNestedDirectoryEntries({
   tool,
   bindingKind,
   sourcePath,
+  contentPath,
   targetPath,
   osName,
   profileName,
@@ -253,7 +252,7 @@ async function bindNestedDirectoryEntries({
   if (!dryRun) {
     await fs.ensureDir(targetPath);
   }
-  const entries = await fs.readdir(sourcePath, { withFileTypes: true });
+  const entries = await fs.readdir(contentPath, { withFileTypes: true });
   const directories = entries.filter((entry) => entry.isDirectory()).sort((left, right) => left.name.localeCompare(right.name));
 
   for (const directory of directories) {
@@ -470,7 +469,7 @@ export async function unlinkInternal(options = {}) {
 }
 
 export async function applyBindings(profileName, options = {}) {
-  const { dryRun = false, quiet = false, agents = null, entities = null } = options;
+  const { dryRun = false, previewRoot = null, quiet = false, agents = null, entities = null } = options;
   const info = (message) => {
     if (!quiet) {
       logInfo(message);
@@ -478,8 +477,12 @@ export async function applyBindings(profileName, options = {}) {
   };
   const osName = detectOsName();
   const runtimeInternalRoot = RUNTIME_INTERNAL_ROOT;
-  const bundlePath = path.join(runtimeInternalRoot, "common", "bundle.json");
-  const bundleMcpPath = path.join(runtimeInternalRoot, "common", "mcp.json");
+  // A dry run reads a runtime built outside the live one, but plans the links that sync would make,
+  // which point into the live one.
+  const contentRoot = previewRoot ?? runtimeInternalRoot;
+  const toContentPath = (sourcePath) => path.join(contentRoot, path.relative(runtimeInternalRoot, sourcePath));
+  const bundlePath = path.join(contentRoot, "common", "bundle.json");
+  const bundleMcpPath = path.join(contentRoot, "common", "mcp.json");
   const requestedProfile = typeof profileName === "string" && profileName.trim().length > 0 ? profileName.trim() : null;
   const profileHint = requestedProfile ?? "<name>";
   const syncGuidance = `Set active profile: use ${profileHint}\nRun sync: sync`;
@@ -600,7 +603,7 @@ export async function applyBindings(profileName, options = {}) {
     selectedEntities
   );
   const instructionsSpecs = getInstructionsSpecs(integrations, effectiveTargets, specAgents, selectedEntities);
-  const bundleInstructions = instructionsSpecs.length > 0 ? await readBundleInstructions(runtimeInternalRoot) : null;
+  const bundleInstructions = instructionsSpecs.length > 0 ? await readBundleInstructions(contentRoot) : null;
   const bindings = [];
   const createdTargets = [];
   const plannedActions = [];
@@ -608,7 +611,7 @@ export async function applyBindings(profileName, options = {}) {
   try {
     for (const spec of directorySpecs) {
       const sourcePath = path.resolve(spec.sourcePath);
-      if (!(await fs.pathExists(sourcePath))) {
+      if (!(await fs.pathExists(toContentPath(sourcePath)))) {
         throw new Error(
           "Source directory missing for runtime sync.\n" +
             `Set active profile: use ${effectiveProfile}\n` +
@@ -655,6 +658,7 @@ export async function applyBindings(profileName, options = {}) {
             tool: spec.tool,
             bindingKind: spec.kind,
             sourcePath,
+            contentPath: toContentPath(sourcePath),
             targetPath,
             osName,
             profileName: effectiveProfile,
@@ -692,7 +696,7 @@ export async function applyBindings(profileName, options = {}) {
 
     for (const spec of configSpecs) {
       const sourcePath = path.resolve(spec.sourcePath);
-      if (!(await fs.pathExists(sourcePath))) {
+      if (!(await fs.pathExists(toContentPath(sourcePath)))) {
         throw new Error(
           "Source config missing for runtime sync.\n" +
             `Set active profile: use ${effectiveProfile}\n` +
@@ -712,7 +716,7 @@ export async function applyBindings(profileName, options = {}) {
         : await applyManagedHookConfigForAgent({
             agent: spec.agent,
             targetPath,
-            projectedHooks: await readJsonFile(sourcePath),
+            projectedHooks: await readJsonFile(toContentPath(sourcePath)),
             dryRun
           });
 

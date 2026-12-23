@@ -112,6 +112,8 @@ skills-sync profile refresh personal --dry-run
 
 Both compare file contents, so a skill counts as changed only when its own files differ. A refresh moves all skills from one upstream ref together, and holds them at the current revision if one of them no longer exists there.
 
+If the branch or tag itself is gone from the repository, the refresh reports an error that names it. The installed skills stay at their pinned commit; a missing ref is never replaced by the default branch.
+
 Refresh one source and sync:
 
 ```bash

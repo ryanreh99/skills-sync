@@ -102,6 +102,8 @@ The main control flow is:
 6. Update lock pins and import records with resolved revisions, digests, projection metadata, and refresh metadata.
 7. Apply managed bindings and config updates to the selected agent runtimes.
 
+A dry run writes steps 4 and 5 to a temporary folder, skips step 6, and reports what step 7 would do with that folder's content.
+
 ## Module Boundaries
 
 The refactor-in-progress uses a layered source layout so orchestration, policy, persistence, and rendering can evolve independently.

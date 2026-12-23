@@ -1,4 +1,5 @@
 import fs from "fs-extra";
+import os from "node:os";
 import path from "node:path";
 import {
   CACHE_ROOT,
@@ -46,8 +47,23 @@ export async function buildProfile(profileName, options = {}) {
   }
 }
 
+/**
+ * Builds the runtime into a temporary folder, passes that folder to preview and deletes it. The live
+ * runtime and the lock file stay as they are; only the upstream git cache can change, when a ref
+ * without a lock pin has to be fetched.
+ */
+export async function previewProfile(profileName, preview) {
+  const previewRoot = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-preview-"));
+  try {
+    await buildStagedProfile(profileName, { previewRoot });
+    return await preview(previewRoot);
+  } finally {
+    await fs.rm(previewRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+}
+
 async function buildStagedProfile(profileName, options) {
-  const { quiet = false, lockMode = "write", suggestNextStep = true } = options;
+  const { quiet = false, lockMode = "write", suggestNextStep = true, previewRoot = null } = options;
 
   const { profile } = await resolveProfile(profileName);
   const packRoot = await resolvePack(profile);
@@ -104,7 +120,7 @@ async function buildStagedProfile(profileName, options) {
         })
       : new Map();
 
-  const runtimeInternalRoot = await prepareStagedDirectory(RUNTIME_INTERNAL_ROOT);
+  const runtimeInternalRoot = previewRoot ?? await prepareStagedDirectory(RUNTIME_INTERNAL_ROOT);
 
   let localConfigPolicy = {};
   try {
@@ -189,6 +205,10 @@ async function buildStagedProfile(profileName, options) {
   const bundleDoc = await fs.readJson(bundle.bundleMetadataPath);
   bundleDoc.projectionContracts = projectionContracts;
   await writeJsonFile(bundle.bundleMetadataPath, bundleDoc);
+
+  if (previewRoot) {
+    return null;
+  }
 
   for (const reference of references) {
     const resolved = resolvedReferences.get(`${reference.upstreamId}::${reference.ref}`);

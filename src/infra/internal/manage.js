@@ -13,6 +13,7 @@ import { parseAgentFilterOption } from "./agent-registry.js";
 import { buildProfile } from "./build.js";
 import { cmdApply } from "./bindings.js";
 import { listAvailableProfiles, loadPackSources, resolvePack, resolveProfile } from "./config.js";
+import { assertRefExists } from "./git-runtime.js";
 import { removeImportRecords } from "./import-lock.js";
 import {
   loadCommandsManifest,
@@ -30,7 +31,7 @@ import {
   saveLockfile,
   writeUpstreamsConfig
 } from "./upstreams.js";
-import { normalizeSelectionPath } from "./source-normalization.js";
+import { normalizeSelectionPath, normalizeSourceInput } from "./source-normalization.js";
 
 function normalizeRequiredText(value, label) {
   if (typeof value !== "string" || value.trim().length === 0) {
@@ -175,6 +176,16 @@ async function ensureUpstreamRegistration({ id, source, provider = "auto", root 
   return nextUpstream;
 }
 
+/** Checks a ref named by --ref or by the source URL, before the profile or the upstreams record it. */
+async function assertRequestedRefExists({ upstreamDoc, source, provider, root, ref }) {
+  const requested = source
+    ? await normalizeSourceInput(source, { provider, root, defaultRef: normalizeOptionalText(ref) })
+    : { ...upstreamDoc, defaultRef: normalizeOptionalText(ref) };
+  if (requested.provider === "git" && requested.defaultRef) {
+    await assertRefExists(requested.repo, requested.defaultRef);
+  }
+}
+
 async function maybeBuildAndApply(profileName, options = {}) {
   if (options.build === true || options.apply === true) {
     await buildProfile(profileName, { lockMode: "write" });
@@ -281,6 +292,7 @@ export async function cmdProfileAddSkill({
 
   let upstreamDoc = null;
   if (source) {
+    await assertRequestedRefExists({ source, provider, root, ref });
     upstreamDoc = await ensureUpstreamRegistration({
       id: upstreamId,
       source,
@@ -295,6 +307,7 @@ export async function cmdProfileAddSkill({
     if (!upstreamDoc) {
       throw new Error(`Unknown upstream '${upstream}'.`);
     }
+    await assertRequestedRefExists({ upstreamDoc, ref });
   }
   const effectiveTracking = pin === true ? "pinned" : "floating";
 

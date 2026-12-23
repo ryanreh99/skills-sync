@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -15,6 +15,11 @@ export const cliPath = path.join(repoRoot, "dist", "index.js");
 export const testRunRoot = mkdtempSync(path.join(repoRoot, ".tmp-test-run-"));
 export const testHomePath = path.join(testRunRoot, "home");
 export const testRuntimePath = path.join(testRunRoot, "runtime");
+// Agent folders resolve from the user's home, not from SKILLS_SYNC_HOME, so the CLI also gets a home
+// of its own. Without it, a suite that writes no targets override would act on the real ~/.claude.
+export const testUserHomePath = path.join(testRunRoot, "user-home");
+mkdirSync(testUserHomePath);
+const isolatedEnv = { HOME: testUserHomePath, USERPROFILE: testUserHomePath, SKILLS_SYNC_HOME: testHomePath };
 // Pool of upstream git clone slots persisted between runs; see run.mjs.
 export const upstreamCacheStorePath = path.join(repoRoot, ".tmp-test-cache", "upstreams");
 export const localOverridesPath = path.join(testHomePath, "workspace");
@@ -31,7 +36,7 @@ export function runCli(args, expectedStatus = 0) {
     encoding: "utf8",
     env: {
       ...process.env,
-      SKILLS_SYNC_HOME: testHomePath
+      ...isolatedEnv
     }
   });
   if (result.status !== expectedStatus) {
@@ -65,7 +70,7 @@ export function runCliWithInput(args, {
     input,
     env: {
       ...process.env,
-      SKILLS_SYNC_HOME: testHomePath,
+      ...isolatedEnv,
       ...env
     }
   });

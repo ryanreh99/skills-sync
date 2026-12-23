@@ -18,6 +18,8 @@ function runCli(args) {
     encoding: "utf8",
     env: {
       ...process.env,
+      HOME: smokeHome,
+      USERPROFILE: smokeHome,
       SKILLS_SYNC_HOME: smokeHome
     }
   });

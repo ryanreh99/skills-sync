@@ -929,7 +929,7 @@ function createProgram() {
     .description("Recommended: prepare runtime artifacts and sync them to agent targets.")
     .option("--profile <name>", "profile name (falls back to default profile)")
     .option("--entities <entities>", "optional comma-separated entity filter: skills,mcp,commands,hooks,instructions")
-    .option("--dry-run", "prepare runtime artifacts and preview sync changes without modifying agents")
+    .option("--dry-run", "preview sync changes without modifying agents, runtime artifacts or the lock file")
     .option("--agents <ids>", "comma-separated agents to sync even if not detected as installed (default: installed agents)")
     .action((options) =>
       cmdSync(options.profile, {

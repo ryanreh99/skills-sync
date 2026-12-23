@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import fs from "fs-extra";
+import os from "node:os";
 import path from "node:path";
 import { CACHE_ROOT } from "./core.js";
 
@@ -17,7 +18,25 @@ function normalizeGitRef(value) {
 
 function isMissingRemoteRefError(error) {
   const message = String(error?.message ?? "").toLowerCase();
-  return message.includes("couldn't find remote ref") || message.includes("could not find remote ref");
+  return (
+    message.includes("couldn't find remote ref") ||
+    message.includes("could not find remote ref") ||
+    // The answer to a commit id the repository does not have.
+    message.includes("not our ref")
+  );
+}
+
+function createMissingRefError(ref, repo) {
+  return new Error(`Ref '${ref}' was not found in '${repo}'. It was renamed or deleted, or it never existed.`);
+}
+
+/**
+ * True for the "main" recorded when nobody named a ref and the repository's default branch could not
+ * be read. Only that guess may give way to the real default branch. Every other ref is one somebody
+ * chose, and installing a different one in its place would go unnoticed.
+ */
+export function isAssumedDefaultRef(upstream, ref) {
+  return ref === "main" && (normalizeGitRef(upstream.defaultRef) ?? "main") === "main";
 }
 
 function buildFallbackRefCandidates(requestedRef, detectedDefaultRef) {
@@ -126,8 +145,10 @@ export async function fetchRefAndResolveCommit(repoPath, ref, options = {}) {
       throw error;
     }
 
-    const detectedDefaultRef = await detectDefaultRefFromRepo(options.repo || "origin", { cwd: repoPath });
-    const fallbackRefs = buildFallbackRefCandidates(requestedRef, detectedDefaultRef);
+    const repo = options.repo || "origin";
+    const fallbackRefs = options.fallbackToDefault
+      ? buildFallbackRefCandidates(requestedRef, await detectDefaultRefFromRepo(repo, { cwd: repoPath }))
+      : [];
 
     for (const fallbackRef of fallbackRefs) {
       try {
@@ -139,7 +160,27 @@ export async function fetchRefAndResolveCommit(repoPath, ref, options = {}) {
       }
     }
 
-    throw error;
+    throw createMissingRefError(requestedRef, repo);
+  }
+}
+
+/**
+ * Throws when the repository has no such ref, so that a wrong one is refused before it is recorded.
+ * It fetches one commit into a temporary repository, which accepts exactly the branches, tags and
+ * commit ids that a sync does. A repository that cannot be reached is left for the sync to report.
+ */
+export async function assertRefExists(repo, ref) {
+  await ensureGitAvailable();
+  const probe = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-ref-"));
+  try {
+    await runGit(["init", "--bare"], { cwd: probe });
+    await runGit(["fetch", "--depth=1", "--filter=tree:0", repo, ref], { cwd: probe });
+  } catch (error) {
+    if (isMissingRemoteRefError(error)) {
+      throw createMissingRefError(ref, repo);
+    }
+  } finally {
+    await fs.rm(probe, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }
 

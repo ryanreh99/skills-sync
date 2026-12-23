@@ -32,6 +32,9 @@ for (const entry of readdirSync(repoRoot)) {
     }
   }
 }
+// The shell under test can run any command, so its agents resolve to an empty home as well.
+const interactiveUserHome = path.join(interactiveHome, "user-home");
+const interactiveEnv = { HOME: interactiveUserHome, USERPROFILE: interactiveUserHome, SKILLS_SYNC_HOME: interactiveHome };
 const interactiveFixtureRoot = path.join(interactiveHome, "fixtures", "demo-skills");
 const CURSOR_GARBAGE_PATTERN = /\[\d+;\d+[A-Za-z]/;
 const ARROW_DOWN = "\u001b[B";
@@ -48,7 +51,7 @@ function runCli(args) {
     encoding: "utf8",
     env: {
       ...process.env,
-      SKILLS_SYNC_HOME: interactiveHome,
+      ...interactiveEnv,
       TERM: "xterm-256color"
     }
   });
@@ -196,7 +199,7 @@ test.use({
   },
   env: {
     ...process.env,
-    SKILLS_SYNC_HOME: interactiveHome,
+    ...interactiveEnv,
     TERM: "xterm-256color"
   }
 });
