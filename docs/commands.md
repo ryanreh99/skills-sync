@@ -75,7 +75,7 @@ When TTY features are unavailable, use normal CLI commands directly instead of s
 Notes:
 
 - `profile add-upstream` and `profile remove-upstream` are aliases of `upstream add/remove`
-- `--ref` takes a branch, tag or full commit id. `profile add-skill` checks a ref named by `--ref` or by the source URL first, and changes nothing if the repository does not have it
+- `--ref` takes a branch, tag or full commit id, and wins over a ref in the source URL. `profile add-skill` checks a ref named by `--ref` or by the source URL first, and changes nothing if the repository does not have it
 - Without a ref, an import uses the default ref recorded for its upstream. If that is `main` and the repository has no `main`, its real default branch is used
 - `--repo` remains supported as a backward-compatible alias for git sources
 - `profile add-skill` can auto-register an upstream from `--source`

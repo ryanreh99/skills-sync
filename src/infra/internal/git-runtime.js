@@ -3,7 +3,7 @@ import { promisify } from "node:util";
 import fs from "fs-extra";
 import os from "node:os";
 import path from "node:path";
-import { CACHE_ROOT } from "./core.js";
+import { CACHE_ROOT, isInsidePath, pathsEqual } from "./core.js";
 
 const execFileAsync = promisify(execFile);
 let checkedGitAvailability = false;
@@ -106,6 +106,7 @@ export async function ensureGitAvailable() {
 // `git checkout --force` and `git cat-file -e` once per selected skill.
 const checkedOutCommitByRepo = new Map();
 const availableCommits = new Set();
+const verifiedCloneSources = new Map();
 
 function forgetRepoState(repoPath) {
   checkedOutCommitByRepo.delete(repoPath);
@@ -120,15 +121,34 @@ export function getUpstreamRepoPath(upstreamId) {
   return path.join(CACHE_ROOT, upstreamId);
 }
 
+/**
+ * Returns the cached clone of an upstream. Its folder is named after the upstream id, and an id can be
+ * given to another repository, so a clone made from a different one is replaced.
+ */
 export async function ensureUpstreamClone(upstream) {
   await ensureGitAvailable();
   const repoPath = getUpstreamRepoPath(upstream.id);
-  const gitDir = path.join(repoPath, ".git");
-  if (!(await fs.pathExists(gitDir))) {
+  const hasClone = await fs.pathExists(path.join(repoPath, ".git"));
+  if (hasClone && verifiedCloneSources.get(repoPath) === upstream.repo) {
+    return repoPath;
+  }
+
+  const clonedFrom = hasClone
+    ? await runGit(["config", "--local", "--get", "remote.origin.url"], { cwd: repoPath, allowFailure: true })
+    : null;
+  if (clonedFrom !== upstream.repo) {
+    if (hasClone) {
+      // Ids are free text, so one like "../name" leads out of the cache, to a folder that is not ours.
+      if (!isInsidePath(CACHE_ROOT, repoPath) || pathsEqual(CACHE_ROOT, repoPath)) {
+        throw new Error(`Upstream id '${upstream.id}' leads outside the upstream cache. Register it under another id.`);
+      }
+      await fs.rm(repoPath, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
     forgetRepoState(repoPath);
     await fs.ensureDir(path.dirname(repoPath));
     await runGit(["clone", "--filter=blob:none", "--no-checkout", upstream.repo, repoPath]);
   }
+  verifiedCloneSources.set(repoPath, upstream.repo);
   return repoPath;
 }
 

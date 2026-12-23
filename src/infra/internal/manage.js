@@ -176,14 +176,19 @@ async function ensureUpstreamRegistration({ id, source, provider = "auto", root 
   return nextUpstream;
 }
 
-/** Checks a ref named by --ref or by the source URL, before the profile or the upstreams record it. */
-async function assertRequestedRefExists({ upstreamDoc, source, provider, root, ref }) {
+/**
+ * Returns the ref named by --ref or by the source URL, or null when neither names one. It has to exist,
+ * so that a wrong one is refused before the profile or the upstreams record it.
+ */
+async function resolveRequestedRef({ upstreamDoc, source, provider, root, ref }) {
   const requested = source
     ? await normalizeSourceInput(source, { provider, root, defaultRef: normalizeOptionalText(ref) })
     : { ...upstreamDoc, defaultRef: normalizeOptionalText(ref) };
-  if (requested.provider === "git" && requested.defaultRef) {
-    await assertRefExists(requested.repo, requested.defaultRef);
+  if (requested.provider !== "git" || !requested.defaultRef) {
+    return null;
   }
+  await assertRefExists(requested.repo, requested.defaultRef);
+  return requested.defaultRef;
 }
 
 async function maybeBuildAndApply(profileName, options = {}) {
@@ -291,14 +296,15 @@ export async function cmdProfileAddSkill({
   ];
 
   let upstreamDoc = null;
+  let requestedRef = null;
   if (source) {
-    await assertRequestedRefExists({ source, provider, root, ref });
+    requestedRef = await resolveRequestedRef({ source, provider, root, ref });
     upstreamDoc = await ensureUpstreamRegistration({
       id: upstreamId,
       source,
       provider,
       root,
-      defaultRef: ref,
+      defaultRef: requestedRef,
       purpose: "attach"
     });
   } else {
@@ -307,13 +313,13 @@ export async function cmdProfileAddSkill({
     if (!upstreamDoc) {
       throw new Error(`Unknown upstream '${upstream}'.`);
     }
-    await assertRequestedRefExists({ upstreamDoc, ref });
+    requestedRef = await resolveRequestedRef({ upstreamDoc, ref });
   }
   const effectiveTracking = pin === true ? "pinned" : "floating";
 
   const paths = await discoverPathsIfRequested({
     upstreamDoc,
-    ref,
+    ref: requestedRef,
     all,
     skillPaths: requestedPaths
   });
@@ -324,7 +330,7 @@ export async function cmdProfileAddSkill({
   const { sources } = await loadPackSources(packRoot);
   const upstreams = await loadUpstreamsConfig();
   const nextSources = cloneSourcesDocument(sources);
-  const effectiveRef = upstreamDoc.provider === "git" ? normalizeOptionalText(ref) || upstreamDoc.defaultRef || "main" : null;
+  const effectiveRef = upstreamDoc.provider === "git" ? requestedRef || upstreamDoc.defaultRef || "main" : null;
   const effectiveDestPrefix = normalizeDestPrefix(destPrefix, upstreamDoc.id, "Skill import");
 
   let addedCount = 0;

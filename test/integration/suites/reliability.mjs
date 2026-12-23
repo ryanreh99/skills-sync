@@ -298,10 +298,75 @@ async function runMissingRefChecks() {
   });
 }
 
+async function runSourceMixupChecks() {
+  await withHome("source-mixup", async ({ home, cli, json }) => {
+    const remotes = path.join(home, "remotes");
+    const claudeSkills = path.join(home, ".claude", "skills");
+    const cache = path.join(home, ".skills-sync", "upstreams_cache");
+    const installed = (name) => fs.readFile(path.join(claudeSkills, name, "SKILL.md"), "utf8");
+    const createRepo = async (name, skill) => {
+      const repo = path.join(remotes, name);
+      await writeSkill(repo, skill, "Tagged version.");
+      git(["init"], repo);
+      git(["checkout", "-B", "main"], repo);
+      commitAll(repo, "init");
+      git(["tag", "v1.0"], repo);
+      await writeSkill(repo, skill, "Main version.");
+      commitAll(repo, "main moves on");
+      return repo;
+    };
+    await createRepo("tools.git", "alpha");
+    const first = await createRepo("first", "from-first");
+    const second = await createRepo("second", "from-second");
+    // Serves github.com/acme from this folder, so that a GitHub URL needs no network.
+    const served = `${remotes.replaceAll("\\", "/")}/`;
+    await fs.writeFile(path.join(home, ".gitconfig"), `[url "${served}"]\n\tinsteadOf = https://github.com/acme/\n`, "utf8");
+
+    // A ref in the URL counts even when the repository is registered with another default.
+    const url = "https://github.com/acme/tools";
+    cli(["upstream", "add", "tools", "--source", url, "--default-ref", "main"]);
+    for (const selection of [["--path", "alpha"], ["--all"]]) {
+      cli(["profile", "add-skill", "personal", "--source", `${url}/tree/v1.0`, ...selection]);
+      assert.match(await installed("vendor__tools__alpha"), /Tagged version\./, "the ref in the source URL should be installed.");
+      cli(["profile", "remove-skill", "personal", "--upstream", "tools", "--all", "--yes"]);
+    }
+    cli(["profile", "add-skill", "personal", "--source", `${url}/tree/v1.0`, "--ref", "main", "--path", "alpha"]);
+    assert.match(await installed("vendor__tools__alpha"), /Main version\./, "--ref should win over the ref in the URL.");
+
+    // An id that moves to another repository must not serve the clone of the earlier one.
+    const listed = (args) => json(["list", "upstream-content", ...args]).skills.map((skill) => skill.path);
+    cli(["profile", "add-skill", "personal", "--source", first, "--provider", "git", "--upstream-id", "reused", "--all"]);
+    cli(["profile", "remove-skill", "personal", "--upstream", "reused", "--all", "--prune-upstream", "--yes"]);
+    cli(["upstream", "add", "reused", "--source", second, "--provider", "git"]);
+    assert.deepEqual(listed(["--upstream", "reused"]), ["from-second"], "a reused id should read its new repository.");
+    cli(["profile", "add-skill", "personal", "--upstream", "reused", "--all"]);
+    assert.match(await installed("vendor__reused__from-second"), /Main version\./);
+    assert.deepEqual(listed(["--source", first, "--provider", "git"]), ["from-first"]);
+    assert.deepEqual(listed(["--source", second, "--provider", "git"]), ["from-second"], "sources without an id should not mix.");
+
+    // Replacing a clone must never delete a repository that an id reaches outside the cache.
+    const outside = await createRepo(path.join("..", ".skills-sync", "outside"), "untouched");
+    cli(["upstream", "add", "../outside", "--source", first, "--provider", "git"]);
+    assert.match(cli(["list", "upstream-content", "--upstream", "../outside"], 1).stderr, /outside the upstream cache/);
+    assert.equal(await pathExists(path.join(outside, "untouched", "SKILL.md")), true, "a folder outside the cache must survive.");
+    cli(["upstream", "remove", "../outside"]);
+
+    // An upstream that did not change keeps its clone, whether it is a URL or a local path.
+    const markers = ["tools", "reused"].map((id) => path.join(cache, id, ".git", "kept"));
+    await Promise.all(markers.map((marker) => fs.writeFile(marker, "", "utf8")));
+    cli(["sync"]);
+    cli(["profile", "refresh", "personal"]);
+    for (const marker of markers) {
+      assert.equal(await pathExists(marker), true, `an unchanged upstream should not be cloned again: ${marker}`);
+    }
+  });
+}
+
 export async function run() {
   const scenarios = [
     runMissingSourceChecks,
     runMissingRefChecks,
+    runSourceMixupChecks,
     runAdoptionChecks,
     runRefreshChecks,
     runFailClosedHookChecks
