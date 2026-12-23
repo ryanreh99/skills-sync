@@ -1,3 +1,11 @@
+## 1.4.2
+
+Imported skills cannot reach outside their own folder.
+
+Fixes
+- On macOS and Linux, an imported skill could carry a symlink to any file or folder on the machine, and agents read it as part of the skill. A skill with a link that points outside its folder is now refused, and the error names the link. The same goes for a skill path that leaves its git repository through a link. Links that stay inside the skill keep working
+- `sync` stops on such a skill if a profile already imports it, and changes nothing. The error shows the `profile remove-skill` command that drops it. `profile refresh` keeps the installed revision when a later one adds such a link
+
 ## 1.4.1
 
 Imports read the ref and the repository they name.
