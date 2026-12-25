@@ -1,39 +1,39 @@
 ## 1.5.0
 
-Your own skills and settings survive a sync, each agent gets the skills you choose, and skills are checked before an agent trips over them.
+Set up a new computer from git, keep keys out of your files, and trust a sync: it does all of its work or none, and leaves what is yours alone.
 
 Features
+- `init --from <repository>` sets up another computer from a workspace that you pushed to git. It lists the commands that hooks and MCP servers run, and the files outside the setup that its instructions name, and asks before it installs them
+- `init` writes a `.gitignore` for the workspace, and `init`, `sync` and exports name MCP servers whose values look like plain secrets before those leave the computer
+- MCP servers can have headers: `profile add-mcp --header`. Headers, `env` values, arguments and addresses can name an environment variable as `${NAME}`, which each agent gets in its own form. A server is left out of an agent that cannot read it, and `sync`, `doctor` and `agents drift` say why
+- `profile import-agent <agent>` copies the skills, commands and MCP servers you already have in one agent into the profile, so every agent gets them. `init` says when there is something to import
 - `profile set-skill` turns a skill on or off, limits it to some agents, or makes it run only when you ask. `profile set-mcp` does the first two for MCP servers
 - A skill marked `disable-model-invocation: true` runs only when asked in Codex too: its copy gets the matching `agents/openai.yaml` policy
 - `doctor --skills` reports skills that will not load, descriptions that are missing, too long or misread as YAML, skills so long that Claude Code drops their last sections after summarizing a chat, and settings some agents ignore. `sync` prints the serious ones
-- `sync` names the imported skills it changed, and new skills in a local source folder that the profile does not have
-- `profile import-agent <agent>` copies the skills, commands and MCP servers you already have in one agent into the profile, so every agent gets them. `init` says when there is something to import
-- `profile new-skill --description`
-- MCP servers can have headers: `profile add-mcp --header`. Headers, `env` values, arguments and addresses can name an environment variable as `${NAME}`, which each agent gets in its own form. A server is left out of an agent that cannot read it, and `sync`, `doctor` and `agents drift` say why
 - Global instructions can be split over several `.md` files in the pack's `instructions/` folder, and a line `@style.md` is replaced by that file for every agent. A child profile replaces its parent's instructions file by file
 - `profile set-include` sends the text of a file outside the pack, such as `@~/notes/global.md`, to agents that do not follow such a line. Without it the line is passed on as it is
 - `list instructions` shows the files, their includes and the size for each agent
-- `init --from <repository>` sets up another computer from a workspace that you pushed to git. It lists the commands that hooks and MCP servers run, and the files outside the setup that its instructions name, and asks before it installs them
-- `init` writes a `.gitignore` for the workspace, and `init`, `sync` and exports name MCP servers whose values look like plain secrets before those leave the computer
 - Exports and imports carry every `.md` file below a pack's `instructions/` folder
+- `sync` names the imported skills it changed, and new skills in a local source folder that the profile does not have
 - With `--format json`, a failure prints `{"error": {"code", "message"}}` on stdout, and `doctor` prints JSON
 - The interactive shell completes every command and option, and its Explorer offers commands, hooks, `set-skill` and `set-mcp`
+- `profile new-skill --description`
 
 Changes
+- `sync` changes only what differs. It used to remove and make again every link, command file and MCP entry
+- Agents share one copy of a skill, and get their own only when something in it has to differ. On a profile with one large skill the generated folder went from 403 MB to 28 MB, and a `sync` takes about a third of the time
+- Commands start faster, because each one loads only the code it uses, and `agents drift` no longer copies every skill to compare it
+- Exit code 1 now only means that a command found something, such as drift or a failed check. A command that fails exits 2; it used to exit 1 as well, so a script that tests for 1 to catch failures needs 2
+- Skills and commands are installed one by one into the agent's real folder instead of replacing the folder with one link. The first sync converts existing installs and moves skills and commands you created there back as real files
+- `sync` works when an agent already has its own skills or commands. One with the same name as the profile's stays, and is reported
+- `sync --dry-run` lists by name what would be created, updated, removed, kept and saved, instead of a count per agent. `unlink --dry-run` does the same
+- A second command that changes the agents' files waits for the first one, and names it when that takes long. Two at the same time used to fail
+- `sync` stops, with the file and line, when a line `@file.md` in the instructions names a file the pack does not have. For a file in the agent's own folder write the full path, such as `@~/.claude/extra.md`. Every `.md` file in the `instructions/` folder is used, not only `AGENTS.md`
 - `workspace import` and `profile import` without `--replace` only add, and refuse when something of the same name exists. They used to replace the list of sources first
 - The lock file no longer records the last sync or the agents of one computer, so a sync that changes nothing leaves it as it is and it can be committed
 - A profile's `packPath` has to be a folder in `workspace/packs/`
 - `init` without `--profile` completes the default profile instead of adding `personal`
-- Skills and commands are installed one by one into the agent's real folder instead of replacing the folder with one link. The first sync converts existing installs and moves skills and commands you created there back as real files
-- `sync` works when an agent already has its own skills or commands. One with the same name as the profile's stays, and is reported
-- `sync` stops, with the file and line, when a line `@file.md` in the instructions names a file the pack does not have. For a file in the agent's own folder write the full path, such as `@~/.claude/extra.md`. Every `.md` file in the `instructions/` folder is used, not only `AGENTS.md`
-- Agents share one copy of a skill, and get their own only when something in it has to differ. On a profile with one large skill the generated folder went from 403 MB to 28 MB, and a `sync` takes about a third of the time
-- Commands start faster, because each one loads only the code it uses, and `agents drift` no longer copies every skill to compare it
 - Agent settings are written in one step, so a running agent never reads half a file
-- `sync --dry-run` lists by name what would be created, updated, removed, kept and saved, instead of a count per agent. `unlink --dry-run` does the same
-- `sync` changes only what differs. It used to remove and make again every link, command file and MCP entry
-- A second command that changes the agents' files waits for the first one, and names it when that takes long. Two at the same time used to fail
-- Exit code 1 now only means that a command found something, such as drift or a failed check. A command that fails exits 2; it used to exit 1 as well, so a script that tests for 1 to catch failures needs 2
 - An unknown option is named in the error, a mistyped command or option gets a suggestion, and an unknown upstream lists the registered ones
 - `doctor` shows real paths, and fails when a built profile has no record of its installed links
 - Values that look like secrets are masked in `profile show`, `list mcps` and `agents inventory`
@@ -65,6 +65,7 @@ Fixes
 - Lists and search showed `>` or `|` as the description of a skill that writes it as a YAML block, and left escapes in quoted ones
 - On Windows, an upstream with a very long file path could leave a skill incomplete without an error
 - `profile set-skill` and `list skills` failed when a pack kept skills inside a group folder
+- `doctor --memory` did not notice stale paths on macOS and Linux
 - A source path starting with `~` failed when neither `HOME` nor `USERPROFILE` was set
 
 ## 1.4.2

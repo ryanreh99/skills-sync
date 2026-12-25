@@ -2083,6 +2083,13 @@ test("memory parity scan reports Claude-only rules, stranded projects, stale pat
   }
 });
 
+test("a memory's own paths are found, and commands and routes are not taken for one", async () => {
+  const { extractReferencedPaths } = await import("../../src/infra/internal/memory-parity.js");
+  const body = "Run `/close`, call `/api/users`, see `/home/me/notes.md`, `~/x.md` and `D:/y.md`, not `/home/<you>/z`.";
+  assert.deepEqual(extractReferencedPaths(body, { platform: "linux" }).sort(), ["/home/me/notes.md", "D:/y.md", "~/x.md"]);
+  assert.deepEqual(extractReferencedPaths(body, { platform: "win32" }).sort(), ["D:/y.md", "~/x.md"]);
+});
+
 test("memory parity scan passes once rules are promoted and the import matches the active store", async () => {
   const { runMemoryParityScan, memoryParityHasErrors } = await import("../../src/infra/internal/memory-parity.js");
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-memory-parity-ok-"));
