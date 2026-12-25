@@ -14,7 +14,6 @@ export async function cmdDoctorMemory({ format = "text" } = {}) {
   presentMemoryDoctorResult(result, { format });
 }
 
-export async function cmdDoctor(profileOverride) {
-  const report = await runDoctorUseCase({ profileOverride });
-  presentDoctorReport(report);
+export async function cmdDoctor({ profile, format = "text" } = {}) {
+  presentDoctorReport(await runDoctorUseCase({ profileOverride: profile }), { format });
 }

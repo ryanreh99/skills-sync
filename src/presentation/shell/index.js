@@ -1,4 +1,5 @@
 import { readDefaultProfile } from "../../infra/internal/config.js";
+import { UsageError } from "../../shared/errors.js";
 import { cmdShellTui, supportsShellTui } from "./shell-tui.js";
 
 export const SHELL_TUI_REQUIREMENTS_MESSAGE =
@@ -49,7 +50,7 @@ export {
 export async function cmdShell({ profile } = {}) {
   const activeProfile = profile ?? await readDefaultProfile();
   if (!supportsShellTui()) {
-    throw new Error(SHELL_TUI_REQUIREMENTS_MESSAGE);
+    throw new UsageError(SHELL_TUI_REQUIREMENTS_MESSAGE);
   }
 
   return cmdShellTui({ profile: activeProfile });

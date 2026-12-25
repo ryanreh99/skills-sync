@@ -1,4 +1,5 @@
 import { accent, danger, muted, renderKeyValueRows, renderSection, success, warning } from "../../infra/internal/terminal-ui.js";
+import { EXIT_FINDINGS } from "../../shared/errors.js";
 
 const LABELS = {
   error: (stream) => danger("problem", stream),
@@ -13,7 +14,7 @@ function formatTokens(value) {
 
 export function presentSkillHealth(report, { format = "text", stream = process.stdout } = {}) {
   if (report.summary.errors > 0) {
-    process.exitCode = 1;
+    process.exitCode = EXIT_FINDINGS;
   }
   if (format === "json") {
     stream.write(`${JSON.stringify(report, null, 2)}\n`);

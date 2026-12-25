@@ -35,6 +35,7 @@ import {
   writeUpstreamsConfig
 } from "./upstreams.js";
 import { normalizeSelectionPath, normalizeSourceInput } from "./source-normalization.js";
+import { UsageError } from "../../shared/errors.js";
 import { cloneStructured, normalizeOptionalText, uniqueSorted } from "../../shared/text.js";
 
 function normalizeRequiredText(value, label) {
@@ -191,7 +192,7 @@ async function discoverPathsIfRequested({ upstreamDoc, ref, all = false, skillPa
     return normalizedPaths;
   }
   if (all !== true) {
-    throw new Error("At least one --path is required unless --all is used.");
+    throw new UsageError("At least one --path is required unless --all is used.");
   }
 
   const provider = getProvider(upstreamDoc.provider);
@@ -391,7 +392,7 @@ export async function cmdProfileRemoveSkill({
   ].map((rawPath) => normalizeSelectionPath(rawPath, "Skill path")));
 
   if (paths.length === 0) {
-    throw new Error("At least one --path is required.");
+    throw new UsageError("At least one --path is required.");
   }
 
   const { profile: profileDoc } = await resolveProfile(profileName);
@@ -808,10 +809,10 @@ export async function cmdProfileAddMcp({ profile, name, command, url, args, env,
   const serverTransport = normalizeMcpTransport(transport);
 
   if ((serverCommand ? 1 : 0) + (serverUrl ? 1 : 0) !== 1) {
-    throw new Error("Provide exactly one of --command or --url for profile add-mcp.");
+    throw new UsageError("Provide exactly one of --command or --url for profile add-mcp.");
   }
   if (transport && !serverTransport) {
-    throw new Error("Invalid MCP transport. Use stdio, http, or sse.");
+    throw new UsageError("Invalid MCP transport. Use stdio, http, or sse.");
   }
 
   const serverArgs = normalizeMcpArgs(args);
@@ -824,10 +825,10 @@ export async function cmdProfileAddMcp({ profile, name, command, url, args, env,
     throw new Error("--env cannot be used with --url.");
   }
   if (serverUrl && serverTransport === "stdio") {
-    throw new Error("--transport stdio cannot be used with --url.");
+    throw new UsageError("--transport stdio cannot be used with --url.");
   }
   if (serverCommand && serverTransport && serverTransport !== "stdio") {
-    throw new Error("--transport http/sse can only be used with --url.");
+    throw new UsageError("--transport http/sse can only be used with --url.");
   }
 
   const { mcpPath, document } = await loadMcpServersForProfile(profileName);

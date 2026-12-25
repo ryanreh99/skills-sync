@@ -1,5 +1,6 @@
 // `profile`: what one profile contains. A command that changes it syncs afterwards unless --no-sync is given.
 import { Option } from "commander";
+import { UsageError } from "../../../shared/errors.js";
 import { normalizeOptionalText } from "../../../shared/text.js";
 import { lazyFunctions } from "../lazy.js";
 import { collectOptionValues, parseDetailOption, parseFormatOption, resolveBodyOption, resolveMcpArgsOption } from "../options.js";
@@ -293,7 +294,7 @@ export function addProfileCommands(program) {
         normalizeOptionalText(options.url)
       ].filter(Boolean);
       if (payloadOptions.length !== 1) {
-        throw new Error("Provide exactly one of --command, --prompt, or --url for profile add-hook.");
+        throw new UsageError("Provide exactly one of --command, --prompt, or --url for profile add-hook.");
       }
 
       const inferredType = normalizeOptionalText(options.command)
@@ -308,7 +309,7 @@ export function addProfileCommands(program) {
           ? normalizeOptionalText(options.prompt)
           : normalizeOptionalText(options.url);
       if (!actionPayload) {
-        throw new Error(`Hook action payload is required for type '${actionType}'.`);
+        throw new UsageError(`Hook action payload is required for type '${actionType}'.`);
       }
 
       await cmdProfileAddHook({
@@ -430,13 +431,13 @@ export function addProfileCommands(program) {
     });
   const parseUsageOptions = async (options, commandName) => {
     if (options.enable && options.disable) {
-      throw new Error("Use either --enable or --disable, not both.");
+      throw new UsageError("Use either --enable or --disable, not both.");
     }
     if (options.agents && options.allAgents) {
-      throw new Error("Use either --agents or --all-agents, not both.");
+      throw new UsageError("Use either --agents or --all-agents, not both.");
     }
     if ([options.manual, options.auto, options.defaultInvocation].filter(Boolean).length > 1) {
-      throw new Error("Use only one of --manual, --auto and --default-invocation.");
+      throw new UsageError("Use only one of --manual, --auto and --default-invocation.");
     }
     const changes = {
       enabled: options.enable ? true : options.disable ? false : null,
@@ -444,7 +445,7 @@ export function addProfileCommands(program) {
       invocation: options.manual ? "manual" : options.auto ? "auto" : options.defaultInvocation ? "default" : null
     };
     if (Object.values(changes).every((value) => value === null)) {
-      throw new Error(`Nothing to change. See 'profile ${commandName} --help' for the options.`);
+      throw new UsageError(`Nothing to change. See 'profile ${commandName} --help' for the options.`);
     }
     return changes;
   };

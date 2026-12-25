@@ -1,4 +1,4 @@
-export const PROMPT_CANCELLED_CODE = "skills-sync.promptCancelled";
+import { CancelledError, UsageError } from "../shared/errors.js";
 
 function canUseClackPrompts() {
   if (process.env.SKILLS_SYNC_DISABLE_PROMPTS === "1") {
@@ -9,16 +9,6 @@ function canUseClackPrompts() {
 
 export function canPrompt() {
   return canUseClackPrompts();
-}
-
-function createPromptCancelledError() {
-  const error = new Error("Prompt cancelled.");
-  error.code = PROMPT_CANCELLED_CODE;
-  return error;
-}
-
-export function isPromptCancelledError(error) {
-  return error?.code === PROMPT_CANCELLED_CODE;
 }
 
 function normalizeTextValue(value) {
@@ -46,7 +36,7 @@ export async function promptForText({
     validate
   });
   if (isCancel(value)) {
-    throw createPromptCancelledError();
+    throw new CancelledError("Prompt cancelled.");
   }
   return normalizeTextValue(String(value));
 }
@@ -69,7 +59,7 @@ export async function promptForSelect({ message, options }) {
     }))
   });
   if (isCancel(value)) {
-    throw createPromptCancelledError();
+    throw new CancelledError("Prompt cancelled.");
   }
   return value;
 }
@@ -98,11 +88,11 @@ export function parseEnvEntries(rawValue) {
   for (const entry of entries) {
     const equalsIndex = entry.indexOf("=");
     if (equalsIndex <= 0) {
-      throw new Error("MCP env values must be in KEY=VALUE format.");
+      throw new UsageError("MCP env values must be in KEY=VALUE format.");
     }
     const key = entry.slice(0, equalsIndex).trim();
     if (key.length === 0) {
-      throw new Error("MCP env variable name cannot be empty.");
+      throw new UsageError("MCP env variable name cannot be empty.");
     }
   }
   return entries;

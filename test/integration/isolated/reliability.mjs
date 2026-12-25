@@ -71,7 +71,7 @@ async function runMissingSourceChecks() {
       path.join(home, ".claude", "skills", `vendor__src__${name}`, "SKILL.md")
     );
     await fs.rm(path.join(source, "doomed"), { recursive: true });
-    const failed = cli(["sync"], 1);
+    const failed = cli(["sync"], 2);
     assert.match(failed.stderr, /doomed/, "a missing skill should be named in the error.");
     assert.match(failed.stderr, /'src'/, "the upstream of a missing skill should be named in the error.");
     for (const skill of installed) {
@@ -112,8 +112,8 @@ async function runAdoptionChecks() {
     assert.deepEqual(servers, {}, "drift should not adopt an agent's own MCP server.");
     assert.equal((await fs.readFile(codexConfig, "utf8")).includes(ownTables), true, "Codex's own tables should be untouched.");
 
-    cli(["agents", "drift", "--adopt", "not_there"], 1);
-    cli(["agents", "drift", "--adopt", "own_tool", "--dry-run"], 1);
+    cli(["agents", "drift", "--adopt", "not_there"], 2);
+    cli(["agents", "drift", "--adopt", "own_tool", "--dry-run"], 2);
     cli(["agents", "drift", "--adopt", "own_tool"]);
     const adopted = JSON.parse(await fs.readFile(serversPath, "utf8")).servers;
     assert.deepEqual(
@@ -211,7 +211,7 @@ async function runFailClosedHookChecks() {
     settings.hooks.PreToolUse[0].hooks[0].onFailure = "continue";
     await fs.writeFile(path.join(home, ".claude", "settings.json"), JSON.stringify(settings), "utf8");
     json(["agents", "drift", "--dry-run"], 1);
-    cli(["profile", "add-hook", "personal", "bad", "--event", "beforeTool", "--command", "x", "--on-failure", "maybe"], 1);
+    cli(["profile", "add-hook", "personal", "bad", "--event", "beforeTool", "--command", "x", "--on-failure", "maybe"], 2);
   });
 }
 
@@ -236,7 +236,7 @@ async function runMissingRefChecks() {
     const listSkills = () => fs.readdir(claudeSkills).catch(() => []);
     const assertRefused = async (args, ref, source = repo) => {
       const before = [await readTree(workspace), await readTree(runtime), await listSkills()];
-      const { stderr } = cli(args, 1);
+      const { stderr } = cli(args, 2);
       assert.equal(stderr.includes(`'${ref}'`), true, `'${args.join(" ")}' should name the ref.\n${stderr}`);
       assert.equal(stderr.includes(source), true, `'${args.join(" ")}' should name the repository.\n${stderr}`);
       const after = [await readTree(workspace), await readTree(runtime), await listSkills()];
@@ -348,7 +348,7 @@ async function runSourceMixupChecks() {
     // Replacing a clone must never delete a repository that an id reaches outside the cache.
     const outside = await createRepo(path.join("..", ".skills-sync", "outside"), "untouched");
     cli(["upstream", "add", "../outside", "--source", first, "--provider", "git"]);
-    assert.match(cli(["list", "upstream-content", "--upstream", "../outside"], 1).stderr, /outside the upstream cache/);
+    assert.match(cli(["list", "upstream-content", "--upstream", "../outside"], 2).stderr, /outside the upstream cache/);
     assert.equal(await pathExists(path.join(outside, "untouched", "SKILL.md")), true, "a folder outside the cache must survive.");
     cli(["upstream", "remove", "../outside"]);
 
@@ -414,13 +414,13 @@ async function runLinkChecks() {
       cli(["sync"]);
 
       for (const name of Object.keys(outside)) {
-        const { stderr } = addSkill(name, 1);
+        const { stderr } = addSkill(name, 2);
         assert.match(stderr, new RegExp(`'${name}'.*'linked'.*outside`), "the error should name the skill and its upstream.");
         assert.match(stderr, /references\/extra/, "the error should name the link.");
         assert.deepEqual(await listSkills(), [], `the skill with a ${name} link should not be installed.`);
         removeSkill(name);
       }
-      assert.match(addSkill("through/notes", 1).stderr, /'through\/notes'.*outside/, "a path through a link should be refused.");
+      assert.match(addSkill("through/notes", 2).stderr, /'through\/notes'.*outside/, "a path through a link should be refused.");
       assert.deepEqual(await listSkills(), []);
       removeSkill("through/notes");
 
@@ -444,7 +444,7 @@ async function runLinkChecks() {
       await writeSkill(local, "folder", "Links outside.");
       await fs.symlink(secrets, path.join(local, "folder", "references"));
       const fromFolder = ["profile", "add-skill", "personal", "--source", local, "--provider", "local-path", "--all"];
-      assert.match(cli(fromFolder, 1).stderr, /'folder'.*'local'.*outside/, "a local source should follow the same rule.");
+      assert.match(cli(fromFolder, 2).stderr, /'folder'.*'local'.*outside/, "a local source should follow the same rule.");
       assert.match(await fs.readFile(extra, "utf8"), /Links inside\./, "a refused skill should leave the installed ones alone.");
       removeSkill("folder", "local");
     } finally {

@@ -1,5 +1,6 @@
 // What several commands do in the same way: build, sync, the sync after a profile change, and upstream changes.
 import { runPostMutationSyncUseCase, runSyncProfileUseCase } from "../../app/use-cases/runtime/sync-profile-use-case.js";
+import { UsageError } from "../../shared/errors.js";
 import { normalizeOptionalText } from "../../shared/text.js";
 import { lazyFunctions } from "./lazy.js";
 import { resolveProfileForBuild, resolveRequiredTextOption } from "./prompts.js";
@@ -12,7 +13,7 @@ const VALID_BUILD_LOCK_MODES = new Set(["read", "write", "refresh"]);
 export async function cmdBuild(profileName, lockModeRaw) {
   const lockMode = (lockModeRaw || "write").toLowerCase();
   if (!VALID_BUILD_LOCK_MODES.has(lockMode)) {
-    throw new Error("Invalid --lock value. Use read, write, or refresh.");
+    throw new UsageError("Invalid --lock value. Use read, write, or refresh.");
   }
   const resolvedProfile = await resolveProfileForBuild(profileName);
   await buildProfile(resolvedProfile, { lockMode });

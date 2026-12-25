@@ -3,6 +3,7 @@ import { buildProfileInventory } from "../../infra/internal/inventory.js";
 import { getProvider } from "../../infra/internal/providers/index.js";
 import { renderSection, renderTable } from "../../infra/internal/terminal-ui.js";
 import { createUpstreamFromSourceInput, loadUpstreamsConfig } from "../../infra/internal/upstreams.js";
+import { UsageError } from "../../shared/errors.js";
 import { normalizeOptionalText, sortStrings } from "../../shared/text.js";
 import { parseCommaOrWhitespaceList, promptForText } from "../prompt-adapter.js";
 import { normalizeRequiredText } from "./prompts.js";
@@ -127,7 +128,7 @@ export async function resolveImportedRemovalGroups({
   let selectors = normalizedProvided;
   if (selectors.length === 0) {
     if (interactive !== true) {
-      throw new Error("Provide --upstream with at least one --path, or use --interactive/--all.");
+      throw new UsageError("Provide --upstream with at least one --path, or use --interactive/--all.");
     }
     process.stdout.write(`${renderSection("Imported Skills", { stream: process.stdout })}\n`);
     process.stdout.write(
@@ -164,7 +165,7 @@ export async function resolveImportedRemovalGroups({
       matches = importedItems.filter((item) => item.selectionPath === selector || item.name === selector);
       if (!normalizedUpstream && matches.length > 1) {
         const upstreams = sortStrings(matches.map((item) => item.upstream));
-        throw new Error(
+        throw new UsageError(
           `Ambiguous selector '${selector}'. Use '<upstream>:<path>'. Matches: ${upstreams.join(", ")}.`
         );
       }

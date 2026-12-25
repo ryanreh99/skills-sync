@@ -1,3 +1,4 @@
+import { UsageError } from "../../shared/errors.js";
 import { normalizeOptionalText, uniqueSorted } from "../../shared/text.js";
 
 const ENTITY_SURFACES = ["skills", "mcp", "commands", "hooks", "instructions"];
@@ -43,7 +44,7 @@ export function parseEntityFilterOption(rawEntities) {
   );
   const invalid = selected.filter((item) => !SURFACE_ENTITY_NAMES.includes(item));
   if (invalid.length > 0) {
-    throw new Error(
+    throw new UsageError(
       `Invalid --entities value. Supported entities: ${SURFACE_ENTITY_NAMES.join(", ")}. ` +
         `Received: ${invalid.join(", ")}.`
     );

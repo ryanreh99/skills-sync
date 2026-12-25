@@ -108,7 +108,7 @@ export async function run() {
   runCli(["search", "skills", "--query", "xyzzy-no-match-ever-12345", "--upstream", "anthropic"]);
 
   // --- missing query fails ---
-  runCli(["search", "skills", "--upstream", "anthropic"], 1);  // missing --query
+  runCli(["search", "skills", "--upstream", "anthropic"], 2);  // missing --query
 
   // --- unknown subcommand of search fails ---
   runCli(["search", "unknown-resource"], 2);

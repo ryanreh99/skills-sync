@@ -13,7 +13,7 @@ export async function run({ localOverridesPath, distPath }) {
   // --lock=read must refuse to create a lockfile
   await fs.rm(lockPath, { force: true });
   await fs.rm(legacyLockPath, { force: true });
-  runCli(["build", "--profile", "personal", "--lock=read"], 1);
+  runCli(["build", "--profile", "personal", "--lock=read"], 2);
   assert.equal(await pathExists(lockPath), false, "--lock=read must not create lockfile.");
   assert.equal(await pathExists(legacyLockPath), false, "Legacy upstreams.lock.json should not be recreated.");
 

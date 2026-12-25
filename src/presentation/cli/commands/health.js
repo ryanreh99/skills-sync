@@ -1,4 +1,5 @@
 // Commands that check the installation and change nothing.
+import { UsageError } from "../../../shared/errors.js";
 import { lazyFunctions } from "../lazy.js";
 import { parseFormatOption } from "../options.js";
 
@@ -16,29 +17,24 @@ export function addHealthCommands(program) {
     )
     .option("--memory", "read-only check that Claude and Codex memories are reflected in shared instruction files")
     .option("--skills", "check the synced skills: descriptions, size, and settings an agent ignores")
-    .option("--format <format>", "output format for --memory and --skills: text|json", "text")
+    .option("--format <format>", "output format: text|json", "text")
     .action(async (options) => {
       if (options.memory === true && options.skills === true) {
-        throw new Error("Use either --memory or --skills, not both.");
+        throw new UsageError("Use either --memory or --skills, not both.");
       }
+      const format = parseFormatOption(options.format);
       if (options.memory === true) {
-        return cmdDoctorMemory({ format: parseFormatOption(options.format) });
+        return cmdDoctorMemory({ format });
       }
       if (options.skills === true) {
-        return cmdDoctorSkills({ format: parseFormatOption(options.format) });
+        return cmdDoctorSkills({ format });
       }
-      return cmdDoctor(options.profile ?? await readDefaultProfile());
+      return cmdDoctor({ profile: options.profile ?? await readDefaultProfile(), format });
     });
 
   program
     .command("detect")
     .description("Detect agent support and installation status.")
     .option("--format <format>", "output format: text|json", "text")
-    .action((options) => {
-      const format = (options.format || "text").toLowerCase();
-      if (format !== "text" && format !== "json") {
-        throw new Error("Invalid --format value. Use text or json.");
-      }
-      return cmdDetect({ format });
-    });
+    .action((options) => cmdDetect({ format: parseFormatOption(options.format) }));
 }

@@ -358,7 +358,7 @@ export async function run({ localOverridesPath }) {
       "--url",
       "https://example.com/mcp"
     ],
-    1
+    2
   );
   assert.equal(
     addMcpConflict.stderr.includes("Provide exactly one of --command or --url"),
@@ -380,7 +380,7 @@ export async function run({ localOverridesPath }) {
       "--arg",
       "c"
     ],
-    1
+    2
   );
   assert.equal(
     addMcpArgsStyleConflict.stderr.includes("Use either --args or repeated --arg"),
@@ -399,7 +399,7 @@ export async function run({ localOverridesPath }) {
       "--transport",
       "sse"
     ],
-    1
+    2
   );
   assert.equal(
     addMcpTransportConflict.stderr.includes("--transport http/sse can only be used with --url"),
@@ -913,7 +913,7 @@ export async function run({ localOverridesPath }) {
   assert.equal(upstreamContentText.includes("\t"), false, "upstream-content text should not rely on tab separators.");
 
   // --- workspace export/diff/sync ---
-  const missingManifestDiff = runCli(["workspace", "diff"], 1);
+  const missingManifestDiff = runCli(["workspace", "diff"], 2);
   assert.equal(
     missingManifestDiff.stderr.includes("Run 'workspace export' first or pass --input <path>."),
     true,

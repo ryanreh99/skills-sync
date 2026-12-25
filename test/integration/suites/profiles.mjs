@@ -112,7 +112,7 @@ export async function run({ localOverridesPath }) {
   );
 
   // remove a profile that does not exist must exit with an error
-  runCli(["remove", "does-not-exist-xyz"], 1);
+  runCli(["remove", "does-not-exist-xyz"], 2);
 
   // --- current after setting default ---
   runCli(["use", "personal"]);

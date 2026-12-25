@@ -2,6 +2,7 @@ import os from "node:os";
 import { logInfo } from "../../infra/internal/core.js";
 import { renderSection, renderSimpleList } from "../../infra/internal/terminal-ui.js";
 import { memoryParityHasErrors } from "../../infra/internal/memory-parity.js";
+import { EXIT_FINDINGS } from "../../shared/errors.js";
 
 const SEVERITY_ORDER = ["error", "warn", "info"];
 const SEVERITY_TITLES = { error: "Memory Errors", warn: "Memory Warnings", info: "Memory Notes" };
@@ -58,6 +59,6 @@ export function presentMemoryDoctorResult(result, { format = "text", stream = pr
     }
   }
   if (memoryParityHasErrors(result)) {
-    process.exitCode = 1;
+    process.exitCode = EXIT_FINDINGS;
   }
 }

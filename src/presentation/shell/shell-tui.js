@@ -24,6 +24,7 @@ import {
   tokenizeCommandLine
 } from "./shell-shared.js";
 import { stripAnsi } from "../../infra/internal/terminal-ui.js";
+import { EXIT_FAILURE, EXIT_FINDINGS } from "../../shared/errors.js";
 
 const THEME = {
   background: "#0f1521",
@@ -400,7 +401,7 @@ function createHelpBlock(profile) {
 
 function getToneForResult(exitCode, text) {
   if (exitCode !== 0) {
-    return "danger";
+    return exitCode === EXIT_FINDINGS ? "warning" : "danger";
   }
   if (String(text ?? "").trim().length === 0) {
     return "muted";
@@ -1508,7 +1509,7 @@ async function captureCommandExecution(commandArgs) {
     child.on("error", reject);
     child.on("close", (exitCode) => {
       resolve({
-        exitCode: typeof exitCode === "number" ? exitCode : 1,
+        exitCode: typeof exitCode === "number" ? exitCode : EXIT_FAILURE,
         stdout: sanitizeCapturedText(stdoutChunks.join("")),
         stderr: sanitizeCapturedText(stderrChunks.join(""))
       });
@@ -1533,9 +1534,10 @@ function buildCommandResultBlock(rawCommand, result) {
   }
 
   const text = parts.join("\n");
+  const succeeded = result.exitCode === 0 || result.exitCode === EXIT_FINDINGS;
   return createShellTranscriptBlock({
-    kind: result.exitCode === 0 ? "stdout" : "stderr",
-    title: result.exitCode === 0 ? "Command output" : "Command failed",
+    kind: succeeded ? "stdout" : "stderr",
+    title: succeeded ? "Command output" : "Command failed",
     command: rawCommand,
     text,
     tone: getToneForResult(result.exitCode, text),
@@ -1554,6 +1556,8 @@ async function runInlineCommandArgs(state, screen, commandArgs, rawCommand) {
 
   if (result.exitCode === 0) {
     setStatus(state, `Command completed: ${rawCommand}`, "success");
+  } else if (result.exitCode === EXIT_FINDINGS) {
+    setStatus(state, `Command completed and found problems: ${rawCommand}`, "warning");
   } else {
     setStatus(state, `Command exited with code ${result.exitCode}.`, "danger");
   }
@@ -1577,7 +1581,7 @@ function foregroundCommand(screen, commandArgs) {
 
     child.on("error", reject);
     child.on("exit", (exitCode) => {
-      resolve(typeof exitCode === "number" ? exitCode : 1);
+      resolve(typeof exitCode === "number" ? exitCode : EXIT_FAILURE);
     });
   });
 }
@@ -1881,7 +1885,7 @@ export async function cmdShellTui({ profile }) {
             tone: "danger",
             command: commandText,
             text: `[shell] Interactive command failed: ${error.message}`,
-            exitCode: 1
+            exitCode: EXIT_FAILURE
           }),
           { follow: true }
         );
@@ -2044,7 +2048,7 @@ export async function cmdShellTui({ profile }) {
             tone: "danger",
             command: trimmed,
             text: `[shell] Input error: ${error.message}`,
-            exitCode: 1
+            exitCode: EXIT_FAILURE
           }),
           { follow: true }
         );

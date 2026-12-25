@@ -44,6 +44,7 @@ import {
   renderTable,
   warning
 } from "./terminal-ui.js";
+import { UsageError } from "../../shared/errors.js";
 import { normalizeOptionalText } from "../../shared/text.js";
 
 const TEXT_SEARCH_RESULT_LIMIT = 20;
@@ -839,12 +840,12 @@ export async function cmdSearchSkills({
   root = null
 }) {
   if (!query || query.trim().length === 0) {
-    throw new Error("--query <text> is required.");
+    throw new UsageError("--query <text> is required.");
   }
 
   const normalizedScope = String(scope || "discoverable").trim().toLowerCase();
   if (!["installed", "discoverable", "all"].includes(normalizedScope)) {
-    throw new Error("Invalid --scope value. Use installed, discoverable, or all.");
+    throw new UsageError("Invalid --scope value. Use installed, discoverable, or all.");
   }
 
   const indexedRows = [];

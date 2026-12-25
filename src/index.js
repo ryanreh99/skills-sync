@@ -21,7 +21,8 @@ function isMainModule() {
 if (isMainModule()) {
   runCli().then((exitCode) => {
     if (exitCode !== 0) {
-      process.exit(exitCode);
+      // Output on its way into a pipe would be cut off by process.exit.
+      process.stdout.write("", () => process.stderr.write("", () => process.exit(exitCode)));
     }
   });
 }

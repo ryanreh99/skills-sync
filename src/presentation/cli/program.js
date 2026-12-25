@@ -4,6 +4,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command } from "commander";
 import { styleHelpOutput } from "../../infra/internal/terminal-ui.js";
+import { UnknownNameError } from "../../shared/errors.js";
+import { closestMatch } from "../../shared/suggestions.js";
+import { visibleOptions } from "./command-list.js";
 import { addAgentsCommands } from "./commands/agents.js";
 import { addHealthCommands } from "./commands/health.js";
 import { addListCommands } from "./commands/list.js";
@@ -30,8 +33,20 @@ function readPackageVersion() {
   return "0.0.0";
 }
 
+/** Commander's command, except that an unknown option is reported by its name instead of in a finished sentence. */
+class CliCommand extends Command {
+  createCommand(name) {
+    return new CliCommand(name);
+  }
+
+  unknownOption(name) {
+    const suggestion = closestMatch(name, visibleOptions(this).map((option) => option.long));
+    throw new UnknownNameError(`Unknown option '${name}'`, { code: "unknown-option", suggestion });
+  }
+}
+
 export function createProgram() {
-  const program = new Command();
+  const program = new CliCommand();
   program
     .name("skills-sync")
     .description("Profile-scoped skills + MCP sync for multiple AI agents.")

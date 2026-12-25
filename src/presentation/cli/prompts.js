@@ -1,6 +1,7 @@
 // Finds the profile, ids and settings a command needs: from its arguments, from the default profile, or by asking.
 // Without a terminal nothing is asked, and the error says which argument is missing.
 import { listAvailableProfiles, readDefaultProfile } from "../../infra/internal/config.js";
+import { CancelledError, UsageError } from "../../shared/errors.js";
 import { normalizeOptionalText } from "../../shared/text.js";
 import { canPrompt, parseCommaOrWhitespaceList, parseEnvEntries, promptForSelect, promptForText } from "../prompt-adapter.js";
 import { lazyFunctions } from "./lazy.js";
@@ -10,7 +11,7 @@ const { loadUpstreamsConfig } = lazyFunctions(() => import("../../infra/internal
 export function normalizeRequiredText(value, label) {
   const normalized = normalizeOptionalText(value);
   if (!normalized) {
-    throw new Error(`${label} is required.`);
+    throw new UsageError(`${label} is required.`);
   }
   return normalized;
 }
@@ -36,7 +37,7 @@ export async function resolveRequiredTextOption({
     return normalizeRequiredText(prompted, label);
   }
 
-  throw new Error(missingMessage || `${label} is required.`);
+  throw new UsageError(missingMessage || `${label} is required.`);
 }
 
 export async function resolveUpstreamIdOption({ value, missingMessage }) {
@@ -46,22 +47,11 @@ export async function resolveUpstreamIdOption({ value, missingMessage }) {
   }
 
   if (!canPrompt()) {
-    throw new Error(missingMessage || "--upstream <id> is required.");
+    throw new UsageError(missingMessage || "--upstream <id> is required.");
   }
 
-  let upstreams = [];
-  try {
-    const loaded = await loadUpstreamsConfig();
-    upstreams = loaded.config.upstreams
-      .map((item) => ({
-        id: item.id,
-        repo: item.repo
-      }))
-      .sort((left, right) => left.id.localeCompare(right.id));
-  } catch {
-    upstreams = [];
-  }
-
+  const { config } = await loadUpstreamsConfig();
+  const upstreams = [...config.upstreams].sort((left, right) => left.id.localeCompare(right.id));
   if (upstreams.length === 0) {
     throw new Error(
       "No upstreams configured. Add one with 'profile add-upstream --source <locator>' or 'upstream add --source <locator>'."
@@ -87,7 +77,7 @@ export async function confirmProfileMutation({
     return;
   }
   if (!canPrompt()) {
-    throw new Error(`${message} Re-run with --yes to confirm.`);
+    throw new UsageError(`${message} Re-run with --yes to confirm.`);
   }
   const selection = await promptForSelect({
     message,
@@ -97,7 +87,7 @@ export async function confirmProfileMutation({
     ]
   });
   if (selection !== "yes") {
-    throw new Error("Operation cancelled.");
+    throw new CancelledError("Cancelled. Nothing was changed.");
   }
 }
 
@@ -121,7 +111,7 @@ export async function resolveProfileForBuild(profileName) {
     });
   }
 
-  throw new Error("Profile is required. Set a default profile with 'use <name>'.");
+  throw new UsageError("Profile is required. Set a default profile with 'use <name>'.");
 }
 
 export async function resolveProfileForAgentDrift(profileName) {
@@ -167,7 +157,7 @@ export async function resolveProfileForProfileMutation(profileName, usageHint) {
     });
   }
 
-  throw new Error(`Profile name is required. Set one with 'use <name>' or pass it explicitly. Usage: ${usageHint}.`);
+  throw new UsageError(`Profile name is required. Set one with 'use <name>' or pass it explicitly. Usage: ${usageHint}.`);
 }
 
 async function profileExists(profileName) {
