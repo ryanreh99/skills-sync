@@ -29,7 +29,10 @@ const flattenNodes = (nodes) => nodes.flatMap((node) => [node, ...flattenNodes(n
 const listActions = (nodes) => flattenNodes(nodes).filter((node) => node.kind === "action");
 const relative = (filePath) => path.relative(srcRoot, filePath).split(path.sep).join("/");
 
-/** File -> the project files its static imports name, which load before its first line runs, and for chosen files also those of import(). */
+/**
+ * File -> the project files its imports name. Static ones only, which load before the first line of the file runs, unless
+ * `withDynamic` says that import() counts for that file too.
+ */
 async function readImports({ withDynamic = () => false } = {}) {
   const imports = new Map();
   for (const { filePath, text } of await readSourceFiles()) {
@@ -52,11 +55,12 @@ test("help, --version and a mistyped command load no code that a command needs t
     }
   };
   visit("index.js");
-  assert.deepEqual([...loaded].filter((file) => /^(app|infra|domain)\/|^presentation\/shell\//.test(file)), ["infra/internal/terminal-ui.js"]);
+  const needed = [...loaded].filter((file) => /^(app|infra|domain|presentation\/shell)\//.test(file));
+  assert.deepEqual(needed, ["infra/internal/terminal-ui.js"]);
 });
 
 test("no file imports itself through other files", async () => {
-  // In presentation, import() is how the CLI starts the shell and the shell reads the command list. Elsewhere it hides a cycle.
+  // In presentation the CLI starts the shell with import(), and the shell reads the command list. Elsewhere import() hides a cycle.
   const imports = await readImports({ withDynamic: (file) => !file.startsWith("presentation/") });
   const checked = new Set();
   const visit = (file, trail) => {
@@ -168,7 +172,8 @@ test("the Explorer offers every command except those it leaves out on purpose", 
   assert.ok(listActions([more]).some((action) => action.command === "profile set-mcp " && action.mode === "prefill"));
   for (const shortcut of SHELL_SHORTCUTS) {
     const target = findShellExplorerShortcutTargetId(shortcut);
-    assert.ok(flattenNodes(createShellExplorerTree()).some(({ id }) => id === target), `'${shortcut}' opens '${target}', which is not in the Explorer.`);
+    const nodes = flattenNodes(createShellExplorerTree());
+    assert.ok(nodes.some(({ id }) => id === target), `'${shortcut}' opens '${target}', which is not in the Explorer.`);
   }
 });
 

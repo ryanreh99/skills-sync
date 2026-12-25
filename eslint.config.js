@@ -25,10 +25,11 @@ const NO_PRINTING = [
     message: "Return the result, and let a presenter in src/presentation set the exit code."
   },
   {
-    selector: "CallExpression[callee.property.name='write'][callee.object.object.name='process'][callee.object.property.name='stdout']",
+    selector:
+      ":matches(CallExpression[callee.object.name='console'], " +
+      "CallExpression[callee.property.name='write'][callee.object.object.name='process'][callee.object.property.name='stdout'])",
     message: "Return the result, and let a presenter in src/presentation print it."
-  },
-  { selector: "CallExpression[callee.object.name='console']", message: "Return the result, and let a presenter in src/presentation print it." }
+  }
 ];
 
 const importsOf = (layers) => `^(?:\\.\\.?/)+(?:${layers.join("|")})/`;

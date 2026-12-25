@@ -10,6 +10,15 @@ const { cmdUpstreamAdd, cmdUpstreamRemove } = lazyFunctions(() => import("../../
 
 const VALID_BUILD_LOCK_MODES = new Set(["read", "write", "refresh"]);
 
+function askForProfile() {
+  return resolveRequiredTextOption({
+    value: null,
+    label: "Profile name",
+    placeholder: "personal",
+    missingMessage: "An active profile is required. Set one with 'use <name>'."
+  });
+}
+
 export async function cmdBuild(profileName, lockModeRaw) {
   const lockMode = (lockModeRaw || "write").toLowerCase();
   if (!VALID_BUILD_LOCK_MODES.has(lockMode)) {
@@ -27,13 +36,7 @@ export async function cmdSync(profileName, options = {}) {
     dryRun: options.dryRun === true,
     entities: options.entities,
     agents: options.agents ?? null,
-    resolveMissingProfile: () =>
-      resolveRequiredTextOption({
-        value: null,
-        label: "Profile name",
-        placeholder: "personal",
-        missingMessage: "An active profile is required. Set one with 'use <name>'."
-      })
+    resolveMissingProfile: askForProfile
   });
 }
 
@@ -43,13 +46,7 @@ export async function cmdApplyWithOptionalBuild(profileName, shouldBuild, option
     shouldBuild,
     dryRun: options.dryRun === true,
     entities: options.entities,
-    resolveMissingProfile: () =>
-      resolveRequiredTextOption({
-        value: null,
-        label: "Profile name",
-        placeholder: "personal",
-        missingMessage: "An active profile is required. Set one with 'use <name>'."
-      })
+    resolveMissingProfile: askForProfile
   });
 }
 
@@ -59,13 +56,7 @@ export async function runPostMutationSync(profileName, options = {}) {
     noSync: options.noSync === true,
     build: options.build === true,
     apply: options.apply === true,
-    resolveMissingProfile: () =>
-      resolveRequiredTextOption({
-        value: null,
-        label: "Profile name",
-        placeholder: "personal",
-        missingMessage: "An active profile is required. Set one with 'use <name>'."
-      })
+    resolveMissingProfile: askForProfile
   });
 }
 

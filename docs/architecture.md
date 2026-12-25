@@ -1,212 +1,64 @@
 # Architecture
 
-`skills-sync` is a profile-driven environment manager for agent skills, commands, hooks, and MCP configuration.
+skills-sync keeps one profile of skills, MCP servers, slash commands, hooks and global instructions, and writes it into every agent in that agent's own format.
 
-It is not a registry clone and it is not just a one-shot installer. The workspace is the stable source of truth, the internal bundle is the stable runtime model, and agent adapters translate that model into each tool's current contract.
+## Why this shape
 
-## Design Principles
+Agents change their folders and file formats often; your profile should not have to. So there are three stages, and each one only knows the one before it:
 
-- Internal model is stable.
-- External agent contracts are volatile.
-- Adapters are thin and mechanical.
-- Reproducibility and operator intent are recorded explicitly in workspace state instead of being inferred from local agent folders.
+1. The **workspace** is what you wrote. It is the only source of truth, and the only generated things in it are the lock file, the state and backups.
+2. The **runtime** is generated from the workspace: one bundle that no agent dictates, and beside it what each agent needs different. It can be deleted and built again.
+3. The **agents** get links to the runtime, and small managed parts inside config files that stay theirs.
 
-## System Model
+A new agent format then touches one JSON file and one adapter, not your profile.
 
-- `Source`: a raw origin of skills, such as a git repo, repo subdirectory, or local path.
-- `Upstream`: a registered source with a normalized identity, default ref, and provider metadata.
-- `Profile`: a named desired environment.
-- `Pack`: the profile-local manifests that define imported skills, commands, hooks, and MCP servers.
-- `Bundle`: the canonical internal artifact built from local skills, imported skills, normalized commands, normalized hooks, and normalized MCP config.
-- `Projection`: an agent-specific runtime view derived from the canonical bundle.
-- `Inventory`: a derived read model that combines workspace config, lock state, runtime state, and compatibility metadata.
+| Under `~/.skills-sync` (or `SKILLS_SYNC_HOME`) | Holds |
+| --- | --- |
+| `workspace/` | Profiles, packs, upstreams. A profile can extend another |
+| `workspace/skills-sync.lock.json` | The exact revision and content hash of every imported skill |
+| `workspace/state/active-profile.json` | Every link and file the last sync installed, and what it left alone |
+| `workspace/backups/` | Files that were edited inside a synced folder |
+| `internal/common/` | The bundle |
+| `internal/.<agent>/` | What was rewritten for one agent |
+| `upstreams_cache/` | Clones of git sources. File contents are fetched when a skill needs them |
 
-## State Layers
+## How a sync runs
 
-The docs refer to the managed workspace as `workspace/`. On disk this lives under `$SKILLS_SYNC_HOME/workspace` and defaults to `~/.skills-sync/workspace`.
+1. **Resolve.** Read the profile and the profiles it extends. Each import from git becomes a commit: the one in the lock, or, without one, the newest of its ref, which is then written to the lock.
+2. **Build** into `internal.next`, beside the live runtime. The bundle comes first, then each agent's adapter. A skill that an agent takes as it is has one copy, in the bundle; only a skill that has to change gets a copy for that agent.
+3. **Swap.** Save files that were edited in the live runtime since the last sync, rename the new folder into place, write the lock.
+4. **Apply.** Remember every installed link and managed file, remove them, and install the new ones: skills are linked one by one into the agent's real folder, command files are copied, and MCP servers and hooks go into the managed part of the agent's config. Agents that are not installed are skipped.
+5. **Check** the skills and print what would keep an agent from loading one.
 
-### Workspace Inputs
+A dry run builds into a temporary folder, skips step 3, and prints what step 4 would do. `unlink` is step 4 without the new half: it removes what the state file lists and nothing else.
 
-The workspace root stores user-authored and workspace-owned inputs:
+## Where the code is
 
-- `workspace/upstreams.json`
-- `workspace/profiles/<name>.json`
-- `workspace/packs/<profile>/sources.json`
-- `workspace/packs/<profile>/commands/commands.json`
-- `workspace/packs/<profile>/hooks/hooks.json`
-- `workspace/packs/<profile>/instructions/AGENTS.md` (optional)
-- `workspace/packs/<profile>/mcp/servers.json`
-- `workspace/skills-sync.manifest.json`
+Each layer imports only from itself and from the layers below it. ESLint refuses the rest, and a unit test looks for import cycles.
 
-These files are the operator-facing model. They are the durable inputs that can be exported, imported, diffed, and reconciled.
+- `src/presentation/`: everything a person or a script sees.
+  - `cli/program.js` builds the Commander program, the only list of commands and options. Each file in `cli/commands/` adds one group and loads the code behind a command when it runs. The shell's completion and Explorer, the check for mistyped names and the test of [commands.md](commands.md) read that program.
+  - `cli/run-cli.js` prints errors and picks the exit code. `presenters/` turns results into text or JSON. `shell/` is the full-screen shell, which runs each command in a process of its own.
+- `src/app/use-cases/`: sync, doctor, detect and search, from start to result, without printing.
+- `src/infra/internal/`: files, git and agent formats. The main ones are `upstreams.js` (sources and pins), `build.js` and `bundle.js` (the runtime), `bindings.js` (apply, unlink, put back), `mcp-config.js` and `hook-config.js` (the managed part of a config file) and `inventory.js` (what a profile and the agents hold).
+- `src/domain/`: checks that need no files. `src/shared/`: text helpers and the error classes.
+- `src/assets/integrations/agents/<id>.json` describes an agent: its folders, its formats and what it supports. `src/infra/internal/adapters/<id>.js` holds only what cannot be said in that JSON.
 
-### Reproducibility State
+## Rules that keep it reliable
 
-`workspace/skills-sync.lock.json` is the canonical imported-source lockfile. It records:
+- **What is yours stays.** A skill or command of yours with the same name as the profile's is kept and reported. An MCP server or setting that the profile does not have is not touched.
+- **Nothing is replaced by something incomplete.** The runtime is swapped as a whole. Files that an agent or you may be reading are written with `writeFileAtomic`: the old content or the new, never half.
+- **A failed sync puts things back.** Before step 4 removes a link or changes a file, it remembers it.
+- **Edits are saved first.** Agents reach the runtime through links, so an edit in an agent's folder lands there, and the next build would drop it.
+- **Say what was not done.** What an agent does not support is reported, not left out silently. `agents drift` compares the profile with what is really installed.
+- **A finding is not a failure.** Exit code 1 means the command found something, 2 that it could not do its work. Errors are told apart by the classes in `src/shared/errors.js`, never by their text.
+- **Secrets are masked** wherever an MCP server is printed.
 
-- normalized source descriptors and source identity
-- resolved revisions and tracking mode
-- content digests
-- projection metadata
-- refresh metadata
+## Known limits
 
-This lockfile is the reproducibility layer. It is read by inventory, refresh, drift checks, and manifest workflows.
-
-### Internal Runtime Artifacts
-
-`skills-sync` builds a canonical internal runtime under `~/.skills-sync/internal/`.
-
-The authoritative common artifact is:
-
-- `~/.skills-sync/internal/common/bundle.json`
-- `~/.skills-sync/internal/common/skills/`
-- `~/.skills-sync/internal/common/commands.json`
-- `~/.skills-sync/internal/common/hooks.json`
-- `~/.skills-sync/internal/common/mcp.json`
-
-Per-agent projections are written beside it:
-
-- `~/.skills-sync/internal/.codex/`
-- `~/.skills-sync/internal/.claude/`
-- `~/.skills-sync/internal/.cursor/`
-- `~/.skills-sync/internal/.copilot/`
-- `~/.skills-sync/internal/.gemini/`
-
-The common bundle is the stable internal model. The per-agent folders are generated projections of that model.
-
-### Applied Runtime State
-
-`sync` and `apply` materialize the generated projections into agent runtime locations.
-
-- each skill is linked into the agent's own skills folder, which stays a real folder
-- command files are copied, and command folders are linked
-- a skill or command of the user's with the same name stays, and is recorded as `keptOwn` in the state
-- when any step fails, the previous links, files and state are put back
-- hooks are merged into supported agent config files through managed hook sections
-- MCP config is merged into managed sections only
-- unmanaged user config is preserved
-
-The last applied state is recorded in:
-
-- `workspace/state/active-profile.json`
-
-That state is used by `unlink`, inventory, and drift checks.
-
-## Sync Pipeline
-
-The main control flow is:
-
-1. Resolve the selected profile and its effective pack state.
-2. Collect source planning from pack imports and registered upstreams.
-3. Resolve upstream references against providers, cache, and lock state.
-4. Build the canonical bundle in `~/.skills-sync/internal/common`.
-5. Project skills, commands, hooks, and MCP config into per-agent runtime shapes under `~/.skills-sync/internal/.<agent>`.
-6. Update lock pins and import records with resolved revisions, digests, projection metadata, and refresh metadata.
-7. Apply managed bindings and config updates to the selected agent runtimes.
-
-A dry run writes steps 4 and 5 to a temporary folder, skips step 6, and reports what step 7 would do with that folder's content.
-
-## Module Boundaries
-
-The refactor-in-progress uses a layered source layout so orchestration, policy, persistence, and rendering can evolve independently.
-
-- `src/presentation/`
-  CLI registration, shell/TUI wiring, and text/json presenters.
-- `src/app/`
-  Use cases and workflow orchestration.
-- `src/domain/`
-  Pure report shapes, normalization, and policy rules.
-- `src/infra/`
-  Filesystem-backed repositories and adapter-facing persistence helpers.
-- `src/infra/internal/`
-  Internal implementation modules that back the layered entrypoints.
-- `src/shared/`
-  Cross-cutting text/result/error helpers.
-Within that layout, the main control points remain:
-
-- `src/infra/internal/manage.js`
-  Workspace mutation commands such as upstream registration, `profile add-skill`, `profile remove-skill`, and MCP edits.
-- `src/infra/internal/upstreams.js`
-  Upstream normalization, reference planning, ref resolution, pin management, and lockfile helpers.
-- `src/infra/internal/build.js`
-  Canonical bundle build, per-agent projection generation, and lockfile import record updates.
-- `src/infra/internal/bundle.js`
-  Bundle assembly from local skills, imported skills, command manifests, hook manifests, and MCP state.
-- `src/infra/internal/profile-entities.js`
-  Normalization and inheritance merge logic for profile-managed commands and hooks.
-- `src/infra/internal/skill-settings.js`
-  Which agents receive a skill or MCP server, and whether agents may start a skill on their own.
-- `src/infra/internal/skill-invocation.js`
-  Translation of "run only when asked" into each agent's format.
-- `src/infra/internal/agent-edits.js`
-  Finds files changed inside synced agent folders and saves them before the runtime is replaced.
-- `src/domain/doctor/skill-health.js`
-  The skill checks behind `doctor --skills`, without any file access.
-- `src/infra/internal/bindings.js`
-  Runtime apply and unlink behavior for managed skills, commands, hooks, and MCP config.
-- `src/infra/internal/inventory.js`
-  Derived read model used by list, inspect, doctor, and drift reporting.
-- `src/infra/internal/commands.js`
-  Normalized command projection, command artifact rendering, and installed-command discovery.
-- `src/infra/internal/hook-config.js`
-  Hook projection, managed hook merge/remove behavior, and installed-hook discovery/validation.
-- `src/infra/internal/entity-surfaces.js`
-  Shared surface metadata used by selective sync, apply, unlink, inventory, and drift filters.
-- `src/infra/internal/adapters/*.js`
-  Thin per-agent projection code. These modules should stay mechanical and should not absorb policy decisions.
-
-## Adapter Strategy
-
-Adapters are intentionally limited in scope.
-
-Each adapter is responsible for:
-
-- projecting the canonical skill bundle into the target agent's discoverable layout
-- projecting normalized commands into the target agent's supported command format
-- projecting normalized hooks into the target agent's documented user-level hook format when available
-- projecting MCP config into the target agent's native config format
-- preserving or merging local unmanaged config where the target contract requires it
-
-Adapters are not responsible for:
-
-- defining reproducibility state
-- owning import, refresh, or review workflows
-
-That separation is important because agent contracts change often. The system should be able to absorb those changes by updating adapters and compatibility metadata without redesigning the workspace model.
-
-## Runtime Mutation Policy
-
-`sync` applies only managed changes.
-
-- skills directories are linked from internal projections into agent runtime locations
-- commands are linked or copied from internal projections into agent runtime locations
-- hooks are merged only where the agent advertises supported hook config in the integration registry
-- managed MCP entries are written with their canonical profile names, or into the managed block format required by the agent
-- unmanaged entries are preserved
-
-`unlink` reverses only managed bindings and managed MCP entries. It does not attempt to clean arbitrary user files or unknown runtime content.
-
-## Compatibility Model
-
-Compatibility policy is driven by the agent integration files in `src/assets/integrations/agents/` and the derived registry built by `src/infra/internal/agent-registry.js`.
-
-That registry defines per-agent projection contract versions, nested skill handling, command and hook support, MCP config assumptions, and capability expectations. Inventory and drift use that metadata to classify:
-
-- missing or changed managed runtime content
-- unsupported commands or hooks skipped by design
-- lossy command or hook translations
-- stale projection metadata
-- capability degradation that stays diagnostic-only vs cases that should be highlighted more prominently
-
-This keeps compatibility logic centralized instead of scattering tool-specific assumptions across the CLI.
-
-## Why The Architecture Is Shaped This Way
-
-The architecture is optimized for a specific operating model:
-
-- define an environment once in workspace state
-- build one stable canonical bundle
-- project it mechanically to multiple agents
-- let future agent contract churn stay localized to adapters and compatibility metadata
-
-That is what makes `skills-sync` an environment manager rather than a registry mirror or a collection of one-off installer scripts.
+- If step 4 fails, links and config files are put back, but they lead to the new runtime, so skills already have their new content.
+- Two syncs at the same time are not kept apart.
+- The lock holds one pin for each source and ref. Skills from the same ref move together.
+- Local folders are copied as they are at that moment; they have no pin.
+- Command files are copies, because Windows needs elevation to link a file. After a change in the profile they are out of date until the next sync.
+- Nine files in `src/infra/internal/` still print and set the exit code themselves. They are listed in `eslint.config.js`.

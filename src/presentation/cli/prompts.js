@@ -91,177 +91,70 @@ export async function confirmProfileMutation({
   }
 }
 
-export async function resolveProfileForBuild(profileName) {
-  const normalizedProfile = normalizeOptionalText(profileName);
-  if (normalizedProfile) {
-    return normalizedProfile;
-  }
-
-  const defaultProfile = await readDefaultProfile();
-  if (defaultProfile) {
-    return defaultProfile;
-  }
-
-  if (canPrompt()) {
-    return resolveRequiredTextOption({
-      value: null,
-      label: "Profile name",
-      placeholder: "personal",
-      missingMessage: "--profile is required."
-    });
-  }
-
-  throw new UsageError("Profile is required. Set a default profile with 'use <name>'.");
+/** The named profile, or else the default one, or else the answer to a question. Null when there is nobody to ask. */
+async function findProfile(profileName) {
+  const known = normalizeOptionalText(profileName) ?? await readDefaultProfile();
+  return known || !canPrompt() ? known : resolveRequiredTextOption({ value: null, label: "Profile name", placeholder: "personal" });
 }
 
+export async function resolveProfileForBuild(profileName) {
+  const profile = await findProfile(profileName);
+  if (!profile) {
+    throw new UsageError("Profile is required. Set a default profile with 'use <name>'.");
+  }
+  return profile;
+}
+
+/** Drift is also reported without a profile, so none is an answer here. */
 export async function resolveProfileForAgentDrift(profileName) {
-  const normalizedProfile = normalizeOptionalText(profileName);
-  if (normalizedProfile) {
-    return normalizedProfile;
-  }
-
-  const defaultProfile = await readDefaultProfile();
-  if (defaultProfile) {
-    return defaultProfile;
-  }
-
-  if (canPrompt()) {
-    return resolveRequiredTextOption({
-      value: null,
-      label: "Profile name",
-      placeholder: "personal",
-      missingMessage: "--profile is required."
-    });
-  }
-
-  return null;
+  return findProfile(profileName);
 }
 
 export async function resolveProfileForProfileMutation(profileName, usageHint) {
-  const normalizedProfile = normalizeOptionalText(profileName);
-  if (normalizedProfile) {
-    return normalizedProfile;
+  const profile = await findProfile(profileName);
+  if (!profile) {
+    throw new UsageError(`Profile name is required. Set one with 'use <name>' or pass it explicitly. Usage: ${usageHint}.`);
   }
-
-  const defaultProfile = await readDefaultProfile();
-  if (defaultProfile) {
-    return defaultProfile;
-  }
-
-  if (canPrompt()) {
-    return resolveRequiredTextOption({
-      value: null,
-      label: "Profile name",
-      placeholder: "personal",
-      missingMessage: `Profile name is required. Usage: ${usageHint}.`
-    });
-  }
-
-  throw new UsageError(`Profile name is required. Set one with 'use <name>' or pass it explicitly. Usage: ${usageHint}.`);
+  return profile;
 }
 
 async function profileExists(profileName) {
-  const normalizedProfile = normalizeOptionalText(profileName);
-  if (!normalizedProfile) {
-    return false;
-  }
-  const profiles = await listAvailableProfiles();
-  return profiles.some((profile) => profile.name === normalizedProfile);
+  return (await listAvailableProfiles()).some((profile) => profile.name === profileName);
 }
 
-export async function resolveMcpProfileAndServerArgs({
-  profileArg,
-  serverArg,
-  commandName
-}) {
-  const normalizedProfileArg = normalizeOptionalText(profileArg);
-  const normalizedServerArg = normalizeOptionalText(serverArg);
-  const usageWithExplicitProfile = `${commandName} <name> <server>`;
-  const usageWithOptionalProfile = `${commandName} [name] <server>`;
-
-  if (normalizedServerArg) {
-    return {
-      profile: await resolveProfileForProfileMutation(normalizedProfileArg, usageWithOptionalProfile),
-      server: normalizedServerArg
-    };
-  }
-
-  if (normalizedProfileArg) {
-    if (await profileExists(normalizedProfileArg)) {
-      return {
-        profile: normalizedProfileArg,
-        server: await resolveRequiredTextOption({
-          value: null,
-          label: "MCP server name",
-          placeholder: "my_server",
-          missingMessage: `MCP server name is required. Usage: ${usageWithExplicitProfile}.`
-        })
-      };
-    }
-
-    return {
-      profile: await resolveProfileForProfileMutation(null, usageWithOptionalProfile),
-      server: normalizedProfileArg
-    };
-  }
-
-  return {
-    profile: await resolveProfileForProfileMutation(null, usageWithOptionalProfile),
-    server: await resolveRequiredTextOption({
-      value: null,
-      label: "MCP server name",
-      placeholder: "my_server",
-      missingMessage: `MCP server name is required. Usage: ${usageWithOptionalProfile}.`
-    })
-  };
-}
-
-export async function resolveProfileAndEntityArgs({
-  profileArg,
-  entityArg,
-  commandName,
-  entityLabel,
-  placeholder
-}) {
-  const normalizedProfileArg = normalizeOptionalText(profileArg);
-  const normalizedEntityArg = normalizeOptionalText(entityArg);
-  const usageWithExplicitProfile = `${commandName} <name> <id>`;
-  const usageWithOptionalProfile = `${commandName} [name] <id>`;
-
-  if (normalizedEntityArg) {
-    return {
-      profile: await resolveProfileForProfileMutation(normalizedProfileArg, usageWithOptionalProfile),
-      id: normalizedEntityArg
-    };
-  }
-
-  if (normalizedProfileArg) {
-    if (await profileExists(normalizedProfileArg)) {
-      return {
-        profile: normalizedProfileArg,
-        id: await resolveRequiredTextOption({
-          value: null,
-          label: entityLabel,
-          placeholder,
-          missingMessage: `${entityLabel} is required. Usage: ${usageWithExplicitProfile}.`
-        })
-      };
-    }
-    return {
-      profile: await resolveProfileForProfileMutation(null, usageWithOptionalProfile),
-      id: normalizedProfileArg
-    };
-  }
-
-  return {
-    profile: await resolveProfileForProfileMutation(null, usageWithOptionalProfile),
-    id: await resolveRequiredTextOption({
+/**
+ * The profile and the entry of a command like `profile add-hook [name] [hook]`. A single argument is the profile when a
+ * profile has that name, and otherwise the entry, in the default profile.
+ */
+export async function resolveProfileAndEntityArgs({ profileArg, entityArg, commandName, entityLabel, placeholder, argumentName = "id" }) {
+  const usage = `${commandName} [name] <${argumentName}>`;
+  const askForEntity = (usageHint) =>
+    resolveRequiredTextOption({
       value: null,
       label: entityLabel,
       placeholder,
-      missingMessage: `${entityLabel} is required. Usage: ${usageWithOptionalProfile}.`
-    })
-  };
+      missingMessage: `${entityLabel} is required. Usage: ${usageHint}.`
+    });
+  const first = normalizeOptionalText(profileArg);
+  const second = normalizeOptionalText(entityArg);
+
+  if (!second && first && await profileExists(first)) {
+    return { profile: first, id: await askForEntity(`${commandName} <name> <${argumentName}>`) };
+  }
+  const profile = await resolveProfileForProfileMutation(second ? first : null, usage);
+  return { profile, id: second ?? first ?? await askForEntity(usage) };
+}
+
+export async function resolveMcpProfileAndServerArgs({ profileArg, serverArg, commandName }) {
+  const { profile, id } = await resolveProfileAndEntityArgs({
+    profileArg,
+    entityArg: serverArg,
+    commandName,
+    entityLabel: "MCP server name",
+    placeholder: "my_server",
+    argumentName: "server"
+  });
+  return { profile, server: id };
 }
 
 export async function promptForMissingMcpTransportSettings({

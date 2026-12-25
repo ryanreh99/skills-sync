@@ -57,7 +57,8 @@ async function runDoctorJsonChecks() {
     cli(["sync"]);
 
     const healthy = JSON.parse(cli(["doctor", "--format", "json"]).stdout);
-    assert.deepEqual(healthy, { summary: { errors: 0, warnings: healthy.warnings.length }, errors: [], warnings: healthy.warnings, remediation: [] });
+    const { warnings } = healthy;
+    assert.deepEqual(healthy, { summary: { errors: 0, warnings: warnings.length }, errors: [], warnings, remediation: [] });
 
     await fs.unlink(path.join(home, ".claude", "skills", "demo"));
     const broken = JSON.parse(cli(["doctor", "--format", "json"], 1).stdout);

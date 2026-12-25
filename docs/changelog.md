@@ -8,11 +8,15 @@ Features
 - `doctor --skills` reports skills that will not load, descriptions that are missing, too long or misread as YAML, skills so long that Claude Code drops their last sections after summarizing a chat, and settings some agents ignore. `sync` prints the serious ones
 - `sync` names the imported skills it changed, and new skills in a local source folder that the profile does not have
 - `profile new-skill --description`
+- With `--format json`, a failure prints `{"error": {"code", "message"}}` on stdout, and `doctor` prints JSON
+- The interactive shell completes every command and option, and its Explorer offers commands, hooks, `set-skill` and `set-mcp`
 
 Changes
 - Skills and commands are installed one by one into the agent's real folder instead of replacing the folder with one link. The first sync converts existing installs and moves skills and commands you created there back as real files
 - `sync` works when an agent already has its own skills or commands. One with the same name as the profile's stays, and is reported
-- An unknown option is named in the error, a mistyped command gets a suggestion, and an unknown upstream lists the registered ones
+- Exit code 1 now only means that a command found something, such as drift or a failed check. A command that fails exits 2; it used to exit 1 as well, so a script that tests for 1 to catch failures needs 2
+- An unknown option is named in the error, a mistyped command or option gets a suggestion, and an unknown upstream lists the registered ones
+- `--version`, `help` and a mistyped command read a quarter of the files they did, and other commands only what they use
 - `doctor` shows real paths, and fails when a built profile has no record of its installed links
 - Values that look like secrets are masked in `profile show`, `list mcps` and `agents inventory`
 
