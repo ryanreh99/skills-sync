@@ -142,7 +142,7 @@ The rules are conservative:
 
 ## Commands and hooks
 
-Write a command or hook once. Each adapter translates it into the agent's own format, or reports that it cannot.
+Write a command or hook once. `sync` translates it into each agent's own format, or reports that it cannot.
 
 ```bash
 skills-sync profile add-command review-pr --body "Review the staged diff and flag risky changes."

@@ -10,7 +10,7 @@ Agents change their folders and file formats often; your profile should not have
 2. The **runtime** is generated from the workspace: one bundle that no agent dictates, and beside it what each agent needs different. It can be deleted and built again.
 3. The **agents** get links to the runtime, and small managed parts inside config files that stay theirs.
 
-A new agent format then touches one JSON file and one adapter, not your profile.
+A new agent format then touches one JSON file, not your profile.
 
 | Under `~/.skills-sync` (or `SKILLS_SYNC_HOME`) | Holds |
 | --- | --- |
@@ -25,7 +25,7 @@ A new agent format then touches one JSON file and one adapter, not your profile.
 ## How a sync runs
 
 1. **Resolve.** Read the profile and the profiles it extends, and put its instruction files together. Each import from git becomes a commit: the one in the lock, or, without one, the newest of its ref, which is then written to the lock.
-2. **Build** into `internal.next`, beside the live runtime. The bundle comes first, then each agent's adapter. A skill that an agent takes as it is has one copy, in the bundle; only a skill that has to change gets a copy for that agent.
+2. **Build** into `internal.next`, beside the live runtime. The bundle comes first, then `agent-projector.js` writes each agent's part of it. A skill that an agent takes as it is has one copy, in the bundle; only a skill that has to change gets a copy for that agent.
 3. **Plan.** Read the state and every agent's files, and work out each change without making one. A settings file that cannot be read stops the sync here, and all of them are named together.
 4. **Install.** Save files that were edited in the live runtime since the last sync, rename the new folder into place, then make the planned changes: skills are linked one by one into the agent's real folder, command files are copied, and MCP servers and hooks go into the managed part of the agent's config, and the instructions into the agent's own file. Agents that are not installed are skipped. The state and the lock come last, and then the earlier runtime is deleted.
 5. **Check** the skills and print what would keep an agent from loading one.
@@ -39,8 +39,10 @@ Each layer imports only from itself and from the layers below it. ESLint refuses
 - `src/presentation/`: everything a person or a script sees.
   - `cli/program.js` builds the Commander program, the only list of commands and options. Each file in `cli/commands/` adds one group and loads the code behind a command when it runs. The shell's completion and Explorer, the check for mistyped names and the test of [commands.md](commands.md) read that program.
   - `cli/run-cli.js` prints errors and picks the exit code. `presenters/` turns results into text or JSON. `shell/` is the full-screen shell, which runs each command in a process of its own.
-- `src/app/use-cases/`: sync, doctor, detect, search and `init --from`, from start to result, without printing.
-- `src/infra/internal/`: files, git and agent formats. The main ones are `upstreams.js` (sources and pins), `build.js` and `bundle.js` (the runtime), `bindings.js` (sync, apply and unlink), `mcp-config.js` and `hook-config.js` (the managed part of a config file) and `inventory.js` (what a profile and the agents hold).
+- `src/app/use-cases/`: sync, doctor, detect, `agents drift`, search and `init --from`, from start to result, without printing.
+- `src/infra/internal/`: files, git and agent formats. The main ones are `upstreams.js` (sources and pins), `build.js` and `bundle.js` (the runtime), `bindings.js` (sync, apply and unlink), `mcp-config.js` and `hook-config.js` (the managed part of a config file) `inventory.js` (what a profile holds) and `agent-inventory.js` (what the agents hold).
+  - `entity-surfaces.js` has the one table of the kinds of things that agents get: skills, MCP servers, commands, hooks and instructions. `agent-drift.js` compares the two inventories with one table entry for each kind. A new kind needs an entry in both, a reader in `agent-inventory.js` and a writer in `agent-projector.js`.
+  - `skill-projection.js` decides which agents can share the bundle's copy of a skill and writes the others. `folder-scan.js` finds skills below a folder. `mcp-adoption.js` copies an agent's MCP server into the profile.
   - `sync-plan.js` works out what a sync or an unlink will do; a real run and a dry run share it. `undo-log.js` has the table of changes a sync can make, each with what is noted before it and how it is taken back. `sync-lock.js` lets one command at a time do that. `applied-state.js` reads and writes the state.
   - `mcp-agent-format.js` knows how each agent writes an MCP server, its headers and its environment references. `codex-toml.js` is the one reader and writer of the servers in Codex's `config.toml`.
   - `pack-files.js` has the one table of what a pack holds. New packs, loading, exports and imports are driven from it, so a part added there works everywhere.
@@ -49,7 +51,7 @@ Each layer imports only from itself and from the layers below it. ESLint refuses
   - `workspace-restore.js` (`init --from`) fetches a setup beside the workspace, checks and describes it, and puts it in place only once it is accepted.
   - Nothing here asks the user. A command that has to ask, or to show something halfway, passes the function in.
 - `src/domain/`: checks that need no files. `src/shared/`: text helpers, the error classes, and `foreign-input.js`, the rules for names, paths and text that somebody else may have written.
-- `src/assets/integrations/agents/<id>.json` describes an agent: its folders, its formats and what it supports. `src/infra/internal/adapters/<id>.js` holds only what cannot be said in that JSON.
+- `src/assets/integrations/agents/<id>.json` describes an agent: its folders, its formats and what it supports. It is complete, and nothing in the code repeats or completes it.
 
 ## Rules that keep it reliable
 
@@ -70,4 +72,4 @@ Each layer imports only from itself and from the layers below it. ESLint refuses
 - The lock holds one pin for each source and ref. Skills from the same ref move together.
 - Local folders are copied as they are at that moment; they have no pin.
 - Command files are copies, because Windows needs elevation to link a file. After a change in the profile they are out of date until the next sync.
-- Nine files in `src/infra/internal/` still print and set the exit code themselves. They are listed in `eslint.config.js`.
+- Eight files in `src/infra/internal/` still print and set the exit code themselves. They are listed in `eslint.config.js`.

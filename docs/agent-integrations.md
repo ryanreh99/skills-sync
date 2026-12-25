@@ -1,156 +1,10 @@
 # Agent Integrations
 
-Agent support is defined by one JSON file per agent in `src/assets/integrations/agents/`.
-Those files are the only authored source of truth for agent metadata, runtime projection paths, target paths, and compatibility metadata.
+One JSON file per agent, `src/assets/integrations/agents/<id>.json`, describes where the agent keeps its files, in which formats, and what it supports. One projector, `src/infra/internal/agent-projector.js`, works from these files for every agent.
 
-The authored shape is grouped into five sections:
+A file has seven sections: `config` and `detection` for skills-sync itself, and `skills`, `commands`, `mcp`, `hooks` and `instructions` for what the agent gets. [`cursor.json`](../src/assets/integrations/agents/cursor.json) is a good one to read first.
 
-- `config`: skills-sync runtime behavior
-- `skills`: skill paths, binding, and optional skill feature support
-- `commands`: custom command paths, rendering kind, and command capability support
-- `mcp`: MCP paths, config behavior, and MCP capability support
-- `hooks`: hook config paths, rendering kind, and hook capability support
-
-## Example
-
-```json
-{
-  "id": "cursor",
-  "name": "Cursor",
-  "config": {
-    "order": 30,
-    "adapter": "cursor",
-    "projectionVersion": 1
-  },
-  "skills": {
-    "internalDir": ".cursor/skills",
-    "targets": {
-      "windows": {
-        "dir": "%USERPROFILE%\\\\.cursor\\\\skills"
-      },
-      "macos": {
-        "dir": "$HOME/.cursor/skills"
-      },
-      "linux": {
-        "dir": "$HOME/.cursor/skills"
-      }
-    },
-    "support": {
-      "nestedDiscovery": false,
-      "instructions": true,
-      "frontmatter": true,
-      "scripts": true,
-      "assets": true,
-      "references": true,
-      "helpers": true,
-      "manualOnly": "frontmatter"
-    }
-  },
-  "commands": {
-    "internalDir": ".cursor/commands",
-    "kind": "markdown-files",
-    "supportVersion": 1,
-    "targets": {
-      "windows": {
-        "dir": "%USERPROFILE%\\\\.cursor\\\\commands"
-      },
-      "macos": {
-        "dir": "$HOME/.cursor/commands"
-      },
-      "linux": {
-        "dir": "$HOME/.cursor/commands"
-      }
-    },
-    "support": {
-      "description": true,
-      "args": false,
-      "tags": false,
-      "frontmatter": false
-    }
-  },
-  "mcp": {
-    "internalConfig": ".cursor/mcp.json",
-    "kind": "json-mcpServers",
-    "supportVersion": 1,
-    "hasNonMcpConfig": false,
-    "targets": {
-      "windows": {
-        "config": "%USERPROFILE%\\\\.cursor\\\\mcp.json"
-      },
-      "macos": {
-        "config": "$HOME/.cursor/mcp.json"
-      },
-      "linux": {
-        "config": "$HOME/.cursor/mcp.json"
-      }
-    },
-    "support": {
-      "transports": {
-        "stdio": true,
-        "streamableHttp": true,
-        "sse": true
-      },
-      "auth": {
-        "oauth": true,
-        "bearerToken": true,
-        "staticHeaders": true,
-        "envHeaders": true
-      },
-      "capabilities": {
-        "tools": true,
-        "resources": false,
-        "prompts": false
-      },
-      "config": {
-        "command": true,
-        "args": true,
-        "env": true,
-        "url": true,
-        "envFile": true
-      }
-    }
-  },
-  "hooks": {
-    "internalConfig": ".cursor/hooks.json",
-    "kind": "unsupported",
-    "supportVersion": 1,
-    "hasNonHookConfig": false,
-    "targets": {
-      "windows": {
-        "config": "%USERPROFILE%\\\\.cursor\\\\settings.json"
-      },
-      "macos": {
-        "config": "$HOME/.cursor/settings.json"
-      },
-      "linux": {
-        "config": "$HOME/.cursor/settings.json"
-      }
-    },
-    "support": {
-      "actions": {
-        "shell": false,
-        "prompt": false,
-        "http": false,
-        "other": false
-      },
-      "events": {
-        "sessionStart": false,
-        "beforeAgent": false,
-        "afterAgent": false,
-        "beforeTool": false,
-        "afterTool": false,
-        "notification": false
-      },
-      "config": {
-        "conditions": false,
-        "timeoutMs": false,
-        "retry": false,
-        "async": false
-      }
-    }
-  }
-}
-```
+Every key is required and nothing fills in a missing one, so a file says all there is to know. The schema is `src/assets/contracts/runtime/agent-integration.schema.json`, and a unit test checks every file against it.
 
 ## Conservative Support Matrix
 
@@ -184,48 +38,34 @@ Sources: [Claude Code](https://code.claude.com/docs/en/memory#import-additional-
 
 ## Field Guide
 
-| Key | Required | Purpose |
-| --- | --- | --- |
-| `id` | yes | Stable agent id used everywhere else in code and state. |
-| `name` | yes | Human-readable label for CLI text and JSON output. |
-| `config.order` | yes | Sort order when loading integrations. Lower comes first. |
-| `config.adapter` | yes | File name in `src/infra/agents/adapters/<adapter>.js` exporting `projectFromBundle()`. |
-| `config.projectionVersion` | yes | Bump when the adapter output contract changes and old projections should be treated as stale. |
-| `detection.targets.<os>.homeDir` | optional | The agent's own home directory (for example `$HOME/.codex`). `sync` skips the agent unless skills-sync already manages it or this directory holds a file the agent wrote. Use `$HOME` or `%USERPROFILE%` so test and demo sandboxes can redirect it. Without it the agent is always synced. |
-| `skills.internalDir` | yes | Generated runtime skills path under `~/.skills-sync/internal/`. |
-| `skills.targets.<os>.dir` | optional | Real per-OS skills location. Omit for agents with no managed skills target. |
-| `skills.support.nestedDiscovery` | yes | If `true`, the agent can discover canonical nested skill paths like `vendor/skill`. If `false`, `skills-sync` adds flattened `vendor__...` aliases during projection. |
-| `skills.support.manualOnly` | optional | How the agent is told to run a skill only when the user asks: `frontmatter` (`disable-model-invocation` in `SKILL.md`), `openai-yaml` (`agents/openai.yaml`) or `none`. Missing values normalize to `none`. |
-| `skills.support.*` | yes | Boolean skill feature support map. Unsupported optional features are stripped from agent skill projections, and the same map is used for advisory compatibility warnings. |
-| `commands.internalDir` | yes | Generated runtime command path under `~/.skills-sync/internal/`. |
-| `commands.kind` | yes | Command renderer kind. Current values: `unsupported`, `markdown-files`, `toml-files`, `skills-backed`. |
-| `commands.targets.<os>.dir` | optional | Real per-OS commands location. Omit when the agent does not support managed commands. |
-| `commands.supportVersion` | optional | Version for the command support matrix shape. Missing values normalize to `1`. |
-| `commands.support.*` | yes | Boolean command metadata support map: `description`, `args`, `tags`, `frontmatter`. Unsupported metadata is reported as lossy translation. |
-| `mcp.internalConfig` | yes | Generated runtime MCP config path under `~/.skills-sync/internal/`. |
-| `mcp.targets.<os>.config` | yes | Real per-OS MCP config location. |
-| `mcp.kind` | yes | MCP config reader/writer kind. Current values: `json-mcpServers`, `claude-json-type`, `json-command-url`, `copilot-json-type`, `toml-managed-block`. |
-| `mcp.supportVersion` | optional | Version for the MCP support matrix shape. Missing values normalize to `1`. |
-| `mcp.hasNonMcpConfig` | yes | Whether the target config file also holds settings other than MCP servers. `detect` shows it. The generated runtime config holds the profile's MCP servers only. |
-| `mcp.support.transports.*` | optional | Transport support metadata: `stdio`, `streamableHttp`, `sse`. Missing keys default to `false`. |
-| `mcp.support.auth.*` | optional | Auth/config support metadata: `oauth`, `bearerToken`, `staticHeaders`, `envHeaders`, `providerAuth`. |
-| `mcp.support.capabilities.*` | optional | Exposed server capability metadata: `tools`, `resources`, `prompts`. In authored agent JSON, prefer explicit `true` or `false` values for all three keys. |
-| `mcp.support.advanced.*` | optional | Advanced client/protocol metadata: `sampling`, `roots`, `elicitation`. |
-| `mcp.support.config.*` | optional | Config/write metadata such as `command`, `args`, `env`, `url`, `enabledTools`, `managedBlock`, plus optional `mergeStrategy`. |
-| `hooks.internalConfig` | yes | Generated runtime hook config path under `~/.skills-sync/internal/`. |
-| `hooks.kind` | yes | Hook renderer kind. Current values: `unsupported`, `json-hooks`. |
-| `hooks.targets.<os>.config` | optional | Real per-OS hook config location. Omit when the agent does not support managed hooks. |
-| `hooks.supportVersion` | optional | Version for the hook support matrix shape. Missing values normalize to `1`. |
-| `hooks.hasNonHookConfig` | yes | If `true`, the target config file contains non-hook settings, so runtime generation must seed from the local config and replace only the managed hook groups. |
-| `hooks.support.actions.*` | optional | Supported hook action types: `shell`, `prompt`, `http`, `other`. |
-| `hooks.support.events.*` | optional | Supported normalized hook events: `sessionStart`, `beforeAgent`, `afterAgent`, `beforeTool`, `afterTool`, `notification`. |
-| `hooks.support.config.*` | optional | Supported hook config features: `conditions`, `timeoutMs`, `retry`, `async`. Unsupported features are reported as lossy translation. |
-| `instructions.kind` | optional | Global instructions projection kind. Current values: `unsupported`, `markdown-file`. Missing values normalize to `unsupported`. |
-| `instructions.targets.<os>.file` | optional | Real per-OS global instructions file. The text assembled from the pack's `instructions/*.md` is copied there. |
-| `instructions.followsIncludes` | optional | `true` if the agent reads the file that a line `@/full/path.md` names, wherever that file is. Other agents get the text of the files enabled with `profile set-include`. Missing values normalize to `false`. |
-| `instructions.sizeLimit` | optional | The documented limit for the agent's instruction files: `bytes`, and `setting`, the top-level key of its config that changes it. |
-| `instructions.supportVersion` | optional | Version for the instructions section shape. Missing values normalize to `1`. |
-| `notes` | optional | Maintainer notes only. No runtime behavior. |
+| Key | Purpose |
+| --- | --- |
+| `id` | Stable agent id, used in code, state and `--agents`. The file has the same name. |
+| `name` | Label for CLI text and JSON output. |
+| `config.order` | Position in every list. Lower comes first. |
+| `config.projectionVersion` | Raise it when the projector writes something different for this agent, so that `agents drift` names what is stale. |
+| `detection.targets.<os>.homeDir` | The agent's own home directory (for example `$HOME/.codex`). `sync` skips the agent unless skills-sync already manages it or this directory holds a file the agent wrote. Use `$HOME` or `%USERPROFILE%` so test and demo sandboxes can redirect it. |
+| `skills.internalDir`, `commands.internalDir`, `mcp.internalConfig`, `hooks.internalConfig` | Place in the generated runtime, below `~/.skills-sync/internal/`. |
+| `skills.targets.<os>.dir` | The agent's skills folder. |
+| `skills.support.nestedDiscovery` | `true` if the agent finds a skill in a nested folder such as `vendor/skill`. With `false` it gets a flat `vendor__...` name instead. |
+| `skills.support.manualOnly` | How the agent is told to run a skill only when the user asks: `frontmatter` (`disable-model-invocation` in `SKILL.md`), `openai-yaml` (`agents/openai.yaml`) or `none`. |
+| `skills.support.*` | Which parts of a skill the agent reads. The others are left out of its copy, and reported. |
+| `commands.targets.<os>.dir` | The agent's commands folder. |
+| `commands.kind` | How a command is written: `markdown-files`, `toml-files`, `skills-backed` or `unsupported`. |
+| `commands.support.*` | Which of `description`, `args` and `tags` the format holds; the others are reported as lost. `frontmatter` says whether a markdown command has a header. |
+| `mcp.targets.<os>.config` | The agent's MCP config file. |
+| `mcp.kind` | How a server is written: `json-mcpServers`, `claude-json-type`, `json-command-url`, `copilot-json-type` or `toml-managed-block`. |
+| `mcp.hasNonMcpConfig` | Whether that file also holds settings other than MCP servers. `detect` shows it. The generated runtime config holds the profile's MCP servers only. |
+| `mcp.support.transports.*`, `auth.*`, `capabilities.*`, `advanced.*`, `config.*` | What the agent can do with a server. A server that needs a transport, header or config field marked `false` stops the build. |
+| `mcp.support.config.mergeStrategy` | `managed-block` when the format needs a section of its own in the file, otherwise `replace`. |
+| `hooks.targets.<os>.config` | The agent's hook config file. |
+| `hooks.kind` | `json-hooks` or `unsupported`. |
+| `hooks.hasNonHookConfig` | Whether that file also holds settings other than hooks. Only the managed hook groups in it are replaced. |
+| `hooks.support.actions.*`, `events.*`, `config.*` | Which hook actions, events and options the agent has, for `agents inventory`. The rules for translating a hook are in `hook-config.js`. |
+| `instructions.kind` | `markdown-file` or `unsupported`. |
+| `instructions.targets.<os>.file` | The agent's global instructions file. The text assembled from the pack's `instructions/*.md` is copied there. Left out when unsupported. |
+| `instructions.followsIncludes` | `true` if the agent reads the file that a line `@/full/path.md` names, wherever that file is. Other agents get the text of the files enabled with `profile set-include`. |
+| `notes` | Shown in `agents inventory --format json`. No runtime behavior. |
 
 ## Capability Model
 
@@ -237,29 +77,13 @@ The integration matrices are used in four concrete places:
 - MCP projection leaves a server out of an agent that has no way to fill in a `${NAME}` reference the server needs, and says so
 - MCP projection and doctor validation reject agent projections that require unsupported transport or config features for the current profile MCP manifest and `mcp.kind`
 
-`mcp.support.config.mergeStrategy` defaults to `replace`. Use `managed-block` only when the native config format requires a managed subsection instead of full replacement.
+The `kind` fields choose how a file is written and read. The support maps only say what the agent does with it.
 
-## Migration Notes
+## Changing Or Adding An Agent
 
-- Older flat agent JSON is migrated into `config`, `skills`, `commands`, `mcp`, and `hooks` sections during normalization.
-- Older agent JSON with no `commands.supportVersion`, `mcp.supportVersion`, or `hooks.supportVersion` normalizes to `1`.
-- Older agent JSON with no `mcp.support` or `mcp.support: {}` normalizes to the default all-false MCP matrix with `config.mergeStrategy: "replace"`.
-- Older agent JSON with only legacy nested `targets.<os>.hasNonMcpConfig` values is migrated to `mcp.hasNonMcpConfig`. The derived per-OS targets document still carries the nested flag so existing `targets.override.json` files remain compatible.
-- Older agent JSON with no `hooks.hasNonHookConfig` normalizes conservatively to `false`.
-- `mcp.kind`, `commands.kind`, and `hooks.kind` control parser or writer behavior. The support matrices are capability metadata, not wire-format selectors.
-
-## Adding An Agent
-
-1. Add `src/assets/integrations/agents/<id>.json`.
-2. Add `src/infra/agents/adapters/<id>.js` exporting `projectFromBundle(options)`.
-3. Fill in `config.order`, `config.adapter`, and `config.projectionVersion`.
-4. Fill in `skills.internalDir` and `skills.targets`.
-5. Fill in `commands.internalDir`, `commands.targets`, `commands.kind`, and `commands.support`.
-6. Fill in `mcp.internalConfig`, `mcp.targets`, `mcp.kind`, and `mcp.hasNonMcpConfig`.
-7. Fill in `hooks.internalConfig`, `hooks.targets`, `hooks.kind`, `hooks.hasNonHookConfig`, and `hooks.support`.
-8. Set `skills.support.nestedDiscovery` based on whether the agent can discover nested skill paths directly.
-9. Set `skills.support.*`, `commands.support.*`, `mcp.support.*`, and `hooks.support.*` conservatively from the agent's documented behavior.
-10. Run `npm run build` and `npm test`.
+1. Change or add `src/assets/integrations/agents/<id>.json`. Set `support` conservatively, from the agent's documented behavior.
+2. A format that no agent has yet needs an entry in `COMMAND_FORMATS` (`commands.js`), `MCP_FORMATS` (`mcp-agent-format.js`) or `AGENT_HOOK_EVENTS` (`hook-config.js`), all in `src/infra/internal/`.
+3. Run `npm run build` and `npm test`.
 
 ## What To Check
 
@@ -271,9 +95,3 @@ The integration matrices are used in four concrete places:
 - `agents inventory` detects the installed skills, commands, hooks, and MCP servers cleanly.
 - `agents drift --dry-run` only reports real drift, skipped unsupported surfaces, and honest lossy translations.
 - `doctor` passes.
-
-## Notes
-
-- There is no separate authored registry schema and no separate authored targets schema anymore.
-- Registry views and per-OS target maps are derived in code from these per-agent files.
-- If a field does not affect runtime behavior, keep it out of the JSON.

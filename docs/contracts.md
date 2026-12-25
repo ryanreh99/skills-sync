@@ -139,35 +139,8 @@ Schema:
 
 Notes:
 - Each agent has its own JSON file.
-- These files are authored in `config`, `skills`, `commands`, `mcp`, and `hooks` sections.
-- Registry views and effective target maps are derived in code from these files. They are not separately authored contracts.
-
-Important fields:
-- `config.order`
-- `config.adapter`
-- `config.projectionVersion`
-- `skills.internalDir`
-- `skills.targets.<os>.dir`
-- `skills.support.*`
-- `commands.internalDir`
-- `commands.kind`
-- `commands.targets.<os>.dir`
-- `commands.support.*`
-- `mcp.internalConfig`
-- `mcp.targets.<os>.config`
-- `mcp.hasNonMcpConfig`
-- `mcp.supportVersion`
-- `mcp.kind`
-- `mcp.support.transports.*`
-- `mcp.support.auth.*`
-- `mcp.support.capabilities.*`
-- `mcp.support.advanced.*`
-- `mcp.support.config.*`
-- `hooks.internalConfig`
-- `hooks.kind`
-- `hooks.targets.<os>.config`
-- `hooks.hasNonHookConfig`
-- `hooks.support.*`
+- Every key is required, and nothing fills in a missing one. [agent-integrations.md](agent-integrations.md) explains them.
+- The paths for one operating system are derived from these files in code.
 
 ## Runtime Artifact Contract
 
