@@ -1,7 +1,8 @@
 import fs from "fs-extra";
+import os from "node:os";
 import path from "node:path";
-import { isGitMetadata } from "../digest.js";
-import { applySkillInvocation } from "../skill-invocation.js";
+import { hashPathContent, isGitMetadata } from "../digest.js";
+import { applySkillInvocation, isManualOnlyMarkdown } from "../skill-invocation.js";
 import { getSkillSetting, isSkillSentToAgent } from "../skill-settings.js";
 import { createDirectoryBinding, createFileBinding, detectOsName, parseSimpleFrontmatter } from "../core.js";
 import { getAgentRegistryById } from "../agent-registry.js";
@@ -159,6 +160,35 @@ export async function materializeProjectedSkillDirectory(sourceSkillPath, target
   await applySkillInvocation(targetSkillPath, { manualOnly: normalizedSupport.manualOnly, invocation });
 }
 
+/** True when an agent's copy of a skill holds exactly the source's files, so nothing has to be written to know it. */
+export async function isUnchangedProjection(sourceSkillPath, skillSupport, { invocation = null } = {}) {
+  const support = normalizeSkillSupport(skillSupport);
+  if (invocation || !support.frontmatter) {
+    return false;
+  }
+  const entryNames = await fs.readdir(sourceSkillPath);
+  if (!entryNames.every((name) => isGitMetadata(name) || shouldProjectSkillEntry(name, support))) {
+    return false;
+  }
+  if (support.manualOnly !== "openai-yaml" || !entryNames.includes("SKILL.md")) {
+    return true;
+  }
+  // A skill that marks itself manual-only gets that rule translated.
+  return !isManualOnlyMarkdown(await fs.readFile(path.join(sourceSkillPath, "SKILL.md"), "utf8"));
+}
+
+/** The hash of what `materializeProjectedSkillDirectory` writes. */
+export async function hashProjectedSkill(sourceSkillPath, skillSupport, { invocation = null } = {}) {
+  const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-expected-skill-"));
+  try {
+    const targetPath = path.join(temporaryRoot, "skill");
+    await materializeProjectedSkillDirectory(sourceSkillPath, targetPath, skillSupport, { invocation });
+    return await hashPathContent(targetPath);
+  } finally {
+    await fs.remove(temporaryRoot);
+  }
+}
+
 function nextVendorAliasName(relativeSkillPath, usedNames) {
   const flattened = relativeSkillPath.split("/").join("__");
   const base = `vendor__${flattened}`;
@@ -189,9 +219,10 @@ export function buildSkillProjectionPlan(discoveredSkillPaths, nestedSkillDiscov
     if (!relativeSkillPath.includes("/")) {
       continue;
     }
+    // An agent that only looks one level deep never finds the nested folder, so it gets the alias alone.
     const aliasName = nextVendorAliasName(relativeSkillPath, usedNames);
     usedNames.add(aliasName);
-    plan.get(relativeSkillPath).push(aliasName);
+    plan.set(relativeSkillPath, [aliasName]);
   }
   return plan;
 }
@@ -220,18 +251,16 @@ export async function projectSkillsForAgent(bundleSkillsPath, runtimeSkillsPath,
       continue;
     }
     const sourceSkillPath = path.join(bundleSkillsPath, relativeSkillPath.split("/").join(path.sep));
-    const canonicalTargetPath = path.join(runtimeSkillsPath, relativeSkillPath.split("/").join(path.sep));
-    await materializeProjectedSkillDirectory(sourceSkillPath, canonicalTargetPath, skillSupport, {
-      invocation: getSkillSetting(settings, relativeSkillPath).invocation ?? null
-    });
-
-    for (const aliasName of projectedPaths.slice(1)) {
-      await fs.copy(canonicalTargetPath, path.join(runtimeSkillsPath, aliasName));
+    for (const projectedPath of projectedPaths) {
+      const targetSkillPath = path.join(runtimeSkillsPath, projectedPath.split("/").join(path.sep));
+      await materializeProjectedSkillDirectory(sourceSkillPath, targetSkillPath, skillSupport, {
+        invocation: getSkillSetting(settings, relativeSkillPath).invocation ?? null
+      });
     }
   }
 
   return {
-    skillsMethod: Array.from(projectionPlan.values()).some((projectedPaths) => projectedPaths.length > 1)
+    skillsMethod: Array.from(projectionPlan).some(([skillPath, projectedPaths]) => projectedPaths[0] !== skillPath)
       ? "copy+aliases"
       : "generated-copy",
     projectionPlan

@@ -1,4 +1,3 @@
-import Ajv from "ajv";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import fs from "fs-extra";
@@ -77,7 +76,7 @@ export const UPSTREAMS_CONFIG_PATHS = {
 
 export const LOCKFILE_PATH = path.join(LOCAL_OVERRIDES_ROOT, "skills-sync.lock.json");
 
-const ajv = new Ajv({ allErrors: true, strict: false });
+let ajv = null;
 const validatorCache = new Map();
 
 export function logInfo(message) {
@@ -301,6 +300,10 @@ async function getValidator(schemaPath) {
     return validatorCache.get(schemaPath);
   }
   const schema = await readJsonFile(schemaPath);
+  if (!ajv) {
+    const { default: Ajv } = await import("ajv");
+    ajv = new Ajv({ allErrors: true, strict: false });
+  }
   const validate = ajv.compile(schema);
   validatorCache.set(schemaPath, validate);
   return validate;

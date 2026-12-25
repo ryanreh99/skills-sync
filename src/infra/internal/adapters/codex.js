@@ -193,7 +193,6 @@ export async function projectCodexFromBundle(options) {
     path.join(runtimeRoot, "skills"),
     "codex"
   );
-  await projectSkillsForAgent(bundleSkillsPath, path.join(runtimeRoot, "vendor_imports", "skills"), "codex");
   const { commandsMethod } = await projectCommandsForAgent({
     bundleCommandsPath,
     runtimeCommandsPath: path.join(runtimeRoot, "commands"),

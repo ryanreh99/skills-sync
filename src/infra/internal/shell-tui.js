@@ -1,5 +1,4 @@
 import blessed from "neo-blessed";
-import clipboard from "clipboardy";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { readDefaultProfile } from "./config.js";
@@ -786,6 +785,7 @@ function getTranscriptSelectionText(state) {
 }
 
 async function copyTextToClipboard(text) {
+  const { default: clipboard } = await import("clipboardy");
   await clipboard.write(String(text ?? ""));
 }
 

@@ -68,12 +68,17 @@ import {
 import { getProvider } from "../../infra/internal/providers/index.js";
 import { danger, renderSection, renderTable, styleHelpOutput } from "../../infra/internal/terminal-ui.js";
 import { cmdWorkspaceDiff, cmdWorkspaceExport, cmdWorkspaceImport, cmdWorkspaceSync } from "../../infra/internal/workspace-manifest.js";
-import { cmdShell } from "../shell/index.js";
 import { closestMatch } from "../../shared/suggestions.js";
 import {
   runPostMutationSyncUseCase,
   runSyncProfileUseCase
 } from "../../app/use-cases/runtime/sync-profile-use-case.js";
+
+// The interactive shell needs a terminal UI library that no other command uses.
+async function startShell(options) {
+  const { cmdShell } = await import("../shell/index.js");
+  return cmdShell(options);
+}
 
 const VALID_BUILD_LOCK_MODES = new Set(["read", "write", "refresh"]);
 const KNOWN_ROOT_COMMANDS = new Set([
@@ -1880,7 +1885,7 @@ function createProgram() {
     .description("Launch interactive shell mode. Requires a capable TTY terminal (minimum 80x18).")
     .option("--profile <name>", "optional shell profile context for sync/doctor commands")
     .action((options) =>
-      cmdShell({
+      startShell({
         profile: options.profile,
         executeCommand: (commandArgs) => runCli(commandArgs)
       }));
@@ -1894,7 +1899,7 @@ export async function runCli(argv = process.argv.slice(2)) {
 
   try {
     if (normalizedArgv.length === 0) {
-      await cmdShell({
+      await startShell({
         executeCommand: (commandArgs) => runCli(commandArgs)
       });
       return 0;

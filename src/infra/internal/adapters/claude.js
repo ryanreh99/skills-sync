@@ -26,7 +26,6 @@ export async function projectClaudeFromBundle(options) {
     path.join(runtimeRoot, "skills"),
     agent ?? "claude"
   );
-  await projectSkillsForAgent(bundleSkillsPath, path.join(runtimeRoot, "vendor_imports", "skills"), agent ?? "claude");
   const { commandsMethod } = await projectCommandsForAgent({
     bundleCommandsPath,
     runtimeCommandsPath: path.join(runtimeRoot, "commands"),

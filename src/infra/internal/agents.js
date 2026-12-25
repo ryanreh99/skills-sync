@@ -33,7 +33,7 @@ import { collectImportedSkillEntries, collectLocalSkillEntries } from "./bundle.
 import { loadEffectiveTargets, readDefaultProfile, resolvePack, resolveProfile } from "./config.js";
 import { hashPathContent } from "./digest.js";
 import { buildProfileInventory } from "./inventory.js";
-import { materializeProjectedSkillDirectory } from "./adapters/common.js";
+import { hashProjectedSkill, isUnchangedProjection } from "./adapters/common.js";
 import { parseEntityFilterOption } from "./entity-surfaces.js";
 import { loadEffectiveProfileState } from "./profile-runtime.js";
 import {
@@ -332,8 +332,7 @@ export async function collectAgentInventories({ agents } = {}) {
     stateBindings: await loadStateBindings()
   });
 
-  const detailedRows = [];
-  for (const row of rows) {
+  const detailedRows = await Promise.all(rows.map(async (row) => {
     const hasSkillsPath = row.skillsDir ? await fs.pathExists(row.skillsDir).catch(() => false) : false;
     const hasCommandsPath = row.commandsDir ? await fs.pathExists(row.commandsDir).catch(() => false) : false;
     const hasMcpPath = await fs.pathExists(row.mcpConfig).catch(() => false);
@@ -447,7 +446,7 @@ export async function collectAgentInventories({ agents } = {}) {
       }
     }
 
-    detailedRows.push({
+    return {
       ...row,
       hasSkillsPath,
       hasCommandsPath,
@@ -465,8 +464,8 @@ export async function collectAgentInventories({ agents } = {}) {
         instructions
       },
       parseErrors
-    });
-  }
+    };
+  }));
 
   return {
     os: osName,
@@ -708,23 +707,24 @@ function indexSkillDetails(skillDetails) {
   );
 }
 
-async function computeExpectedProjectedSkillHash(sourceSkillPath, integration, invocation, projectionHashCache, tempRoot) {
+async function computeExpectedProjectedSkillHash(sourceSkillPath, integration, invocation, projectionHashCache) {
   if (!sourceSkillPath || !integration) {
     return null;
   }
-  const cacheKey = `${integration.id}::${invocation ?? ""}::${sourceSkillPath}`;
-  if (projectionHashCache.has(cacheKey)) {
-    return projectionHashCache.get(cacheKey);
-  }
-
-  const targetPath = path.join(tempRoot, String(projectionHashCache.size + 1));
-  await materializeProjectedSkillDirectory(sourceSkillPath, targetPath, integration.support?.skills, { invocation });
-  const contentHash = await hashPathContent(targetPath).catch(() => null);
-  projectionHashCache.set(cacheKey, contentHash);
-  return contentHash;
+  const support = integration.support?.skills;
+  const remember = (key, computeHash) => {
+    if (!projectionHashCache.has(key)) {
+      projectionHashCache.set(key, computeHash().catch(() => null));
+    }
+    return projectionHashCache.get(key);
+  };
+  // Most agents take a skill as it is, so one hash of the source answers for all of them.
+  return (await isUnchangedProjection(sourceSkillPath, support, { invocation }).catch(() => false))
+    ? remember(sourceSkillPath, () => hashPathContent(sourceSkillPath))
+    : remember(`${integration.id}::${invocation ?? ""}::${sourceSkillPath}`, () => hashProjectedSkill(sourceSkillPath, support, { invocation }));
 }
 
-async function buildExpectedSkillMap(expectedInventory, integration, skillSettings, sourceSkillPathsByDestRelative, projectionHashCache, tempRoot) {
+async function buildExpectedSkillMap(expectedInventory, integration, skillSettings, sourceSkillPathsByDestRelative, projectionHashCache) {
   const tool = integration?.id;
   const expectedByPath = new Map();
   for (const item of expectedInventory.skills.items.filter((entry) => isSkillSentToAgent(skillSettings, entry.name, tool))) {
@@ -740,8 +740,7 @@ async function buildExpectedSkillMap(expectedInventory, integration, skillSettin
       sourceSkillPath,
       integration,
       getSkillSetting(skillSettings, item.name).invocation ?? null,
-      projectionHashCache,
-      tempRoot
+      projectionHashCache
     );
     for (const projectedPath of projectedPaths) {
       expectedByPath.set(projectedPath, {
@@ -1377,410 +1376,403 @@ export async function buildAgentDrift({ profile, agents, entities } = {}) {
     [...localEntries, ...importedEntries].map((entry) => [entry.destRelative, entry.sourcePath])
   );
   const projectionHashCache = new Map();
-  const projectionHashRoot = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-expected-skill-"));
+  const detected = await collectAgentInventories({ agents });
+  const driftAgents = detected.agents.map((agent) => ({
+    agent,
+    integration: integrationsById.get(agent.tool)
+  }));
+  const resolvedDriftAgents = [];
+  const isKeptOwn = await loadKeptOwnMatcher();
+  for (const candidate of driftAgents) {
+    const { agent, integration } = candidate;
+    // sync skips agents that are not installed, so nothing is expected of them.
+    if (!agent.installed) {
+      resolvedDriftAgents.push(buildNotInstalledDriftRow(agent));
+      continue;
+    }
+    const expectedSkillsByPath = await buildExpectedSkillMap(
+      expectedInventory,
+      integration,
+      effectiveState.effectiveSkillSettings,
+      sourceSkillPathsByDestRelative,
+      projectionHashCache
+    );
+    const expectedSkillPaths = includeEntity("skills") ? sortStrings(Array.from(expectedSkillsByPath.keys())) : [];
+    const { expectedByPath: expectedCommandsByPath, projection: commandProjection } = buildExpectedCommandMap(
+      effectiveState.normalizedCommands,
+      integration
+    );
+    const expectedCommandPaths = includeEntity("commands") ? sortStrings(Array.from(expectedCommandsByPath.keys())) : [];
+    const { expectedByKey: expectedHooksByKey, projection: hookProjection } = buildExpectedHookMap(
+      effectiveState.normalizedHooks,
+      integration
+    );
+    const expectedHookKeys = includeEntity("hooks") ? sortStrings(Array.from(expectedHooksByKey.keys())) : [];
+    const expectedMcpByName = buildExpectedMcpMap(effectiveState.normalizedMcp, integration);
+    const expectedAgentMcpServers = includeEntity("mcp") ? sortStrings(Array.from(expectedMcpByName.keys())) : [];
+    const actualSkills = includeEntity("skills") ? sortStrings(agent.inventory.skills) : [];
+    const actualCommands = includeEntity("commands") ? sortStrings((agent.inventory.commands ?? []).map((item) => item.relativePath)) : [];
+    const actualCommandsByPath = buildActualCommandMap(agent);
+    const actualSkillDetailsByPath = indexSkillDetails(agent.inventory.skillDetails);
+    const actualMcp = includeEntity("mcp")
+      ? normalizeDriftMcpNames(agent.inventory.mcpServers.map((item) => item.name))
+      : [];
+    const actualMcpByName = buildActualMcpMap(agent);
+    const actualHookKeys = includeEntity("hooks")
+      ? sortStrings((agent.inventory.hooks ?? []).map((item) => item.key))
+      : [];
+    const actualHooksByKey = buildActualHookMap(agent);
+    const ownSkillPaths = new Set(expectedSkillPaths.filter((item) => isKeptOwn(agent.tool, agent.skillsDir, item)));
+    const ownCommandPaths = new Set(expectedCommandPaths.filter((item) => isKeptOwn(agent.tool, agent.commandsDir, item)));
+    const skillsDrift = computeDifference(expectedSkillPaths, actualSkills);
+    const commandsDrift = computeDifference(expectedCommandPaths, actualCommands);
+    skillsDrift.missing = skillsDrift.missing.filter((item) => !ownSkillPaths.has(item));
+    commandsDrift.missing = commandsDrift.missing.filter((item) => !ownCommandPaths.has(item));
+    const mcpDrift = computeDifference(expectedAgentMcpServers, actualMcp);
+    const hooksDrift = computeDifference(expectedHookKeys, actualHookKeys);
+    const changedSkills = [];
+    const changedCommands = [];
+    const changedMcpServers = [];
+    const changedHooks = [];
+    const classes = [];
 
-  try {
-    const detected = await collectAgentInventories({ agents });
-    const driftAgents = detected.agents.map((agent) => ({
-      agent,
-      integration: integrationsById.get(agent.tool)
-    }));
-    const resolvedDriftAgents = [];
-    const isKeptOwn = await loadKeptOwnMatcher();
-    for (const candidate of driftAgents) {
-      const { agent, integration } = candidate;
-      // sync skips agents that are not installed, so nothing is expected of them.
-      if (!agent.installed) {
-        resolvedDriftAgents.push(buildNotInstalledDriftRow(agent));
+    for (const [entity, ownPaths] of [["skill", ownSkillPaths], ["command", ownCommandPaths]]) {
+      for (const ownPath of ownPaths) {
+        classes.push({
+          code: `kept-own-${entity}`,
+          severity: "warning",
+          agentId: agent.tool,
+          [`${entity}Path`]: ownPath,
+          message: `Agent '${agent.tool}' uses your own ${entity} instead of the profile's '${ownPath}'.`
+        });
+      }
+    }
+    for (const skillPath of includeEntity("skills") ? skillsDrift.missing : []) {
+      const expectedSkill = expectedSkillsByPath.get(skillPath);
+      classes.push({
+        code: "missing-skill",
+        severity: "error",
+        agentId: agent.tool,
+        skillName: expectedSkill?.canonicalName ?? skillPath,
+        skillPath,
+        message: `Expected skill '${skillPath}' is missing from agent '${agent.tool}'.`
+      });
+    }
+    for (const skillPath of includeEntity("skills") ? skillsDrift.extra : []) {
+      classes.push({
+        code: "extra-skill",
+        severity: "warning",
+        agentId: agent.tool,
+        skillPath,
+        message: `Agent '${agent.tool}' has unexpected skill '${skillPath}'.`
+      });
+    }
+    for (const skillPath of includeEntity("skills") ? expectedSkillPaths : []) {
+      const expectedSkill = expectedSkillsByPath.get(skillPath);
+      const actualSkill = actualSkillDetailsByPath.get(skillPath);
+      if (!expectedSkill || !actualSkill || ownSkillPaths.has(skillPath)) {
         continue;
       }
-      const expectedSkillsByPath = await buildExpectedSkillMap(
-        expectedInventory,
-        integration,
-        effectiveState.effectiveSkillSettings,
-        sourceSkillPathsByDestRelative,
-        projectionHashCache,
-        projectionHashRoot
-      );
-      const expectedSkillPaths = includeEntity("skills") ? sortStrings(Array.from(expectedSkillsByPath.keys())) : [];
-      const { expectedByPath: expectedCommandsByPath, projection: commandProjection } = buildExpectedCommandMap(
-        effectiveState.normalizedCommands,
-        integration
-      );
-      const expectedCommandPaths = includeEntity("commands") ? sortStrings(Array.from(expectedCommandsByPath.keys())) : [];
-      const { expectedByKey: expectedHooksByKey, projection: hookProjection } = buildExpectedHookMap(
-        effectiveState.normalizedHooks,
-        integration
-      );
-      const expectedHookKeys = includeEntity("hooks") ? sortStrings(Array.from(expectedHooksByKey.keys())) : [];
-      const expectedMcpByName = buildExpectedMcpMap(effectiveState.normalizedMcp, integration);
-      const expectedAgentMcpServers = includeEntity("mcp") ? sortStrings(Array.from(expectedMcpByName.keys())) : [];
-      const actualSkills = includeEntity("skills") ? sortStrings(agent.inventory.skills) : [];
-      const actualCommands = includeEntity("commands") ? sortStrings((agent.inventory.commands ?? []).map((item) => item.relativePath)) : [];
-      const actualCommandsByPath = buildActualCommandMap(agent);
-      const actualSkillDetailsByPath = indexSkillDetails(agent.inventory.skillDetails);
-      const actualMcp = includeEntity("mcp")
-        ? normalizeDriftMcpNames(agent.inventory.mcpServers.map((item) => item.name))
-        : [];
-      const actualMcpByName = buildActualMcpMap(agent);
-      const actualHookKeys = includeEntity("hooks")
-        ? sortStrings((agent.inventory.hooks ?? []).map((item) => item.key))
-        : [];
-      const actualHooksByKey = buildActualHookMap(agent);
-      const ownSkillPaths = new Set(expectedSkillPaths.filter((item) => isKeptOwn(agent.tool, agent.skillsDir, item)));
-      const ownCommandPaths = new Set(expectedCommandPaths.filter((item) => isKeptOwn(agent.tool, agent.commandsDir, item)));
-      const skillsDrift = computeDifference(expectedSkillPaths, actualSkills);
-      const commandsDrift = computeDifference(expectedCommandPaths, actualCommands);
-      skillsDrift.missing = skillsDrift.missing.filter((item) => !ownSkillPaths.has(item));
-      commandsDrift.missing = commandsDrift.missing.filter((item) => !ownCommandPaths.has(item));
-      const mcpDrift = computeDifference(expectedAgentMcpServers, actualMcp);
-      const hooksDrift = computeDifference(expectedHookKeys, actualHookKeys);
-      const changedSkills = [];
-      const changedCommands = [];
-      const changedMcpServers = [];
-      const changedHooks = [];
-      const classes = [];
-
-      for (const [entity, ownPaths] of [["skill", ownSkillPaths], ["command", ownCommandPaths]]) {
-        for (const ownPath of ownPaths) {
-          classes.push({
-            code: `kept-own-${entity}`,
-            severity: "warning",
-            agentId: agent.tool,
-            [`${entity}Path`]: ownPath,
-            message: `Agent '${agent.tool}' uses your own ${entity} instead of the profile's '${ownPath}'.`
-          });
-        }
-      }
-      for (const skillPath of includeEntity("skills") ? skillsDrift.missing : []) {
-        const expectedSkill = expectedSkillsByPath.get(skillPath);
+      if (
+        expectedSkill.contentHash &&
+        actualSkill.contentHash &&
+        expectedSkill.contentHash !== actualSkill.contentHash
+      ) {
+        changedSkills.push(skillPath);
         classes.push({
-          code: "missing-skill",
+          code: "content-mismatch",
           severity: "error",
           agentId: agent.tool,
-          skillName: expectedSkill?.canonicalName ?? skillPath,
+          skillName: expectedSkill.canonicalName,
           skillPath,
-          message: `Expected skill '${skillPath}' is missing from agent '${agent.tool}'.`
+          message: `Installed skill '${skillPath}' does not match expected content for '${expectedSkill.canonicalName}'.`
         });
       }
-      for (const skillPath of includeEntity("skills") ? skillsDrift.extra : []) {
-        classes.push({
-          code: "extra-skill",
-          severity: "warning",
-          agentId: agent.tool,
-          skillPath,
-          message: `Agent '${agent.tool}' has unexpected skill '${skillPath}'.`
-        });
-      }
-      for (const skillPath of includeEntity("skills") ? expectedSkillPaths : []) {
-        const expectedSkill = expectedSkillsByPath.get(skillPath);
-        const actualSkill = actualSkillDetailsByPath.get(skillPath);
-        if (!expectedSkill || !actualSkill || ownSkillPaths.has(skillPath)) {
-          continue;
-        }
-        if (
-          expectedSkill.contentHash &&
-          actualSkill.contentHash &&
-          expectedSkill.contentHash !== actualSkill.contentHash
-        ) {
-          changedSkills.push(skillPath);
-          classes.push({
-            code: "content-mismatch",
-            severity: "error",
-            agentId: agent.tool,
-            skillName: expectedSkill.canonicalName,
-            skillPath,
-            message: `Installed skill '${skillPath}' does not match expected content for '${expectedSkill.canonicalName}'.`
-          });
-        }
-      }
+    }
 
-      for (const commandPath of includeEntity("commands") ? commandsDrift.missing : []) {
-        const expectedCommand = expectedCommandsByPath.get(commandPath);
+    for (const commandPath of includeEntity("commands") ? commandsDrift.missing : []) {
+      const expectedCommand = expectedCommandsByPath.get(commandPath);
+      classes.push({
+        code: "missing-command",
+        severity: "error",
+        agentId: agent.tool,
+        commandName: expectedCommand?.commandName ?? commandPath,
+        commandPath,
+        message: `Expected command '${expectedCommand?.commandName ?? commandPath}' is missing from agent '${agent.tool}'.`
+      });
+    }
+    for (const commandPath of includeEntity("commands") ? commandsDrift.extra : []) {
+      const actualCommand = actualCommandsByPath.get(commandPath);
+      classes.push({
+        code: "extra-command",
+        severity: "warning",
+        agentId: agent.tool,
+        commandName: actualCommand?.commandName ?? commandPath,
+        commandPath,
+        message: `Agent '${agent.tool}' has unexpected command '${actualCommand?.commandName ?? commandPath}'.`
+      });
+    }
+    for (const commandPath of includeEntity("commands") ? expectedCommandPaths : []) {
+      const expectedCommand = expectedCommandsByPath.get(commandPath);
+      const actualCommand = actualCommandsByPath.get(commandPath);
+      if (!expectedCommand || !actualCommand || ownCommandPaths.has(commandPath)) {
+        continue;
+      }
+      if (
+        expectedCommand.contentHash &&
+        actualCommand.contentHash &&
+        expectedCommand.contentHash !== actualCommand.contentHash
+      ) {
+        changedCommands.push(commandPath);
         classes.push({
-          code: "missing-command",
+          code: "changed-command",
           severity: "error",
           agentId: agent.tool,
-          commandName: expectedCommand?.commandName ?? commandPath,
+          commandName: expectedCommand.commandName,
           commandPath,
-          message: `Expected command '${expectedCommand?.commandName ?? commandPath}' is missing from agent '${agent.tool}'.`
+          message: `Installed command '${expectedCommand.commandName}' does not match the expected rendered content.`
         });
       }
-      for (const commandPath of includeEntity("commands") ? commandsDrift.extra : []) {
-        const actualCommand = actualCommandsByPath.get(commandPath);
-        classes.push({
-          code: "extra-command",
-          severity: "warning",
-          agentId: agent.tool,
-          commandName: actualCommand?.commandName ?? commandPath,
-          commandPath,
-          message: `Agent '${agent.tool}' has unexpected command '${actualCommand?.commandName ?? commandPath}'.`
-        });
-      }
-      for (const commandPath of includeEntity("commands") ? expectedCommandPaths : []) {
-        const expectedCommand = expectedCommandsByPath.get(commandPath);
-        const actualCommand = actualCommandsByPath.get(commandPath);
-        if (!expectedCommand || !actualCommand || ownCommandPaths.has(commandPath)) {
-          continue;
-        }
-        if (
-          expectedCommand.contentHash &&
-          actualCommand.contentHash &&
-          expectedCommand.contentHash !== actualCommand.contentHash
-        ) {
-          changedCommands.push(commandPath);
-          classes.push({
-            code: "changed-command",
-            severity: "error",
-            agentId: agent.tool,
-            commandName: expectedCommand.commandName,
-            commandPath,
-            message: `Installed command '${expectedCommand.commandName}' does not match the expected rendered content.`
-          });
-        }
-      }
+    }
 
-      for (const mcpName of includeEntity("mcp") ? mcpDrift.missing : []) {
+    for (const mcpName of includeEntity("mcp") ? mcpDrift.missing : []) {
+      classes.push({
+        code: "missing-managed-mcp",
+        severity: "error",
+        agentId: agent.tool,
+        mcpName,
+        message: `Managed MCP '${mcpName}' is missing from agent '${agent.tool}'.`
+      });
+    }
+    for (const mcpName of includeEntity("mcp") ? expectedAgentMcpServers : []) {
+      const expectedSpec = expectedMcpByName.get(mcpName);
+      const actualEntry = actualMcpByName.get(mcpName);
+      if (!expectedSpec || !actualEntry?.spec) {
+        continue;
+      }
+      if (mcpServerSignature(expectedSpec) !== mcpServerSignature(actualEntry.spec)) {
+        changedMcpServers.push(mcpName);
         classes.push({
-          code: "missing-managed-mcp",
+          code: "changed-managed-mcp",
           severity: "error",
           agentId: agent.tool,
           mcpName,
-          message: `Managed MCP '${mcpName}' is missing from agent '${agent.tool}'.`
+          message: `Managed MCP '${mcpName}' differs from profile expectation on agent '${agent.tool}'.`
         });
       }
-      for (const mcpName of includeEntity("mcp") ? expectedAgentMcpServers : []) {
-        const expectedSpec = expectedMcpByName.get(mcpName);
-        const actualEntry = actualMcpByName.get(mcpName);
-        if (!expectedSpec || !actualEntry?.spec) {
-          continue;
-        }
-        if (mcpServerSignature(expectedSpec) !== mcpServerSignature(actualEntry.spec)) {
-          changedMcpServers.push(mcpName);
-          classes.push({
-            code: "changed-managed-mcp",
-            severity: "error",
-            agentId: agent.tool,
-            mcpName,
-            message: `Managed MCP '${mcpName}' differs from profile expectation on agent '${agent.tool}'.`
-          });
-        }
+    }
+    for (const mcpName of includeEntity("mcp") ? mcpDrift.extra : []) {
+      const actualEntry = actualMcpByName.get(mcpName);
+      if (!actualEntry?.managed) {
+        continue;
       }
-      for (const mcpName of includeEntity("mcp") ? mcpDrift.extra : []) {
-        const actualEntry = actualMcpByName.get(mcpName);
-        if (!actualEntry?.managed) {
-          continue;
-        }
-        classes.push({
-          code: "extra-managed-mcp",
-          severity: "warning",
-          agentId: agent.tool,
-          mcpName,
-          message: `Agent '${agent.tool}' has extra managed MCP '${mcpName}'.`
-        });
-      }
-
-      for (const hookKey of includeEntity("hooks") ? hooksDrift.missing : []) {
-        const expectedHook = expectedHooksByKey.get(hookKey);
-        classes.push({
-          code: "missing-hook",
-          severity: "error",
-          agentId: agent.tool,
-          hookKey,
-          hookName: expectedHook?.hookName ?? hookKey,
-          message: `Expected hook '${expectedHook?.hookName ?? hookKey}' is missing from agent '${agent.tool}'.`
-        });
-      }
-      for (const hookKey of includeEntity("hooks") ? hooksDrift.extra : []) {
-        const actualHook = actualHooksByKey.get(hookKey);
-        classes.push({
-          code: "extra-hook",
-          severity: "warning",
-          agentId: agent.tool,
-          hookKey,
-          hookName: actualHook?.hookName ?? hookKey,
-          message: `Agent '${agent.tool}' has unexpected hook '${actualHook?.hookName ?? hookKey}'.`
-        });
-      }
-      for (const hookKey of includeEntity("hooks") ? expectedHookKeys : []) {
-        const expectedHook = expectedHooksByKey.get(hookKey);
-        const actualHook = actualHooksByKey.get(hookKey);
-        if (!expectedHook || !actualHook) {
-          continue;
-        }
-        if (expectedHook.signature !== actualHook.signature) {
-          changedHooks.push(hookKey);
-          classes.push({
-            code: "changed-hook",
-            severity: "error",
-            agentId: agent.tool,
-            hookKey,
-            hookName: expectedHook.hookName,
-            message: `Installed hook '${expectedHook.hookName}' differs from the expected rendered configuration.`
-          });
-        }
-      }
-
-      for (const diagnostic of includeEntity("commands") ? commandProjection.diagnostics ?? [] : []) {
-        classes.push({
-          code: diagnostic.code,
-          severity: diagnostic.severity ?? "warning",
-          agentId: agent.tool,
-          commandName: diagnostic.commandName,
-          message: diagnostic.message
-        });
-      }
-      for (const diagnostic of includeEntity("hooks") ? hookProjection.diagnostics ?? [] : []) {
-        classes.push({
-          code: diagnostic.code,
-          severity: diagnostic.severity ?? "warning",
-          agentId: agent.tool,
-          hookName: diagnostic.hookName,
-          message: diagnostic.message
-        });
-      }
-
-      let featureWarnings = 0;
-      const sentSkills = expectedInventory.skills.items.filter((item) =>
-        isSkillSentToAgent(effectiveState.effectiveSkillSettings, item.name, agent.tool)
-      );
-      for (const item of includeEntity("skills") ? sentSkills : []) {
-        const support = summarizeSkillFeatureSupport(item.capabilities, registryById.get(agent.tool));
-        featureWarnings += support.unsupported.length;
-        if (support.unsupported.length > 0) {
-          classes.push({
-            code: "compatibility-degraded",
-            severity: "warning",
-            agentId: agent.tool,
-            skillName: item.name,
-            message: `Skill '${item.name}' has ${support.unsupported.length} unsupported feature warning(s) for agent '${agent.tool}'.`
-          });
-        }
-
-        if (item.sourceType === "imported") {
-          const expectedProjectionVersion = registryById.get(agent.tool)?.projectionVersion ?? 1;
-          const actualProjectionVersion = item.projectionAdapters?.[agent.tool]?.contractVersion ?? null;
-          if (actualProjectionVersion !== null && actualProjectionVersion !== expectedProjectionVersion) {
-            classes.push({
-              code: "projection-mismatch",
-              severity: "error",
-              agentId: agent.tool,
-              skillName: item.name,
-              message: `Projection metadata for '${item.name}' is stale for agent '${agent.tool}'.`
-            });
-          }
-        }
-      }
-
-      const instructionsDrift = { missing: [], extra: [], changed: [] };
-      const expectedInstructions = effectiveState.effectiveInstructions ?? null;
-      if (includeEntity("instructions") && expectedInstructions && agent.instructionsFile) {
-        const instructionsName = path.basename(agent.instructionsFile);
-        const actualInstructions = (agent.inventory.instructions ?? [])[0] ?? null;
-        if (!actualInstructions) {
-          instructionsDrift.missing.push(instructionsName);
-          classes.push({
-            code: "missing-instructions",
-            severity: "error",
-            agentId: agent.tool,
-            instructionsName,
-            message: `Global instructions '${instructionsName}' are missing from agent '${agent.tool}'.`
-          });
-        } else if (actualInstructions.contentHash !== expectedInstructions.hash) {
-          instructionsDrift.changed.push(instructionsName);
-          classes.push({
-            code: "changed-instructions",
-            severity: "error",
-            agentId: agent.tool,
-            instructionsName,
-            message: `Global instructions '${instructionsName}' on agent '${agent.tool}' differ from the pack's instructions/AGENTS.md.`
-          });
-        }
-      }
-
-      const sortedClasses = sortDriftClasses(classes);
-      const byClass = countByClass(sortedClasses);
-
-      resolvedDriftAgents.push({
-        tool: agent.tool,
-        name: agent.name,
-        managedSurface: agent.managedSurface,
-        installed: agent.installed,
-        parseErrors: agent.parseErrors,
-        featureWarnings,
-        classes: sortedClasses,
-        drift: {
-          skills: {
-            ...skillsDrift,
-            changed: sortStrings(changedSkills)
-          },
-          commands: {
-            ...commandsDrift,
-            changed: sortStrings(changedCommands)
-          },
-          mcpServers: {
-            ...mcpDrift,
-            changed: sortStrings(changedMcpServers)
-          },
-          hooks: {
-            ...hooksDrift,
-            changed: sortStrings(changedHooks)
-          },
-          instructions: instructionsDrift
-        },
-        summary: {
-          missingTotal:
-            skillsDrift.missing.length +
-            commandsDrift.missing.length +
-            mcpDrift.missing.length +
-            hooksDrift.missing.length +
-            instructionsDrift.missing.length,
-          extraTotal:
-            skillsDrift.extra.length +
-            commandsDrift.extra.length +
-            mcpDrift.extra.length +
-            hooksDrift.extra.length,
-          changedTotal:
-            changedSkills.length +
-            changedCommands.length +
-            changedMcpServers.length +
-            changedHooks.length +
-            instructionsDrift.changed.length,
-          parseErrors: agent.parseErrors.length,
-          featureWarnings,
-          byClass
-        }
+      classes.push({
+        code: "extra-managed-mcp",
+        severity: "warning",
+        agentId: agent.tool,
+        mcpName,
+        message: `Agent '${agent.tool}' has extra managed MCP '${mcpName}'.`
       });
     }
 
-    const summary = {
-      missingTotal: resolvedDriftAgents.reduce((count, agent) => count + agent.summary.missingTotal, 0),
-      extraTotal: resolvedDriftAgents.reduce((count, agent) => count + agent.summary.extraTotal, 0),
-      changedTotal: resolvedDriftAgents.reduce((count, agent) => count + agent.summary.changedTotal, 0),
-      parseErrors: resolvedDriftAgents.reduce((count, agent) => count + agent.summary.parseErrors, 0),
-      featureWarnings: resolvedDriftAgents.reduce((count, agent) => count + agent.summary.featureWarnings, 0),
-      byClass: countByClass(resolvedDriftAgents.flatMap((agent) => agent.classes))
-    };
+    for (const hookKey of includeEntity("hooks") ? hooksDrift.missing : []) {
+      const expectedHook = expectedHooksByKey.get(hookKey);
+      classes.push({
+        code: "missing-hook",
+        severity: "error",
+        agentId: agent.tool,
+        hookKey,
+        hookName: expectedHook?.hookName ?? hookKey,
+        message: `Expected hook '${expectedHook?.hookName ?? hookKey}' is missing from agent '${agent.tool}'.`
+      });
+    }
+    for (const hookKey of includeEntity("hooks") ? hooksDrift.extra : []) {
+      const actualHook = actualHooksByKey.get(hookKey);
+      classes.push({
+        code: "extra-hook",
+        severity: "warning",
+        agentId: agent.tool,
+        hookKey,
+        hookName: actualHook?.hookName ?? hookKey,
+        message: `Agent '${agent.tool}' has unexpected hook '${actualHook?.hookName ?? hookKey}'.`
+      });
+    }
+    for (const hookKey of includeEntity("hooks") ? expectedHookKeys : []) {
+      const expectedHook = expectedHooksByKey.get(hookKey);
+      const actualHook = actualHooksByKey.get(hookKey);
+      if (!expectedHook || !actualHook) {
+        continue;
+      }
+      if (expectedHook.signature !== actualHook.signature) {
+        changedHooks.push(hookKey);
+        classes.push({
+          code: "changed-hook",
+          severity: "error",
+          agentId: agent.tool,
+          hookKey,
+          hookName: expectedHook.hookName,
+          message: `Installed hook '${expectedHook.hookName}' differs from the expected rendered configuration.`
+        });
+      }
+    }
 
-    return {
-      os: detected.os,
-      profile: resolvedProfile,
-      expected: {
-        skills: includeEntity("skills") ? expectedSkills : [],
-        commands: includeEntity("commands") ? expectedCommands : [],
-        hooks: includeEntity("hooks") ? expectedHooks : [],
-        instructions:
-          includeEntity("instructions") && effectiveState.effectiveInstructions
-            ? [path.basename(effectiveState.effectiveInstructions.sourcePath)]
-            : [],
-        mcpServers: includeEntity("mcp") ? expectedMcpServers : []
+    for (const diagnostic of includeEntity("commands") ? commandProjection.diagnostics ?? [] : []) {
+      classes.push({
+        code: diagnostic.code,
+        severity: diagnostic.severity ?? "warning",
+        agentId: agent.tool,
+        commandName: diagnostic.commandName,
+        message: diagnostic.message
+      });
+    }
+    for (const diagnostic of includeEntity("hooks") ? hookProjection.diagnostics ?? [] : []) {
+      classes.push({
+        code: diagnostic.code,
+        severity: diagnostic.severity ?? "warning",
+        agentId: agent.tool,
+        hookName: diagnostic.hookName,
+        message: diagnostic.message
+      });
+    }
+
+    let featureWarnings = 0;
+    const sentSkills = expectedInventory.skills.items.filter((item) =>
+      isSkillSentToAgent(effectiveState.effectiveSkillSettings, item.name, agent.tool)
+    );
+    for (const item of includeEntity("skills") ? sentSkills : []) {
+      const support = summarizeSkillFeatureSupport(item.capabilities, registryById.get(agent.tool));
+      featureWarnings += support.unsupported.length;
+      if (support.unsupported.length > 0) {
+        classes.push({
+          code: "compatibility-degraded",
+          severity: "warning",
+          agentId: agent.tool,
+          skillName: item.name,
+          message: `Skill '${item.name}' has ${support.unsupported.length} unsupported feature warning(s) for agent '${agent.tool}'.`
+        });
+      }
+
+      if (item.sourceType === "imported") {
+        const expectedProjectionVersion = registryById.get(agent.tool)?.projectionVersion ?? 1;
+        const actualProjectionVersion = item.projectionAdapters?.[agent.tool]?.contractVersion ?? null;
+        if (actualProjectionVersion !== null && actualProjectionVersion !== expectedProjectionVersion) {
+          classes.push({
+            code: "projection-mismatch",
+            severity: "error",
+            agentId: agent.tool,
+            skillName: item.name,
+            message: `Projection metadata for '${item.name}' is stale for agent '${agent.tool}'.`
+          });
+        }
+      }
+    }
+
+    const instructionsDrift = { missing: [], extra: [], changed: [] };
+    const expectedInstructions = effectiveState.effectiveInstructions ?? null;
+    if (includeEntity("instructions") && expectedInstructions && agent.instructionsFile) {
+      const instructionsName = path.basename(agent.instructionsFile);
+      const actualInstructions = (agent.inventory.instructions ?? [])[0] ?? null;
+      if (!actualInstructions) {
+        instructionsDrift.missing.push(instructionsName);
+        classes.push({
+          code: "missing-instructions",
+          severity: "error",
+          agentId: agent.tool,
+          instructionsName,
+          message: `Global instructions '${instructionsName}' are missing from agent '${agent.tool}'.`
+        });
+      } else if (actualInstructions.contentHash !== expectedInstructions.hash) {
+        instructionsDrift.changed.push(instructionsName);
+        classes.push({
+          code: "changed-instructions",
+          severity: "error",
+          agentId: agent.tool,
+          instructionsName,
+          message: `Global instructions '${instructionsName}' on agent '${agent.tool}' differ from the pack's instructions/AGENTS.md.`
+        });
+      }
+    }
+
+    const sortedClasses = sortDriftClasses(classes);
+    const byClass = countByClass(sortedClasses);
+
+    resolvedDriftAgents.push({
+      tool: agent.tool,
+      name: agent.name,
+      managedSurface: agent.managedSurface,
+      installed: agent.installed,
+      parseErrors: agent.parseErrors,
+      featureWarnings,
+      classes: sortedClasses,
+      drift: {
+        skills: {
+          ...skillsDrift,
+          changed: sortStrings(changedSkills)
+        },
+        commands: {
+          ...commandsDrift,
+          changed: sortStrings(changedCommands)
+        },
+        mcpServers: {
+          ...mcpDrift,
+          changed: sortStrings(changedMcpServers)
+        },
+        hooks: {
+          ...hooksDrift,
+          changed: sortStrings(changedHooks)
+        },
+        instructions: instructionsDrift
       },
-      summary,
-      agents: resolvedDriftAgents
-    };
-  } finally {
-    await fs.rm(projectionHashRoot, { recursive: true, force: true });
+      summary: {
+        missingTotal:
+          skillsDrift.missing.length +
+          commandsDrift.missing.length +
+          mcpDrift.missing.length +
+          hooksDrift.missing.length +
+          instructionsDrift.missing.length,
+        extraTotal:
+          skillsDrift.extra.length +
+          commandsDrift.extra.length +
+          mcpDrift.extra.length +
+          hooksDrift.extra.length,
+        changedTotal:
+          changedSkills.length +
+          changedCommands.length +
+          changedMcpServers.length +
+          changedHooks.length +
+          instructionsDrift.changed.length,
+        parseErrors: agent.parseErrors.length,
+        featureWarnings,
+        byClass
+      }
+    });
   }
+
+  const summary = {
+    missingTotal: resolvedDriftAgents.reduce((count, agent) => count + agent.summary.missingTotal, 0),
+    extraTotal: resolvedDriftAgents.reduce((count, agent) => count + agent.summary.extraTotal, 0),
+    changedTotal: resolvedDriftAgents.reduce((count, agent) => count + agent.summary.changedTotal, 0),
+    parseErrors: resolvedDriftAgents.reduce((count, agent) => count + agent.summary.parseErrors, 0),
+    featureWarnings: resolvedDriftAgents.reduce((count, agent) => count + agent.summary.featureWarnings, 0),
+    byClass: countByClass(resolvedDriftAgents.flatMap((agent) => agent.classes))
+  };
+
+  return {
+    os: detected.os,
+    profile: resolvedProfile,
+    expected: {
+      skills: includeEntity("skills") ? expectedSkills : [],
+      commands: includeEntity("commands") ? expectedCommands : [],
+      hooks: includeEntity("hooks") ? expectedHooks : [],
+      instructions:
+        includeEntity("instructions") && effectiveState.effectiveInstructions
+          ? [path.basename(effectiveState.effectiveInstructions.sourcePath)]
+          : [],
+      mcpServers: includeEntity("mcp") ? expectedMcpServers : []
+    },
+    summary,
+    agents: resolvedDriftAgents
+  };
 }
 
 export async function cmdAgentInventory({ format = "text", agents } = {}) {

@@ -19,7 +19,7 @@ export async function run({ localOverridesPath, runtimePath }) {
   const geminiSettingsPath = path.join(runtimePath, ".gemini", "settings.json");
   const localSourceRoot = path.join(localOverridesPath, "fixtures", "sync-source");
   const localSkillPath = path.join(localSourceRoot, "auto-sync-skill");
-  const runtimeSkillPath = path.join(runtimePath, ".cursor", "skills", "sync-fixtures", "auto-sync-skill", "SKILL.md");
+  const runtimeSkillPath = path.join(runtimePath, ".cursor", "skills", "vendor__sync-fixtures__auto-sync-skill", "SKILL.md");
 
   await fs.rm(statePath, { force: true });
 

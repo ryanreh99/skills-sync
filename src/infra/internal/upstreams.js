@@ -1,4 +1,3 @@
-import Fuse from "fuse.js";
 import fs from "fs-extra";
 import path from "node:path";
 import {
@@ -863,6 +862,7 @@ export async function cmdSearchSkills({
     indexedRows.push(...(await collectDiscoverableSearchRows({ upstream, ref, profile, verbose, source, provider, root })));
   }
 
+  const { default: Fuse } = await import("fuse.js");
   const fuse = new Fuse(indexedRows, buildSearchFuseOptions(verbose));
   const ranked = fuse.search(query.trim()).sort((left, right) => {
     const leftScore = typeof left.score === "number" ? left.score : Number.POSITIVE_INFINITY;

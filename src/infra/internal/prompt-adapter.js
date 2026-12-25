@@ -1,5 +1,3 @@
-import { select, text, isCancel } from "@clack/prompts";
-
 export const PROMPT_CANCELLED_CODE = "skills-sync.promptCancelled";
 
 function canUseClackPrompts() {
@@ -40,6 +38,7 @@ export async function promptForText({
     throw new Error("Prompts are unavailable in non-interactive mode.");
   }
 
+  const { isCancel, text } = await import("@clack/prompts");
   const value = await text({
     message,
     placeholder,
@@ -60,6 +59,7 @@ export async function promptForSelect({ message, options }) {
     throw new Error("Prompts are unavailable in non-interactive mode.");
   }
 
+  const { isCancel, select } = await import("@clack/prompts");
   const value = await select({
     message,
     options: options.map((item) => ({

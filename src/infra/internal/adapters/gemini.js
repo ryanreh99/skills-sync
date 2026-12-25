@@ -23,7 +23,6 @@ export async function projectGeminiFromBundle(options) {
 
   const runtimeSkillsPath = path.join(runtimeRoot, "skills");
   const { skillsMethod, projectionPlan } = await projectSkillsForAgent(bundleSkillsPath, runtimeSkillsPath, agent ?? "gemini");
-  await projectSkillsForAgent(bundleSkillsPath, path.join(runtimeRoot, "vendor_imports", "skills"), agent ?? "gemini");
   const { commandsMethod } = await projectCommandsForAgent({
     bundleCommandsPath,
     runtimeCommandsPath: path.join(runtimeRoot, "commands"),

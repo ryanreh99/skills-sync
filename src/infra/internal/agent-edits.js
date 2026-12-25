@@ -119,7 +119,8 @@ async function deriveExpectedFiles(runtimeRoot, integration, surface, actualFile
   const expected = {};
   for (const [canonicalPath, projectedPaths] of (await planBundledSkillProjection(bundleSkillsPath, integration)).entries()) {
     const hashes = await describeFiles(path.join(bundleSkillsPath, fromPosix(canonicalPath)), fileSha256);
-    for (const projectedPath of projectedPaths) {
+    // Runtimes from before the manifest held the nested folder next to its alias.
+    for (const projectedPath of new Set([canonicalPath, ...projectedPaths])) {
       for (const [file, hash] of Object.entries(hashes)) {
         expected[`${projectedPath}/${file}`] = hash;
       }

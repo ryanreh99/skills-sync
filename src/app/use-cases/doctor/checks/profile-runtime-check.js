@@ -7,6 +7,7 @@ import { validateProjectedHookConfigForAgent } from "../../../../infra/internal/
 import { getBundleInstructionsPath } from "../../../../infra/internal/instructions.js";
 import { fileSha256 } from "../../../../infra/internal/core.js";
 import { validateProjectedMcpConfigForAgent } from "../../../../infra/internal/mcp-config.js";
+import { planBundledSkillProjection } from "../../../../infra/internal/adapters/common.js";
 import { isSkillSentToAgent } from "../../../../infra/internal/skill-settings.js";
 import { SCHEMAS, assertJsonFileMatchesSchema, toFileSystemRelativePath } from "../../../../infra/internal/core.js";
 import { addDoctorError, addDoctorWarning } from "../../../../domain/doctor/report.js";
@@ -95,10 +96,11 @@ async function validateRuntimeArtifacts({
   }
 
   for (const integration of integrations) {
+    const projectionPlan = await planBundledSkillProjection(bundleSkillsPath, integration);
     for (const entry of allEntries.filter((item) => isSkillSentToAgent(skillSettings, item.destRelative, integration.id))) {
       const target = path.join(
         resolveAgentRuntimePath(getRuntimeBundlePath(), integration, "skills"),
-        toFileSystemRelativePath(entry.destRelative)
+        toFileSystemRelativePath(projectionPlan.get(entry.destRelative)?.[0] ?? entry.destRelative)
       );
       if (!(await fs.pathExists(target))) {
         addDoctorError(report, `Expected ${integration.id} projected skill missing: ${target}`);

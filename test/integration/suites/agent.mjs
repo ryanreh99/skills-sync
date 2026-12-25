@@ -220,7 +220,7 @@ export async function run({ runtimePath, localOverridesPath }) {
     "--yes"
   ]);
 
-  const cursorSkillPath = path.join(runtimePath, ".cursor", "skills", "anthropic", "frontend-design", "SKILL.md");
+  const cursorSkillPath = path.join(runtimePath, ".cursor", "skills", "vendor__anthropic__frontend-design", "SKILL.md");
   const cursorMcpPath = path.join(runtimePath, ".cursor", "mcp.json");
   const originalCursorSkill = await fs.readFile(cursorSkillPath, "utf8");
   const originalCursorMcp = await fs.readFile(cursorMcpPath, "utf8");

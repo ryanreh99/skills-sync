@@ -438,10 +438,10 @@ test("projectSkillsForAgent creates flattened aliases and filtered skill trees w
 
     assert.deepEqual(
       projection.projectionPlan.get("anthropic/demo-skill"),
-      ["anthropic/demo-skill", "vendor__anthropic__demo-skill"]
+      ["vendor__anthropic__demo-skill"]
     );
-    assert.equal(await fsExtra.pathExists(path.join(runtimeRoot, "skills", "anthropic", "demo-skill", "scripts")), false);
-    assert.equal(await fsExtra.pathExists(path.join(runtimeRoot, "skills", "vendor__anthropic__demo-skill")), true);
+    assert.equal(await fsExtra.pathExists(path.join(runtimeRoot, "skills", "anthropic")), false, "a folder the agent never looks into should not be copied.");
+    assert.equal(await fsExtra.pathExists(path.join(runtimeRoot, "skills", "vendor__anthropic__demo-skill", "scripts")), false);
     const aliasMarkdown = await fs.readFile(
       path.join(runtimeRoot, "skills", "vendor__anthropic__demo-skill", "SKILL.md"),
       "utf8"
