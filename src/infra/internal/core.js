@@ -4,6 +4,7 @@ import fs from "fs-extra";
 import os from "node:os";
 import path from "node:path";
 import { formatSkillsSyncTag, warning } from "./terminal-ui.js";
+import { writeFileAtomic } from "./atomic-file.js";
 import { sortObjectDeep } from "../../shared/text.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -283,9 +284,7 @@ export async function readJsonFile(filePath) {
 }
 
 export async function writeJsonFile(filePath, value) {
-  await fs.ensureDir(path.dirname(filePath));
-  const serialized = `${JSON.stringify(value, null, 2)}\n`;
-  await fs.writeFile(filePath, serialized, "utf8");
+  await writeFileAtomic(filePath, `${JSON.stringify(value, null, 2)}\n`);
 }
 
 export async function writeJsonFileIfMissing(filePath, value) {

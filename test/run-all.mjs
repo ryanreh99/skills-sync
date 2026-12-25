@@ -55,8 +55,14 @@ if (stages.length === 0) {
   process.stderr.write(`No test stage matches ${wanted.join(", ")}. Stages: ${allStages.map((stage) => stage.name).join(", ")}\n`);
   process.exit(1);
 }
-// Every stage starts many short processes, so more stages than this only slow each other down.
-const MAX_PARALLEL = serial ? 1 : Math.max(4, Math.floor(os.availableParallelism() * 0.6));
+// Every stage starts many short processes, so more stages than the machine has room for only slow each
+// other down. SKILLS_SYNC_TEST_PARALLEL sets the number, for a machine that is busy with something else.
+const STAGE_MEMORY_GB = 0.4;
+const roomInMemory = Math.floor((os.freemem() / 2 ** 30 - 1) / STAGE_MEMORY_GB);
+const MAX_PARALLEL = serial
+  ? 1
+  : Number(process.env.SKILLS_SYNC_TEST_PARALLEL) || Math.max(2, Math.min(Math.floor(os.availableParallelism() * 0.6), roomInMemory));
+const STAGE_LIMIT_MS = 10 * 60_000; // A stage that hangs is reported as failed instead of blocking the run.
 
 function runStage(stage) {
   return new Promise((resolve) => {
@@ -76,8 +82,18 @@ function runStage(stage) {
       process.stdout.write(`\n===== ${stage.name} (exit ${code}, ${seconds}s) =====\n${output}`);
       resolve({ name: stage.name, code, seconds });
     };
-    child.on("error", (error) => finish(1, error));
-    child.on("close", (code) => finish(code ?? 1));
+    const late = setTimeout(() => {
+      chunks.push(Buffer.from(`\nDid not finish in ${STAGE_LIMIT_MS / 60_000} minutes.\n`));
+      child.kill();
+    }, STAGE_LIMIT_MS);
+    child.on("error", (error) => {
+      clearTimeout(late);
+      finish(1, error);
+    });
+    child.on("close", (code) => {
+      clearTimeout(late);
+      finish(code ?? 1);
+    });
   });
 }
 

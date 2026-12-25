@@ -8,7 +8,7 @@ function sleep(ms) {
   });
 }
 
-async function withRetries(maxAttempts, operation) {
+export async function withRetries(maxAttempts, operation) {
   for (let attempt = 1; ; attempt += 1) {
     try {
       return await operation();
