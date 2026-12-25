@@ -55,8 +55,10 @@ function reachesAgent(entry, agentId) {
   return entry?.enabled !== false && (targets.length === 0 || targets.includes(agentId));
 }
 
+/** A skill inside another one goes where the outer one goes. */
 export function isSkillSentToAgent(settings, skillName, agentId) {
-  return reachesAgent(getSkillSetting(settings, skillName), agentId);
+  const parts = skillName.split("/");
+  return parts.every((part, index) => reachesAgent(getSkillSetting(settings, parts.slice(0, index + 1).join("/")), agentId));
 }
 
 /** The MCP servers one agent receives, without the fields only skills-sync reads. */

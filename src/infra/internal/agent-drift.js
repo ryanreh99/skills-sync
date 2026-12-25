@@ -10,13 +10,14 @@ import { buildCommandProjection } from "./commands.js";
 import { readDefaultProfile } from "./config.js";
 import { pathsEqual } from "./core.js";
 import { entitySelectionIncludes, parseEntityFilterOption } from "./entity-surfaces.js";
+import { listSkillFolders } from "./folder-scan.js";
 import { buildHookProjection } from "./hook-config.js";
 import { assertInstructionsResolved, selectInstructionsForAgent } from "./instructions.js";
 import { buildProfileInventory } from "./inventory.js";
 import { matchesProfile } from "./mcp-agent-format.js";
 import { planAgentMcpServers, toCanonicalManagedName } from "./mcp-config.js";
 import { loadEffectiveProfileState } from "./profile-runtime.js";
-import { createSkillHasher } from "./skill-projection.js";
+import { buildSkillProjectionPlan, createSkillHasher } from "./skill-projection.js";
 import { isSkillSentToAgent } from "./skill-settings.js";
 import { collectSourcePlanning, loadLockfile, loadUpstreamsConfig, resolveReferences } from "./upstreams.js";
 
@@ -204,11 +205,15 @@ const SORT_FIELDS = ["severity", "code", ...DRIFT_ENTITIES.flatMap((entity) => e
 
 async function listExpectedSkills({ inventory, state, integration, sourcePaths, hashSkill }) {
   const expected = new Map();
-  for (const item of inventory.skills.items.filter(({ name }) => isSkillSentToAgent(state.effectiveSkillSettings, name, integration.id))) {
-    const sourcePath = sourcePaths.get(item.name);
-    const hash = sourcePath ? await hashSkill(item.name, sourcePath, integration) : null;
-    for (const skillPath of item.projectedPathsByAgent?.[integration.id] ?? [item.name]) {
-      expected.set(skillPath, { name: item.name, hash });
+  const names = [...inventory.skills.items.map((item) => item.name), ...sourcePaths.keys()];
+  for (const [name, skillPaths] of buildSkillProjectionPlan(names, integration.support.skills.nestedDiscovery)) {
+    if (!isSkillSentToAgent(state.effectiveSkillSettings, name, integration.id)) {
+      continue;
+    }
+    const sourcePath = sourcePaths.get(name);
+    const hash = sourcePath ? await hashSkill(name, sourcePath, integration) : null;
+    for (const skillPath of skillPaths) {
+      expected.set(skillPath, { name, hash });
     }
   }
   return expected;
@@ -371,7 +376,14 @@ async function locateSkillSources(state) {
     ...(await collectLocalSkillEntries(state.packs.map((item) => item.packRoot))),
     ...(await collectImportedSkillEntries(skillImports, upstreams.byId, resolved))
   ];
-  return new Map(entries.map((entry) => [entry.destRelative, entry.sourcePath]));
+  const sourcePaths = new Map();
+  for (const { destRelative, sourcePath } of entries) {
+    sourcePaths.set(destRelative, sourcePath);
+    for (const inner of await listSkillFolders(sourcePath)) {
+      sourcePaths.set(`${destRelative}/${inner}`, path.join(sourcePath, inner));
+    }
+  }
+  return sourcePaths;
 }
 
 /** Tells whether the user's own file or folder stands where the profile's entry would go. */

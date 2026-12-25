@@ -67,6 +67,7 @@ Fixes
 - Lists and search showed `>` or `|` as the description of a skill that writes it as a YAML block, and left escapes in quoted ones
 - On Windows, an upstream with a very long file path could leave a skill incomplete without an error
 - `profile set-skill` and `list skills` failed when a pack kept skills inside a group folder
+- A skill inside another skill was reported as unexpected, and `set-skill` for the outer one did not apply to it
 - `doctor --memory` did not notice stale paths on macOS and Linux
 - A source path starting with `~` failed when neither `HOME` nor `USERPROFILE` was set
 

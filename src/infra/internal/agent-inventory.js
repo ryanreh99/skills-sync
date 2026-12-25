@@ -26,11 +26,15 @@ const READERS = {
 // The order in which `detect` and `agents inventory` name what an agent takes.
 const SURFACE_ORDER = ["skills", "commands", "mcp", "hooks", "instructions"];
 
-async function readSkills({ paths }) {
+async function readSkills({ metadata, paths }) {
   // Codex takes commands as skills, inside its skills folder. Those are commands here.
   const commandsPrefix = paths.commands ? toPosixPath(path.relative(paths.skills, paths.commands)) : null;
   const isCommand = (skillPath) => skillPath === commandsPrefix || skillPath.startsWith(`${commandsPrefix}/`);
-  const skills = (await listSkillFolders(paths.skills, { followLinks: true })).filter((skillPath) => !isCommand(skillPath));
+  // A skill inside another one is part of that one's files for an agent that does not look deeper.
+  const isFound = (skillPath) => metadata.support.skills.nestedDiscovery || !skillPath.includes("/");
+  const skills = (await listSkillFolders(paths.skills, { followLinks: true })).filter(
+    (skillPath) => isFound(skillPath) && !isCommand(skillPath)
+  );
   const skillDetails = [];
   for (const skillPath of skills) {
     skillDetails.push({ path: skillPath, contentHash: await hashSkillFolder(path.join(paths.skills, skillPath)) });

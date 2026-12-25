@@ -145,6 +145,12 @@ async function runSharedCopyChecks() {
     assert.deepEqual(await fs.readdir(path.join(internal, ".claude", "skills")), [], "an unchanged skill should not be copied per agent.");
     assert.equal(await locate(".claude", "vendor__team__tool__inner"), path.join("common", "skills", "team", "tool", "inner"));
 
+    const drift = JSON.parse(cli(["agents", "drift", "--dry-run", "--format", "json"]).stdout);
+    assert.deepEqual(
+      drift.agents.flatMap((agent) => (agent.classes ?? []).filter((issue) => issue.code === "extra-skill")),
+      [],
+      "a skill inside another one is not unexpected."
+    );
     assert.equal(await isLink(group), false, "a folder that groups skills should be a real one.");
     await write(path.join(group, "mine", "SKILL.md"), skillText("mine", "Made next to the synced skills."));
     cli(["profile", "set-skill", "team/tool", "--manual"]);
@@ -155,6 +161,10 @@ async function runSharedCopyChecks() {
     assert.deepEqual(listed.sort(), ["asked", "plain", "team/tool"], "a folder that groups skills is not a skill.");
     cli(["agents", "drift", "--dry-run"]);
     cli(["doctor"]);
+    cli(["profile", "set-skill", "team/tool", "--agents", "claude"]);
+    const reaches = (agent) => pathExists(path.join(skills(agent), "vendor__team__tool__inner"));
+    assert.deepEqual([await reaches(".claude"), await reaches(".cursor")], [true, false], "an inner skill goes where the outer one goes.");
+    cli(["agents", "drift", "--dry-run"]);
     cli(["unlink"]);
     assert.deepEqual(await fs.readdir(group), ["mine"], "unlink should keep the user's own skill and its folder.");
   });
