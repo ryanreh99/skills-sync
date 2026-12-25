@@ -1210,7 +1210,7 @@ function listExtraMcpServers(drift) {
  * only by name: agents register servers of their own, and adopting one spreads it, and any secret in
  * its env, to every other agent.
  */
-async function adoptMcpServersIntoProfile({ profile, drift, agents, names }) {
+export async function adoptMcpServersIntoProfile({ profile, drift, agents, names }) {
   const extraNames = new Set(listExtraMcpServers(drift).map((extra) => extra.name));
   const unknown = names.filter((name) => !extraNames.has(name));
   if (unknown.length > 0) {
