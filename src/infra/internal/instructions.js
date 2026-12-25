@@ -68,30 +68,6 @@ export async function readBundleInstructions(runtimeInternalRoot) {
   return kept && { ...kept, expanded: (await readBundleFile(getExpandedBundlePath(runtimeInternalRoot))) ?? kept };
 }
 
-/**
- * The most bytes an agent's documentation allows for the instruction files it combines, or null when it names
- * no limit. The agent's own config can set another number.
- */
-export async function readInstructionsLimit(agent, agentConfigPath) {
-  const limit = agent.instructionsSizeLimit;
-  if (!limit) {
-    return null;
-  }
-  const config = (await fs.pathExists(agentConfigPath)) ? await fs.readFile(agentConfigPath, "utf8") : "";
-  const topLevelKeys = config.split(/^\s*\[/m)[0];
-  const own = topLevelKeys.match(new RegExp(`^\\s*${limit.setting}\\s*=\\s*([\\d_]+)`, "m"))?.[1];
-  return own ? Number(own.replaceAll("_", "")) : limit.bytes;
-}
-
-export function describeOversizedInstructions(agent, bytes, limitBytes) {
-  if (!limitBytes || bytes <= limitBytes) {
-    return null;
-  }
-  return `The global instructions for ${agent.id} are ${bytes} bytes. ${agent.name} documents a limit of ${limitBytes} bytes ` +
-    "for the instruction files it combines, and may leave out the rest. " +
-    `Shorten them, or raise ${agent.instructionsSizeLimit.setting} in its config.`;
-}
-
 /** Tells which agents get an `@path` line that they do not follow, or null when there is none. */
 export function describeUnfollowedIncludes(instructions, agents) {
   if (instructions.problems?.length > 0) {

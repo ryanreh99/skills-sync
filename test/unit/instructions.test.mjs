@@ -4,13 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { readMarkdownLines, resolveEffectiveInstructions, saveEnabledInclude } from "../../src/infra/internal/instruction-files.js";
-import {
-  describeOversizedInstructions,
-  materializeBundleInstructions,
-  readBundleInstructions,
-  readInstructionsLimit
-} from "../../src/infra/internal/instructions.js";
-import { loadAgentIntegrations } from "../../src/infra/internal/agent-integrations.js";
+import { materializeBundleInstructions, readBundleInstructions } from "../../src/infra/internal/instructions.js";
 
 const posix = (filePath) => filePath.split(path.sep).join("/");
 
@@ -198,23 +192,4 @@ test("a file outside the pack is read only for an enabled path, and its own incl
       assert.equal(bundled.expanded.sourcePath, bundled.sourcePath);
     }
   );
-});
-
-test("the size limit is Codex's documented default unless its config sets another one", async () => {
-  const codex = (await loadAgentIntegrations()).find((agent) => agent.id === "codex");
-  const claude = (await loadAgentIntegrations()).find((agent) => agent.id === "claude");
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-instr-limit-"));
-  const config = path.join(root, "config.toml");
-  try {
-    assert.equal(await readInstructionsLimit(claude, config), null);
-    assert.equal(await readInstructionsLimit(codex, config), 32_768);
-    await fs.writeFile(config, "model = \"x\"\n[profiles.big]\nproject_doc_max_bytes = 9\n");
-    assert.equal(await readInstructionsLimit(codex, config), 32_768);
-    await fs.writeFile(config, "project_doc_max_bytes = 65_536\n[features]\n");
-    assert.equal(await readInstructionsLimit(codex, config), 65_536);
-    assert.equal(describeOversizedInstructions(codex, 32_768, 32_768), null);
-    assert.match(describeOversizedInstructions(codex, 32_769, 32_768), /32769 bytes.*32768 bytes.*project_doc_max_bytes/);
-  } finally {
-    await fs.rm(root, { recursive: true, force: true });
-  }
 });

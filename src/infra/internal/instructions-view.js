@@ -6,12 +6,7 @@ import { parseAgentFilterOption } from "./agent-registry.js";
 import { loadEffectiveTargets, readDefaultProfile, resolvePack, resolveProfile } from "./config.js";
 import { detectOsName, expandTargetPath, logInfo, logWarn, pathsEqual } from "./core.js";
 import { resolveIncludePath, saveEnabledInclude, toIncludePath } from "./instruction-files.js";
-import {
-  describeOversizedInstructions,
-  describeUnfollowedIncludes,
-  readInstructionsLimit,
-  selectInstructionsForAgent
-} from "./instructions.js";
+import { describeUnfollowedIncludes, selectInstructionsForAgent } from "./instructions.js";
 import { loadEffectiveProfileState } from "./profile-runtime.js";
 import { formatBadge, renderSection, renderSimpleList, renderTable } from "./terminal-ui.js";
 import { normalizeOptionalText } from "../../shared/text.js";
@@ -32,7 +27,6 @@ export async function buildInstructionsInventory(instructions, selectedAgents = 
   const integrations = (await loadAgentIntegrations()).filter((agent) => !selectedAgents || selectedAgents.has(agent.id));
   const agents = [];
   const receiving = [];
-  const warnings = [];
   for (const integration of integrations) {
     const rawTarget = normalizeOptionalText(targets[integration.id]?.instructionsFile);
     const supported = integration.instructionsKind !== "unsupported" && rawTarget !== null;
@@ -46,9 +40,7 @@ export async function buildInstructionsInventory(instructions, selectedAgents = 
       continue;
     }
     agent.bytes = selectInstructionsForAgent(instructions, integration).bytes;
-    agent.limitBytes = await readInstructionsLimit(integration, expandTargetPath(targets[integration.id].mcpConfig, osName));
     receiving.push(integration);
-    warnings.push(describeOversizedInstructions(integration, agent.bytes, agent.limitBytes));
   }
   return {
     present: Boolean(instructions),
@@ -58,7 +50,6 @@ export async function buildInstructionsInventory(instructions, selectedAgents = 
     parts: instructions?.parts ?? [],
     includes: instructions?.includes ?? [],
     problems: instructions?.problems ?? [],
-    warnings: warnings.filter(Boolean),
     unfollowed: instructions ? describeUnfollowedIncludes(instructions, receiving) : null,
     agents
   };
@@ -128,7 +119,7 @@ export async function cmdListInstructions({ profile, format, agents = null }) {
     tables.push(`  ${instructions.unfollowed}`);
   }
   process.stdout.write(`${tables.join("\n\n")}\n`);
-  for (const message of [...instructions.problems, ...instructions.warnings]) {
+  for (const message of instructions.problems) {
     logWarn(message);
   }
 }

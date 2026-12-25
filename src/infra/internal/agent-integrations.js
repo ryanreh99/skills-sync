@@ -470,7 +470,6 @@ export function normalizeAgentIntegrationEntry(entry) {
     hookKind: authored.hooks.kind,
     instructionsKind: authored.instructions.kind,
     instructionsFollowsIncludes: authored.instructions.followsIncludes,
-    instructionsSizeLimit: authored.instructions.sizeLimit ?? null,
     support: {
       skills: authored.skills.support,
       commands: authored.commands.support,

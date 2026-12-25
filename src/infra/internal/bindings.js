@@ -29,10 +29,8 @@ import { loadEffectiveTargets } from "./config.js";
 import {
   INSTRUCTIONS_BINDING_KIND,
   applyManagedInstructionsFile,
-  describeOversizedInstructions,
   describeUnfollowedIncludes,
   readBundleInstructions,
-  readInstructionsLimit,
   removeManagedInstructionsFile,
   selectInstructionsForAgent
 } from "./instructions.js";
@@ -825,15 +823,6 @@ async function installBindings(profileName, options) {
           previousBinding,
           dryRun
         });
-        const agentConfigPath = expandTargetPath(effectiveTargets[spec.tool].mcpConfig, osName);
-        const oversized = describeOversizedInstructions(
-          spec.agent,
-          instructions.bytes,
-          await readInstructionsLimit(spec.agent, agentConfigPath)
-        );
-        if (oversized) {
-          logWarn(oversized);
-        }
         if (result.wouldWrite) {
           agentsWithNewText.push(spec.agent);
         }

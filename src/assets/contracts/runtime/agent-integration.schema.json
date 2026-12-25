@@ -280,25 +280,6 @@
           "type": "boolean",
           "description": "The agent reads the file that a line `@/full/path.md` in its global file names, wherever that file is."
         },
-        "sizeLimit": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "bytes",
-            "setting"
-          ],
-          "description": "The documented default limit for the agent's instruction files, and the top-level key of its config that changes it.",
-          "properties": {
-            "bytes": {
-              "type": "integer",
-              "minimum": 1
-            },
-            "setting": {
-              "type": "string",
-              "minLength": 1
-            }
-          }
-        },
         "supportVersion": {
           "type": "integer",
           "minimum": 1

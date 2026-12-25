@@ -97,7 +97,7 @@ async function runOutsideFileChecks() {
 }
 
 async function runPartsChecks() {
-  await withHome("parts", async ({ home, cli, writePart, received, drift }) => {
+  await withHome("parts", async ({ cli, writePart, received, drift }) => {
     await writePart("AGENTS.md", "First.\n@parts/style.md\n");
     await writePart("parts/style.md", "Style.\n");
     await writePart("tools.md", "Tools.\n");
@@ -113,14 +113,9 @@ async function runPartsChecks() {
     const { instructions } = JSON.parse(cli(["list", "instructions", "--format", "json"]).stdout);
     assert.deepEqual(instructions.parts.map((part) => part.name), ["AGENTS.md", "tools.md"]);
     assert.deepEqual(
-      instructions.agents.map((agent) => [agent.id, agent.bytes, agent.limitBytes]),
-      [["codex", 22, 32_768], ["claude", 22, null], ["cursor", undefined, undefined], ["copilot", 22, null], ["gemini", 22, null]]
+      instructions.agents.map((agent) => [agent.id, agent.bytes]),
+      [["codex", 22], ["claude", 22], ["cursor", undefined], ["copilot", 22], ["gemini", 22]]
     );
-
-    await writePart("tools.md", `${"x".repeat(40_000)}\n`);
-    assert.match(cli(["sync"]).stderr, /for codex are 40016 bytes.*32768 bytes/);
-    await write(path.join(home, ".codex", "config.toml"), "project_doc_max_bytes = 65536\n");
-    assert.doesNotMatch(cli(["sync"]).stderr, /bytes/, "a limit the user raised should count.");
   });
 }
 

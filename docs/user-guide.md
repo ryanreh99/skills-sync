@@ -210,8 +210,6 @@ skills-sync profile set-include ~/notes/global.md --disable
 - A file that is included is not added a second time in name order. Put files that are only included in a subfolder
 - `sync` stops before it changes anything when an included file is missing, when files include each other in a circle, or when a relative path leaves the pack, and names the file and line. To leave a relative path of your agent's own folder to the agent, write it in full: `@~/.claude/extra.md`
 
-Codex documents a limit of 32 KiB for the instruction files it combines. `sync` and `list instructions` warn when the global text alone is over it. If you raise `project_doc_max_bytes` in `~/.codex/config.toml`, that value counts.
-
 ## Your Own Files In Agent Folders
 
 `sync` installs skills and commands one by one into the agent's real folder and leaves everything else in it alone.

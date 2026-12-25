@@ -11,13 +11,16 @@ Features
 - `profile new-skill --description`
 - Global instructions can be split over several `.md` files in the pack's `instructions/` folder, and a line `@style.md` is replaced by that file for every agent. A child profile replaces its parent's instructions file by file
 - `profile set-include` sends the text of a file outside the pack, such as `@~/notes/global.md`, to agents that do not follow such a line. Without it the line is passed on as it is
-- `list instructions` shows the files, their includes and the size for each agent. `sync` warns when the text for Codex is over its documented limit
+- `list instructions` shows the files, their includes and the size for each agent.
 
 Changes
 - Skills and commands are installed one by one into the agent's real folder instead of replacing the folder with one link. The first sync converts existing installs and moves skills and commands you created there back as real files
 - `sync` works when an agent already has its own skills or commands. One with the same name as the profile's stays, and is reported
 - `sync` stops, with the file and line, when a line `@file.md` in the instructions names a file the pack does not have. For a file in the agent's own folder write the full path, such as `@~/.claude/extra.md`. Every `.md` file in the `instructions/` folder is used, not only `AGENTS.md`
 - An unknown option is named in the error, a mistyped command gets a suggestion, and an unknown upstream lists the registered ones
+- Agents share one copy of a skill, and get their own only when something in it has to differ. On a profile with one large skill the generated folder went from 403 MB to 28 MB, and a `sync` takes about a third of the time
+- Commands start faster, and `agents drift` no longer copies every skill to compare it
+- Agent settings are written in one step, so a running agent never reads half a file
 - `doctor` shows real paths, and fails when a built profile has no record of its installed links
 - Values that look like secrets are masked in `profile show`, `list mcps` and `agents inventory`
 
@@ -32,6 +35,8 @@ Fixes
 - `doctor` reported Claude Code MCP servers with a slash in their name as missing
 - A pasted URL such as `.../tree/feature/x/skills/foo` took only `feature` as the branch. The repository's branches and tags decide where the name ends now, and an error about a missing ref names `--ref` and `--root`
 - Lists and search showed `>` or `|` as the description of a skill that writes it as a YAML block, and left escapes in quoted ones
+- On Windows, an upstream with a very long file path could leave a skill incomplete without an error
+- `profile set-skill` and `list skills` failed when a pack kept skills inside a group folder
 - A source path starting with `~` failed when neither `HOME` nor `USERPROFILE` was set
 
 ## 1.4.2
