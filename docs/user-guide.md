@@ -57,7 +57,7 @@ skills-sync init --from <you>/agent-setup
 Any git address works in place of `<you>/agent-setup`, and so does a folder. Later, `git pull` in the workspace and `skills-sync sync` bring in new changes.
 
 - The restore shows the commands of every hook and MCP server, and the files on that computer that the instructions name, and asks before it installs them. Without a terminal, add `--yes`
-- `skills-sync init` writes a `.gitignore` that leaves out what belongs to one computer, and a `.gitattributes` that keeps line endings as they are. It also names MCP servers with what looks like a plain secret. Take those values out before you push
+- `skills-sync init` writes a `.gitignore` that leaves out what belongs to one computer, and a `.gitattributes` that keeps line endings as they are. It also names MCP servers with what looks like a plain secret. Write [`${NAME}`](#mcp-servers-that-need-a-login) for those values before you push
 - A source that is a local folder is not part of the workspace. The restore names those that the other computer does not have. Copy them there, then run `skills-sync sync`
 - If your dotfiles repository has the workspace in a subfolder, clone it and pass that folder to `--from`
 
