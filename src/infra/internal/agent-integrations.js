@@ -390,6 +390,8 @@ function normalizeInstructionsSection(entry) {
   return {
     kind: INSTRUCTIONS_KIND_VALUES.has(kindCandidate) ? kindCandidate : "unsupported",
     supportVersion: Number.isInteger(section.supportVersion) ? section.supportVersion : 1,
+    followsIncludes: section.followsIncludes === true,
+    ...(section.sizeLimit ? { sizeLimit: section.sizeLimit } : {}),
     targets: Object.fromEntries(
       SUPPORTED_OS_NAMES.map((osName) => [
         osName,
@@ -467,6 +469,8 @@ export function normalizeAgentIntegrationEntry(entry) {
     mcpKind: authored.mcp.kind,
     hookKind: authored.hooks.kind,
     instructionsKind: authored.instructions.kind,
+    instructionsFollowsIncludes: authored.instructions.followsIncludes,
+    instructionsSizeLimit: authored.instructions.sizeLimit ?? null,
     support: {
       skills: authored.skills.support,
       commands: authored.commands.support,

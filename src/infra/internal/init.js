@@ -49,7 +49,7 @@ function getScaffoldFiles(localRoot, profileName) {
         "- `packs/<name>/mcp/servers.json`",
         "- `packs/<name>/commands/commands.json`",
         "- `packs/<name>/hooks/hooks.json`",
-        "- optional `packs/<name>/instructions/AGENTS.md` (global agent instructions; absent = untouched)",
+        "- optional `packs/<name>/instructions/*.md` (global agent instructions, AGENTS.md first; absent = untouched)",
         "- optional `profiles/<name>.json`",
         "",
         "Workflow:",

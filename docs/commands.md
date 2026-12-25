@@ -70,6 +70,7 @@ When TTY features are unavailable, use normal CLI commands directly instead of s
 - `profile remove-mcp [name] [server] [--no-sync]`
 - `profile set-skill [name] [skill] [--enable | --disable] [--agents <ids> | --all-agents] [--manual | --auto | --default-invocation] [--no-sync]`
 - `profile set-mcp [name] [server] [--enable | --disable] [--agents <ids> | --all-agents] [--no-sync]`
+- `profile set-include <path> --enable | --disable [--profile <name>] [--no-sync]`
 - `profile export [name] [--output <path>]`
 - `profile import [name] [--input <path>] [--replace] [--no-sync]`
 - `profile add-upstream [id] [--source <locator>] [--repo <url>] [--provider auto|git|local-path] [--root <path>] [--default-ref <ref>] [--type git]`
@@ -91,7 +92,7 @@ Notes:
 - `profile inspect` reads only the lock, so `Stale Imports` says `not checked` (`null` in JSON). `--check` asks each source, flags skills whose files differ upstream as `stale` and skills it cannot read there as `unavailable`, and changes nothing
 - `profile refresh` reports a skill as `changed` only when its files differ, not when its repository has newer commits. The lock holds one pin for each upstream and ref, so a refresh moves every skill imported from that ref together, including ones `--path` did not name. If one of them is gone upstream or is pinned, the pin stays and the changed skills are reported as `held`. Any `error` row exits 1
 - these commands sync automatically unless `--no-sync` is passed:
-  `profile add-skill`, `profile remove-skill`, `profile add-command`, `profile remove-command`, `profile add-hook`, `profile remove-hook`, `profile add-mcp`, `profile remove-mcp`, `profile set-skill`, `profile set-mcp`, `profile refresh`, `profile import`
+  `profile add-skill`, `profile remove-skill`, `profile add-command`, `profile remove-command`, `profile add-hook`, `profile remove-hook`, `profile add-mcp`, `profile remove-mcp`, `profile set-skill`, `profile set-mcp`, `profile set-include`, `profile refresh`, `profile import`
 
 ## Upstream
 

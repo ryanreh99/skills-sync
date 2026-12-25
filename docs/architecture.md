@@ -34,7 +34,7 @@ The workspace root stores user-authored and workspace-owned inputs:
 - `workspace/packs/<profile>/sources.json`
 - `workspace/packs/<profile>/commands/commands.json`
 - `workspace/packs/<profile>/hooks/hooks.json`
-- `workspace/packs/<profile>/instructions/AGENTS.md` (optional)
+- `workspace/packs/<profile>/instructions/*.md` (optional)
 - `workspace/packs/<profile>/mcp/servers.json`
 - `workspace/skills-sync.manifest.json`
 
@@ -63,6 +63,7 @@ The authoritative common artifact is:
 - `~/.skills-sync/internal/common/commands.json`
 - `~/.skills-sync/internal/common/hooks.json`
 - `~/.skills-sync/internal/common/mcp.json`
+- `~/.skills-sync/internal/common/instructions/AGENTS.md`, and `expanded.md` when agents that follow no includes get another text
 
 Per-agent projections are written beside it:
 
@@ -138,6 +139,12 @@ Within that layout, the main control points remain:
   Which agents receive a skill or MCP server, and whether agents may start a skill on their own.
 - `src/infra/internal/skill-invocation.js`
   Translation of "run only when asked" into each agent's format.
+- `src/infra/internal/instruction-files.js`
+  Assembles the global instructions from the packs' `instructions/` folders and resolves `@path.md` lines.
+- `src/infra/internal/instructions.js`
+  Writes the assembled instructions into the runtime bundle and each agent's own file, and compares them.
+- `src/infra/internal/instructions-view.js`
+  `list instructions` and `profile set-include`.
 - `src/infra/internal/agent-edits.js`
   Finds files changed inside synced agent folders and saves them before the runtime is replaced.
 - `src/domain/doctor/skill-health.js`

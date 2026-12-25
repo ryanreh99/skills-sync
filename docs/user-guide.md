@@ -170,6 +170,33 @@ skills-sync profile set-mcp github --agents claude
 
 Skill settings live in the pack's `skills.json`, apart from the skills, so imported skills are not modified. Server settings are the `enabled` and `targets` fields in `mcp/servers.json`. A profile that extends another can override either. Exports carry both.
 
+## Global Instructions
+
+`sync` assembles the `.md` files in the pack's `instructions/` folder and copies the result to each agent's global instructions file. `skills-sync list instructions` shows the files, the lines that include another file, and the size for each agent.
+
+- `AGENTS.md` comes first, then the others in name order, with a blank line between them. Blank and hidden files and subfolders are left out
+- In a profile that extends another, a file replaces the parent's file of the same name, and the parent's other files are inherited. To add to the parent's rules, give the new file its own name
+
+**Includes.** A line that holds only `@path/to/file.md` includes that file. Write a space in a path as `\ `. Lines in fenced code or HTML comments, and `@path` inside a sentence, are left alone.
+
+| The line names | What agents get |
+| --- | --- |
+| a file in the pack: `@style.md`, `@parts/git.md` | Its text, in place of the line. The path starts at the file that has the line, and would break in the agent's own folder |
+| a file outside the pack: `@~/notes/global.md`, `@C:/notes/global.md` | The line. Claude Code reads the file itself in every session. The other agents do not follow such a line |
+| the same, after `profile set-include` | Its text for the agents that do not follow the line. Claude Code keeps the line, so nothing reaches it twice |
+
+```bash
+skills-sync profile set-include ~/notes/global.md --enable
+skills-sync profile set-include ~/notes/global.md --disable
+```
+
+- An enabled file is read again by each `sync`, and `agents drift` reports agents that have an older text. Lines in it that name other files are not followed until you enable those paths too
+- Enabled paths are kept in the pack's `instructions/includes.json`, which exports leave out, so a profile from somebody else cannot make `sync` copy your files. Enable them again after an import. Claude Code follows such a line in any profile, so read an imported profile's instructions first
+- A file that is included is not added a second time in name order. Put files that are only included in a subfolder
+- `sync` stops before it changes anything when an included file is missing, when files include each other in a circle, or when a relative path leaves the pack, and names the file and line. To leave a relative path of your agent's own folder to the agent, write it in full: `@~/.claude/extra.md`
+
+Codex documents a limit of 32 KiB for the instruction files it combines. `sync` and `list instructions` warn when the global text alone is over it. If you raise `project_doc_max_bytes` in `~/.codex/config.toml`, that value counts.
+
 ## Your Own Files In Agent Folders
 
 `sync` installs skills and commands one by one into the agent's real folder and leaves everything else in it alone.
@@ -230,6 +257,7 @@ Important workspace files:
 - `workspace/skills-sync.lock.json`: resolved imported-source state, revisions, content digests, projection metadata, refresh metadata, and eval state
 - `workspace/skills-sync.manifest.json`: exported workspace config for restore or reconcile workflows, plus lock pins when exported with `--include-lock`
 - `workspace/state/active-profile.json`: current synced runtime state used by `unlink` and drift checks
+- `workspace/packs/<profile>/instructions/includes.json`: files outside the pack whose text is sent to agents, written by `profile set-include`
 - `workspace/packs/<profile>/skills.json`: which agents get which skill, written by `profile set-skill`
 - `workspace/backups/`: skills and commands that were edited inside an agent's folder, saved before `sync` replaced them
 

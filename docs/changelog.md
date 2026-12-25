@@ -8,10 +8,14 @@ Features
 - `doctor --skills` reports skills that will not load, descriptions that are missing, too long or misread as YAML, skills so long that Claude Code drops their last sections after summarizing a chat, and settings some agents ignore. `sync` prints the serious ones
 - `sync` names the imported skills it changed, and new skills in a local source folder that the profile does not have
 - `profile new-skill --description`
+- Global instructions can be split over several `.md` files in the pack's `instructions/` folder, and a line `@style.md` is replaced by that file for every agent. A child profile replaces its parent's instructions file by file
+- `profile set-include` sends the text of a file outside the pack, such as `@~/notes/global.md`, to agents that do not follow such a line. Without it the line is passed on as it is
+- `list instructions` shows the files, their includes and the size for each agent. `sync` warns when the text for Codex is over its documented limit
 
 Changes
 - Skills and commands are installed one by one into the agent's real folder instead of replacing the folder with one link. The first sync converts existing installs and moves skills and commands you created there back as real files
 - `sync` works when an agent already has its own skills or commands. One with the same name as the profile's stays, and is reported
+- `sync` stops, with the file and line, when a line `@file.md` in the instructions names a file the pack does not have. For a file in the agent's own folder write the full path, such as `@~/.claude/extra.md`. Every `.md` file in the `instructions/` folder is used, not only `AGENTS.md`
 - An unknown option is named in the error, a mistyped command gets a suggestion, and an unknown upstream lists the registered ones
 - `doctor` shows real paths, and fails when a built profile has no record of its installed links
 - Values that look like secrets are masked in `profile show`, `list mcps` and `agents inventory`

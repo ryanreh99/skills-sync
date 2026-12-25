@@ -158,6 +158,10 @@
   "instructions": {
     "kind": "markdown-file",
     "supportVersion": 1,
+    "sizeLimit": {
+      "bytes": 32768,
+      "setting": "project_doc_max_bytes"
+    },
     "targets": {
       "windows": {
         "file": "%USERPROFILE%\\.codex\\AGENTS.md"
