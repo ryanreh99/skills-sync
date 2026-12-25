@@ -30,6 +30,9 @@ Changes
 - Agents share one copy of a skill, and get their own only when something in it has to differ. On a profile with one large skill the generated folder went from 403 MB to 28 MB, and a `sync` takes about a third of the time
 - Commands start faster, because each one loads only the code it uses, and `agents drift` no longer copies every skill to compare it
 - Agent settings are written in one step, so a running agent never reads half a file
+- `sync --dry-run` lists by name what would be created, updated, removed, kept and saved, instead of a count per agent. `unlink --dry-run` does the same
+- `sync` changes only what differs. It used to remove and make again every link, command file and MCP entry
+- A second command that changes the agents' files waits for the first one, and names it when that takes long. Two at the same time used to fail
 - Exit code 1 now only means that a command found something, such as drift or a failed check. A command that fails exits 2; it used to exit 1 as well, so a script that tests for 1 to catch failures needs 2
 - An unknown option is named in the error, a mistyped command or option gets a suggestion, and an unknown upstream lists the registered ones
 - `doctor` shows real paths, and fails when a built profile has no record of its installed links
@@ -42,7 +45,11 @@ Fixes
 - A lock file, manifest or pack file from a newer version now asks for an upgrade instead of showing a schema error
 - A git ref or address that starts with a dash was read by git as an option, and git errors could show the password in an address
 - Skills created or edited inside an agent's skills folder were deleted by the next `sync`. Edits are saved to `workspace/backups/` first
-- A `sync` that failed after it had removed the old links left agents without skills, commands and MCP servers. Everything is put back now
+- A `sync` that failed after it had removed the old links left agents without skills, commands and MCP servers. Everything is put back now, also after a first `sync`, after Ctrl+C, and by the next command when the process was killed
+- A `sync` that found one broken settings file had changed the others already. It reads all of them first, and names every one that is broken
+- `sync --dry-run` took files that `sync` had placed for your own, and did not mention what would be removed
+- A damaged record of installed links was read as an empty one, so everything in it counted as your own from then on. Commands stop and name the file
+- On Windows, `sync` waited for up to two minutes while an agent watched a synced folder
 - `scripts/` was removed from skills for Cursor, Copilot CLI and Gemini CLI, and `helpers/` for every agent
 - Codex rejected commands synced as skills, and Codex and Gemini CLI rejected skills made with `profile new-skill`, because they had no description
 - Timeouts, tool lists, approvals and other settings of an MCP server were lost when the profile had a server of the same name. They stay when both entries start the same command or reach the same address

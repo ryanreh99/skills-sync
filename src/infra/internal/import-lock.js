@@ -182,6 +182,12 @@ export async function loadImportLock() {
   };
 }
 
+export function formatImportLock(lockDocument) {
+  const normalized = normalizeLockDocument(lockDocument);
+  sortImportLock(normalized);
+  return `${JSON.stringify(normalized, null, 2)}\n`;
+}
+
 export async function saveImportLock(lockState) {
   lockState.lock = normalizeLockDocument(lockState.lock);
   sortImportLock(lockState.lock);

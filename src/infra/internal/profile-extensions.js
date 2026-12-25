@@ -1,7 +1,7 @@
 import fs from "fs-extra";
 import path from "node:path";
 import { buildProfile } from "./build.js";
-import { cmdApply } from "./bindings.js";
+import { syncProfile } from "./bindings.js";
 import { loadImportLock, saveImportLock, upsertImportRecord } from "./import-lock.js";
 import { getAgentRegistryById } from "./agent-registry.js";
 import { buildProfileInventory } from "./inventory.js";
@@ -109,16 +109,13 @@ function toRefreshRow(row) {
   };
 }
 
-function upsertRefreshedImport(lock, profileName, upstream, { entry, record, status, nextRevision, nextHash, materialized }) {
-  const now = new Date().toISOString();
-  const installedAt = record?.installedAt ?? now;
+function upsertRefreshedImport(lock, profileName, upstream, { entry, record, nextRevision, nextHash, materialized }) {
   upsertImportRecord(lock, {
     profile: profileName,
     upstream: entry.upstreamId,
     selectionPath: entry.selectionPath,
     destRelative: entry.destRelative,
     capabilities: materialized.capabilities,
-    materializedAgents: record?.materializedAgents ?? [],
     source: {
       provider: upstream.provider,
       originalInput: upstream.originalInput ?? (upstream.provider === "local-path" ? upstream.path : upstream.repo),
@@ -132,11 +129,8 @@ function upsertRefreshedImport(lock, profileName, upstream, { entry, record, sta
       latestRevision: nextRevision
     },
     digests: { contentSha256: nextHash },
-    projection: {
-      adapters: record?.projection?.adapters ?? {},
-      materializedAgents: record?.materializedAgents ?? []
-    },
-    refresh: { installedAt, lastRefreshedAt: now, lastOutcome: status, changed: status === "changed" },
+    projection: { adapters: record?.projection?.adapters ?? {} },
+    refresh: { installedAt: record?.installedAt ?? new Date().toISOString() },
     eval: { status: record?.eval?.status ?? "pending", updatedAt: record?.eval?.updatedAt ?? null }
   });
 }
@@ -332,10 +326,7 @@ export async function cmdProfileRefresh({
     await saveImportLock(lockState);
   }
   if (!dryRun && changed && (build === true || apply === true)) {
-    await buildProfile(profileName, { lockMode: "write" });
-    if (apply === true) {
-      await cmdApply(profileName);
-    }
+    await (apply === true ? syncProfile(profileName) : buildProfile(profileName, { lockMode: "write" }));
   }
 
   const summary = summarizeRefreshRows(rows);

@@ -20,7 +20,12 @@ import { createEmptyImportLock } from "../../src/infra/internal/import-lock.js";
 import { normalizeMcpManifest } from "../../src/infra/internal/config.js";
 import { createSourceIdentity, normalizeSourceInput, inferUpstreamIdFromSourceDescriptor } from "../../src/infra/internal/source-normalization.js";
 import { buildCommandProjection } from "../../src/infra/internal/commands.js";
-import { prepareStagedDirectory, commitStagedDirectory } from "../../src/infra/internal/runtime-swap.js";
+import {
+  commitStagedDirectory,
+  prepareStagedDirectory,
+  restorePreviousDirectory,
+  swapStagedDirectory
+} from "../../src/infra/internal/runtime-swap.js";
 import { applyManagedHookConfigForAgent, buildHookProjection, removeManagedHookConfig } from "../../src/infra/internal/hook-config.js";
 import { detectAgentInstall } from "../../src/infra/internal/agent-detection.js";
 import {
@@ -1808,9 +1813,16 @@ test("instructions surface: resolveEffectiveInstructions treats absent or blank 
 });
 
 test("instructions surface: apply copies, backs up unmanaged files, detects drift, and unlink restores backups", async () => {
-  const { applyManagedInstructionsFile, removeManagedInstructionsFile, inspectInstructionsBinding } = await import(
+  const { planInstructionsFile, planInstructionsRemoval, inspectInstructionsBinding } = await import(
     "../../src/infra/internal/instructions.js"
   );
+  const { performChanges } = await import("../../src/infra/internal/undo-log.js");
+  const carryOut = async (plan) => {
+    await performChanges(plan.changes);
+    return plan;
+  };
+  const applyManagedInstructionsFile = async (options) => carryOut(await planInstructionsFile(options));
+  const removeManagedInstructionsFile = async (binding) => carryOut(await planInstructionsRemoval(binding));
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-instructions-apply-"));
   const bindingFrom = (targetPath, result) => ({
     tool: "claude",
@@ -1848,7 +1860,7 @@ test("instructions surface: apply copies, backs up unmanaged files, detects drif
     const userTarget = path.join(root, "user", "CLAUDE.md");
     await fs.mkdir(path.dirname(userTarget), { recursive: true });
     await fs.writeFile(userTarget, "my own notes\n", "utf8");
-    const dryRun = await applyManagedInstructionsFile({ sourceContent: "# managed\n", targetPath: userTarget, dryRun: true });
+    const dryRun = await planInstructionsFile({ sourceContent: "# managed\n", targetPath: userTarget });
     assert.equal(dryRun.action, "backup-replace");
     assert.equal(await fs.readFile(userTarget, "utf8"), "my own notes\n");
     const replaced = await applyManagedInstructionsFile({ sourceContent: "# managed\n", targetPath: userTarget });
@@ -2405,6 +2417,15 @@ test("a staged directory replaces its target even when Windows refuses to rename
       }
       await fs.rename(from, to);
     };
+    const { mtimeMs } = await fs.stat(path.join(target, "old.txt"));
+    await swapStagedDirectory(target, { rename: refuseLiveRename });
+    assert.deepEqual(await fs.readdir(target), ["new.txt"]);
+    await restorePreviousDirectory(target);
+    assert.deepEqual(await fs.readdir(target), ["old.txt"], "the earlier folder should be there to go back to.");
+    if (process.platform === "win32") {
+      assert.equal((await fs.stat(path.join(target, "old.txt"))).mtimeMs, mtimeMs, "file times tell the user's edits apart, so a copy keeps them.");
+    }
+    await fs.writeFile(path.join(await prepareStagedDirectory(target), "new.txt"), "new", "utf8");
     await commitStagedDirectory(target, { rename: refuseLiveRename });
     assert.deepEqual(await fs.readdir(target), ["new.txt"]);
     assert.deepEqual(await fs.readdir(root), ["internal"]);

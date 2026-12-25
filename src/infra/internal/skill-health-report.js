@@ -3,7 +3,7 @@ import path from "node:path";
 import { SKILL_LIMITS, checkSkill } from "../../domain/doctor/skill-health.js";
 import { discoverBundledSkills } from "./adapters/common.js";
 import { loadAgentIntegrations } from "./agent-integrations.js";
-import { getStatePath } from "./bindings.js";
+import { readAppliedState } from "./applied-state.js";
 import { loadEffectiveTargets } from "./config.js";
 import { RUNTIME_INTERNAL_ROOT, detectOsName, expandTargetPath, logWarn } from "./core.js";
 import { isManualOnlyMarkdown } from "./skill-invocation.js";
@@ -28,7 +28,7 @@ export async function buildSkillHealthReport() {
   }
   const settings = await fs.readJson(path.join(commonRoot, "skill-settings.json")).catch(() => null);
   const integrations = await loadAgentIntegrations();
-  const state = await fs.readJson(await getStatePath()).catch(() => null);
+  const state = await readAppliedState();
   const managed = new Set((state?.bindings ?? []).map((binding) => binding.tool));
   const agentIds = integrations.map((item) => item.id).filter((id) => managed.size === 0 || managed.has(id));
   const agentsWithoutManualOnly = integrations.filter((item) => item.support?.skills?.manualOnly === "none").map((item) => item.id);

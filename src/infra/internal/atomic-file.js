@@ -3,19 +3,37 @@
 import crypto from "node:crypto";
 import fs from "fs-extra";
 import path from "node:path";
-import { isBusyError, withRetries } from "./runtime-swap.js";
+import { isBusyError, renamePath, withRetries } from "./runtime-swap.js";
 
-const RENAME_ATTEMPTS = 6; // Windows refuses a rename for a moment while a scanner or editor holds the file.
+// Windows refuses a rename while a scanner, an editor or a reading agent holds the file, mostly for some
+// milliseconds at a time. So: many short waits, 2 s in all.
+const RENAME_ATTEMPTS = 40;
+const RENAME_PAUSE_MS = 50;
 
-/** Returns true when the file was written, false when it already held this content. */
-export async function writeFileAtomic(filePath, content) {
-  // People keep agent settings as links into a dotfiles folder; replacing the link would cut that tie.
-  const targetPath = await fs.realpath(filePath).catch((error) => {
+/**
+ * The file that a write to filePath reaches. People keep agent settings as links into a dotfiles folder;
+ * replacing the link would cut that tie, also when the file it points at is still to be made.
+ */
+export async function resolveWrittenPath(filePath) {
+  try {
+    return await fs.realpath(filePath);
+  } catch (error) {
+    if (error.code !== "ENOENT") {
+      throw error;
+    }
+  }
+  const linkTarget = await fs.readlink(filePath).catch((error) => {
     if (error.code === "ENOENT") {
-      return filePath;
+      return null;
     }
     throw error;
   });
+  return linkTarget === null ? filePath : resolveWrittenPath(path.resolve(path.dirname(filePath), linkTarget));
+}
+
+/** Returns true when the file was written, false when it already held this content. */
+export async function writeFileAtomic(filePath, content, { mode } = {}) {
+  const targetPath = await resolveWrittenPath(filePath);
   const current = await fs.stat(targetPath).catch((error) => {
     if (error.code === "ENOENT") {
       return null;
@@ -29,8 +47,8 @@ export async function writeFileAtomic(filePath, content) {
   await fs.ensureDir(path.dirname(targetPath));
   const temporaryPath = `${targetPath}.${process.pid}-${crypto.randomBytes(4).toString("hex")}.tmp`;
   try {
-    await fs.writeFile(temporaryPath, content, { mode: current?.mode });
-    await withRetries(RENAME_ATTEMPTS, () => fs.rename(temporaryPath, targetPath));
+    await fs.writeFile(temporaryPath, content, { mode: mode ?? current?.mode });
+    await withRetries(RENAME_ATTEMPTS, () => renamePath(temporaryPath, targetPath), () => RENAME_PAUSE_MS);
   } catch (error) {
     await fs.rm(temporaryPath, { force: true });
     if (!isBusyError(error) || !current) {
@@ -40,4 +58,19 @@ export async function writeFileAtomic(filePath, content) {
     await fs.writeFile(targetPath, content);
   }
   return true;
+}
+
+/** Removes the half-written copies that process `pid` left beside filePath when it was stopped. */
+export async function removeLeftoverCopies(filePath, pid) {
+  const targetPath = await resolveWrittenPath(filePath);
+  const prefix = `${path.basename(targetPath)}.${pid}-`;
+  const names = await fs.readdir(path.dirname(targetPath)).catch((error) => {
+    if (error.code === "ENOENT") {
+      return [];
+    }
+    throw error;
+  });
+  for (const name of names.filter((item) => item.startsWith(prefix) && item.endsWith(".tmp"))) {
+    await fs.rm(path.join(path.dirname(targetPath), name), { force: true });
+  }
 }

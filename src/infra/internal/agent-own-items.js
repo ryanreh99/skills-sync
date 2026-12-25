@@ -4,7 +4,7 @@
 import fs from "fs-extra";
 import path from "node:path";
 import { loadAgentIntegrations } from "./agent-integrations.js";
-import { getStatePath } from "./bindings.js";
+import { readAppliedState } from "./applied-state.js";
 import { collectLocalSkillEntries } from "./bundle.js";
 import { commandNameFromPath, readCommandFile } from "./command-files.js";
 import { loadEffectiveTargets } from "./config.js";
@@ -16,7 +16,6 @@ import {
   expandTargetPath,
   isInsidePath,
   pathsEqual,
-  readJsonFile,
   resolveLinkTarget
 } from "./core.js";
 import { isGitMetadata } from "./digest.js";
@@ -269,8 +268,7 @@ function describeTaken({ kind }, existing) {
 
 /** Every link and file that skills-sync itself placed, for all agents. */
 export async function loadManagedBindings() {
-  const statePath = await getStatePath();
-  return (await fs.pathExists(statePath)) ? ((await readJsonFile(statePath)).bindings ?? []) : [];
+  return (await readAppliedState())?.bindings ?? [];
 }
 
 /**

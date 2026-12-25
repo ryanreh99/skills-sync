@@ -26,11 +26,11 @@ A new agent format then touches one JSON file and one adapter, not your profile.
 
 1. **Resolve.** Read the profile and the profiles it extends, and put its instruction files together. Each import from git becomes a commit: the one in the lock, or, without one, the newest of its ref, which is then written to the lock.
 2. **Build** into `internal.next`, beside the live runtime. The bundle comes first, then each agent's adapter. A skill that an agent takes as it is has one copy, in the bundle; only a skill that has to change gets a copy for that agent.
-3. **Swap.** Save files that were edited in the live runtime since the last sync, rename the new folder into place, write the lock.
-4. **Apply.** Remember every installed link and managed file, remove them, and install the new ones: skills are linked one by one into the agent's real folder, command files are copied, and MCP servers and hooks go into the managed part of the agent's config, and the instructions into the agent's own file. Agents that are not installed are skipped.
+3. **Plan.** Read the state and every agent's files, and work out each change without making one. A settings file that cannot be read stops the sync here, and all of them are named together.
+4. **Install.** Save files that were edited in the live runtime since the last sync, rename the new folder into place, then make the planned changes: skills are linked one by one into the agent's real folder, command files are copied, and MCP servers and hooks go into the managed part of the agent's config, and the instructions into the agent's own file. Agents that are not installed are skipped. The state and the lock come last, and then the earlier runtime is deleted.
 5. **Check** the skills and print what would keep an agent from loading one.
 
-A dry run builds into a temporary folder, skips step 3, and prints what step 4 would do. `unlink` is step 4 without the new half: it removes what the state file lists and nothing else.
+A dry run builds into a temporary folder and prints the plan of step 3. `unlink` is the same plan and installation without a new half: it removes what the state file lists and nothing else.
 
 ## Where the code is
 
@@ -40,7 +40,8 @@ Each layer imports only from itself and from the layers below it. ESLint refuses
   - `cli/program.js` builds the Commander program, the only list of commands and options. Each file in `cli/commands/` adds one group and loads the code behind a command when it runs. The shell's completion and Explorer, the check for mistyped names and the test of [commands.md](commands.md) read that program.
   - `cli/run-cli.js` prints errors and picks the exit code. `presenters/` turns results into text or JSON. `shell/` is the full-screen shell, which runs each command in a process of its own.
 - `src/app/use-cases/`: sync, doctor, detect, search and `init --from`, from start to result, without printing.
-- `src/infra/internal/`: files, git and agent formats. The main ones are `upstreams.js` (sources and pins), `build.js` and `bundle.js` (the runtime), `bindings.js` (apply, unlink, put back), `mcp-config.js` and `hook-config.js` (the managed part of a config file) and `inventory.js` (what a profile and the agents hold).
+- `src/infra/internal/`: files, git and agent formats. The main ones are `upstreams.js` (sources and pins), `build.js` and `bundle.js` (the runtime), `bindings.js` (sync, apply and unlink), `mcp-config.js` and `hook-config.js` (the managed part of a config file) and `inventory.js` (what a profile and the agents hold).
+  - `sync-plan.js` works out what a sync or an unlink will do; a real run and a dry run share it. `undo-log.js` has the table of changes a sync can make, each with what is noted before it and how it is taken back. `sync-lock.js` lets one command at a time do that. `applied-state.js` reads and writes the state.
   - `mcp-agent-format.js` knows how each agent writes an MCP server, its headers and its environment references. `codex-toml.js` is the one reader and writer of the servers in Codex's `config.toml`.
   - `pack-files.js` has the one table of what a pack holds. New packs, loading, exports and imports are driven from it, so a part added there works everywhere.
   - `instruction-files.js` puts the pack's `instructions/*.md` together and resolves lines like `@style.md`; `instructions.js` writes the result for each agent.
@@ -54,7 +55,10 @@ Each layer imports only from itself and from the layers below it. ESLint refuses
 
 - **What is yours stays.** A skill or command of yours with the same name as the profile's is kept and reported. An MCP server or setting that the profile does not have is not touched.
 - **Nothing is replaced by something incomplete.** The runtime is swapped as a whole. Files that an agent or you may be reading are written with `writeFileAtomic`: the old content or the new, never half.
-- **A failed sync puts things back.** Before step 4 removes a link or changes a file, it remembers it.
+- **A sync does all of its work or none.** Each change of step 4 is written to `unfinished-sync.jsonl` before it is made, with what was there. When one fails, they are taken back, the last one first. When the process was stopped, the next command does that. Deleting the log is what makes a sync final.
+- **One at a time.** The folder `sync.lock` names the process that changes the runtime and the agents' files. The next one waits, and takes over when that process is gone.
+- **An agent keeps what it writes meanwhile.** Settings that changed after the plan are planned again. Undoing a sync takes only the profile's entries out of a file that another program has written to since.
+- **A damaged state is not an empty one.** What is not in the state counts as the user's, so a state that cannot be read stops every command that needs it.
 - **Edits are saved first.** Agents reach the runtime through links, so an edit in an agent's folder lands there, and the next build would drop it.
 - **Say what was not done.** What an agent does not support is reported, not left out silently. `agents drift` compares the profile with what is really installed.
 - **A finding is not a failure.** Exit code 1 means the command found something, 2 that it could not do its work. Errors are told apart by the classes in `src/shared/errors.js`, never by their text.
@@ -63,8 +67,6 @@ Each layer imports only from itself and from the layers below it. ESLint refuses
 
 ## Known limits
 
-- If step 4 fails, links and config files are put back, but they lead to the new runtime, so skills already have their new content.
-- Two syncs at the same time are not kept apart.
 - The lock holds one pin for each source and ref. Skills from the same ref move together.
 - Local folders are copied as they are at that moment; they have no pin.
 - Command files are copies, because Windows needs elevation to link a file. After a change in the profile they are out of date until the next sync.

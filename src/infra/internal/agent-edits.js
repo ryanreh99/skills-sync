@@ -201,15 +201,26 @@ async function findNextFile(nextRoot, integration, edit) {
   return path.join(surfaceRoot, fromPosix(edit.file));
 }
 
-/**
- * Copies edited and added files out of the live runtime before nextRoot replaces it. A file that the
- * new runtime holds with the same content needs no copy. Skills and commands the user created are
- * noted for restoreOwnAgentFiles.
- */
-export async function preserveAgentEdits(liveRoot, nextRoot) {
-  if (!(await fs.pathExists(liveRoot))) {
-    return null;
+async function readPendingItems() {
+  try {
+    return (await fs.readJson(pendingPath())).items ?? [];
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      return [];
+    }
+    throw new Error(
+      `The list of your own skills to put back is damaged: ${pendingPath()} (${error.message}). ` +
+        `They are in ${path.join(LOCAL_OVERRIDES_ROOT, "backups")}. Copy them back, then delete the file.`
+    );
   }
+}
+
+/**
+ * Works out how to save the edited and added files of the live runtime before nextRoot replaces it, or
+ * returns null when there are none. A file that the new runtime holds with the same content needs no
+ * copy. Skills and commands the user created are noted for restoreOwnAgentFiles.
+ */
+export async function planAgentEditsBackup(liveRoot, nextRoot) {
   const integrationsById = new Map((await loadAgentIntegrations()).map((item) => [item.id, item]));
   const edits = [];
   for (const edit of await findAgentEdits(liveRoot)) {
@@ -229,34 +240,33 @@ export async function preserveAgentEdits(liveRoot, nextRoot) {
     backupRoot = `${base}-${suffix}`;
   }
   const backupPathOf = (item, relativePath) => path.join(backupRoot, item.agent, item.surface, fromPosix(relativePath));
-  for (const edit of edits) {
-    await fs.copy(edit.absolutePath, backupPathOf(edit, edit.file));
-  }
+  const changes = edits.map((edit) => ({ kind: "copy", from: edit.absolutePath, path: backupPathOf(edit, edit.file) }));
 
   const own = collectOwnItems(edits).map((item) => ({ ...item, backupPath: backupPathOf(item, item.relativePath) }));
   if (own.length > 0) {
-    const pending = await fs.readJson(pendingPath()).catch(() => ({ items: [] }));
-    await writeJsonFile(pendingPath(), { schemaVersion: 1, items: [...(pending.items ?? []), ...own] });
+    const items = [...(await readPendingItems()), ...own];
+    changes.push({ kind: "write", path: pendingPath(), content: `${JSON.stringify({ schemaVersion: 1, items }, null, 2)}\n` });
   }
 
   const isOwn = (edit) =>
     own.some((item) => item.agent === edit.agent && item.surface === edit.surface && (edit.file === item.relativePath || edit.file.startsWith(`${item.relativePath}/`)));
-  const changed = edits.filter((edit) => !isOwn(edit));
-  if (changed.length > 0) {
+  return { backupRoot, edits, own, replaced: edits.filter((edit) => !isOwn(edit)), changes };
+}
+
+export function warnAboutSavedEdits(backup) {
+  if (backup && backup.replaced.length > 0) {
     logWarn(
-      `Files changed inside synced agent folders were replaced by the profile's version. Saved to ${backupRoot}:\n` +
-        describeAgentEdits(changed).map((line) => `  ${line}`).join("\n") +
+      `Files changed inside synced agent folders were replaced by the profile's version. Saved to ${backup.backupRoot}:\n` +
+        describeAgentEdits(backup.replaced).map((line) => `  ${line}`).join("\n") +
         "\nTo keep a change, make it in the skill's source."
     );
   }
-  return { backupRoot, edits, own };
 }
 
 /** Puts skills and commands the user created back into the agent's folder, now as real files. */
-export async function restoreOwnAgentFiles(effectiveTargets) {
-  const document = await fs.readJson(pendingPath()).catch(() => null);
+export async function restoreOwnAgentFiles(effectiveTargets, make) {
   const osName = detectOsName();
-  for (const item of Array.isArray(document?.items) ? document.items : []) {
+  for (const item of await readPendingItems()) {
     const target = effectiveTargets[item.agent] ?? {};
     const rawRoot = item.surface === "commands" ? target.commandsDir : target.skillsDir;
     if (typeof rawRoot !== "string" || rawRoot.trim().length === 0 || !(await fs.pathExists(item.backupPath))) {
@@ -267,19 +277,10 @@ export async function restoreOwnAgentFiles(effectiveTargets) {
       logWarn(`Your own ${item.agent} ${item.surface === "commands" ? "command" : "skill"} '${item.name}' was saved to ${item.backupPath}, because ${targetPath} is taken.`);
       continue;
     }
-    await fs.copy(item.backupPath, targetPath);
+    await make([{ kind: "copy", from: item.backupPath, path: targetPath }]);
     logInfo(`Kept your own ${item.agent} ${item.surface === "commands" ? "command" : "skill"} '${item.name}' at ${targetPath}.`);
   }
-  await fs.remove(pendingPath());
-}
-
-/** Moves a file the user edited out of the way of the managed copy and returns where it went. */
-export async function setAsideEditedFile(filePath) {
-  const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
-  let backupPath = `${filePath}.skills-sync-backup-${stamp}`;
-  for (let suffix = 2; await fs.pathExists(backupPath); suffix += 1) {
-    backupPath = `${filePath}.skills-sync-backup-${stamp}-${suffix}`;
+  if (await fs.pathExists(pendingPath())) {
+    await make([{ kind: "removeFile", path: pendingPath() }]);
   }
-  await fs.move(filePath, backupPath);
-  return backupPath;
 }

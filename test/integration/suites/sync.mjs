@@ -493,9 +493,8 @@ async function runDryRunChecks() {
     ]) {
       cli(["profile", ...args, "--no-sync"]);
     }
-    const planned = (result, tool) => Number(new RegExp(`${tool}: (\\d+) planned`).exec(result.stdout)?.[1]);
     const firstPreview = await assertUnchangedBy(["sync", "--dry-run"]);
-    assert.equal(planned(firstPreview, "claude") > 0, true, "a dry run before the first sync should still show a preview.");
+    assert.match(firstPreview.stdout, /Create:[\s\S]*claude skills: vendor__local__alpha/, "a dry run before the first sync should still show a preview.");
 
     cli(["sync"]);
     cli(["workspace", "export", "--output", manifestPath]);
@@ -512,12 +511,13 @@ async function runDryRunChecks() {
 
     const preview = await assertUnchangedBy(["sync", "--dry-run"]);
     assert.match(preview.stdout, /No files were modified/);
-    assert.match(preview.stderr, /claude instructions existed.*Would back up/, "the preview should cover the changed profile.");
-    assert.equal(
-      planned(preview, "codex"),
-      planned(syncedPreview, "codex") + 2,
-      "the preview should count the new skill link and the new instructions file."
-    );
+    assert.match(syncedPreview.stdout, /Nothing would change\./);
+    assert.match(preview.stdout, /Save your version first:\n.*CLAUDE\.md -> .*CLAUDE\.md\.skills-sync-backup-/, "the preview should cover the changed profile.");
+    const created = /Create:([\s\S]*?)Update:/.exec(preview.stdout)[1];
+    for (const pattern of [/codex.* skills: gamma/, /codex instructions: AGENTS\.md/, /codex.* MCP servers: second_server/, /codex.* hooks: PreToolUse/]) {
+      assert.match(created, pattern, "the preview should name each new thing.");
+    }
+    assert.match(preview.stdout, /Update:[\s\S]*claude skills: vendor__local__alpha/, "a skill with new content should be named.");
     await assertUnchangedBy(["sync", "--dry-run", "--entities", "skills"]);
     await assertUnchangedBy(["sync", "--dry-run", "--agents", "cursor"]);
     await assertUnchangedBy(["apply", "--dry-run"]);

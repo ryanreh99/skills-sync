@@ -18,13 +18,12 @@ import {
 import { buildHookProjection, readInstalledHooksForAgent } from "./hook-config.js";
 import { planAgentMcpServers, readInstalledMcpServersForAgent, resolveAgentMcpConfigKind } from "./mcp-config.js";
 import { explainNotAdoptable, matchesProfile, resolveProfileServer, toProfileServer } from "./mcp-agent-format.js";
-import { applyBindings } from "./bindings.js";
+import { syncProfile } from "./bindings.js";
 import { detectInstalledAgents } from "./agent-detection.js";
 import { getSkillSetting, isSkillSentToAgent } from "./skill-settings.js";
 import { listPlainSecrets, maskMcpServerSecrets } from "../../shared/mask-mcp-server.js";
-import { getStatePath } from "./bindings.js";
+import { readAppliedState } from "./applied-state.js";
 import { loadAgentIntegrations } from "./agent-integrations.js";
-import { buildProfile } from "./build.js";
 import { collectImportedSkillEntries, collectLocalSkillEntries } from "./bundle.js";
 import { loadEffectiveTargets, readDefaultProfile, resolvePack, resolveProfile } from "./config.js";
 import { hashPathContent } from "./digest.js";
@@ -83,19 +82,12 @@ function normalizeManagedBindingNames(values) {
 }
 
 async function loadStateBindings() {
-  const statePath = await getStatePath();
-  if (!(await fs.pathExists(statePath))) {
-    return [];
-  }
-  const state = await fs.readJson(statePath).catch(() => null);
-  return Array.isArray(state?.bindings) ? state.bindings : [];
+  return (await readAppliedState())?.bindings ?? [];
 }
 
 /** Tells whether the user's own file or folder stands where the profile's entry would go. */
 async function loadKeptOwnMatcher() {
-  const statePath = await getStatePath();
-  const state = (await fs.pathExists(statePath)) ? await fs.readJson(statePath).catch(() => null) : null;
-  const keptOwn = Array.isArray(state?.keptOwn) ? state.keptOwn : [];
+  const keptOwn = (await readAppliedState())?.keptOwn ?? [];
   return (tool, rootPath, relativePath) =>
     Boolean(rootPath) &&
     keptOwn.some(
@@ -106,12 +98,7 @@ async function loadKeptOwnMatcher() {
 }
 
 async function loadManagedMcpNamesByTool() {
-  const statePath = await getStatePath();
-  if (!(await fs.pathExists(statePath))) {
-    return new Map();
-  }
-  const state = await fs.readJson(statePath).catch(() => null);
-  const bindings = Array.isArray(state?.bindings) ? state.bindings : [];
+  const bindings = await loadStateBindings();
   const byTool = new Map();
   for (const binding of bindings) {
     if (binding?.kind !== "config" || typeof binding?.tool !== "string") {
@@ -1750,8 +1737,7 @@ export async function cmdAgentDrift({ profile, dryRun = false, adopt = [], forma
         );
       }
     }
-    await buildProfile(initialDrift.profile, { lockMode: "write", quiet: format === "json" });
-    await applyBindings(initialDrift.profile, { dryRun: false, quiet: format === "json", agents, entities });
+    await syncProfile(initialDrift.profile, { quiet: format === "json", agents, entities });
   }
 
   const drift = dryRun ? initialDrift : await buildAgentDrift({ profile: initialDrift.profile, agents, entities });

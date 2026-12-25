@@ -47,7 +47,7 @@ With `--format json`, a failure also prints `{"error": {"code": "...", "message"
 
 ## Dry runs
 
-`sync --dry-run` builds the preview in a temporary folder. The runtime, the lock file, the active state and every agent file stay as they are; only `upstreams_cache/` can change, when a git import without a lock pin has to be fetched.
+`sync --dry-run` lists by name what would be created, updated and removed, which files of yours stay in the place of the profile's, and which are saved first. `unlink --dry-run` prints the same list for an unlink. The preview is built in a temporary folder. The runtime, the lock file, the active state and every agent file stay as they are; only `upstreams_cache/` can change, when a git import without a lock pin has to be fetched.
 
 ## List
 
@@ -177,6 +177,10 @@ It lists every enabled hook and MCP server with the command it runs and asks bef
 - `sync`, `detect`, `list agents`, `agents inventory`, and `agents drift` always operate across all managed agents; use `--entities` when you only want a surface-level slice
 - `sync` skips agents that are not installed and says so (`Skipped cursor: not installed (...)`). An agent counts as installed when skills-sync already manages it, or when its home directory (`~/.codex`, `~/.claude`, `~/.cursor`, `~/.copilot`, `~/.gemini`) holds a file the agent wrote. Empty folders, `*.skills-sync-backup-*` files and the empty config shells `unlink` leaves behind do not count. `sync --agents <id>` syncs an agent regardless; after that it is managed and keeps syncing until you run `unlink`. `detect`, `list agents`, `agents inventory` (`installed`, `installReason`) and `agents drift` (`not installed`) use the same rule
 - `sync` builds the new runtime in a folder beside the live one and swaps it in only when it is complete, so a sync that fails, for example because an imported skill was deleted at its source, leaves every agent as it was
+- `sync` reads every agent's settings before it changes anything. If some cannot be read, it names all of them and stops
+- A command that fails or is stopped halfway, also the first `sync`, puts back every file, link and setting it had changed. If the process was killed, the next `sync` or `unlink` does it. A settings file that another program changed in the meantime keeps that change and only loses what the stopped command had added
+- Only one command at a time changes the agents' files. A second one waits up to 10 seconds, and then names the command it waits for
+- `workspace/state/active-profile.json` records what is installed. If it is damaged, commands stop and name it, because without it your own files and those of `sync` cannot be told apart
 - `workspace/skills-sync.lock.json` is the canonical imported-source lockfile. A sync that installs the same content leaves it unchanged, so it can be committed
 - `workspace/skills-sync.manifest.json` is the canonical whole-workspace manifest
 - `--entities` accepts `skills`, `commands`, `hooks`, `mcp`, and `instructions` for partial sync/apply/unlink/drift flows

@@ -13,7 +13,7 @@ import {
 } from "./core.js";
 import { parseAgentFilterOption } from "./agent-registry.js";
 import { buildProfile } from "./build.js";
-import { cmdApply } from "./bindings.js";
+import { syncProfile } from "./bindings.js";
 import {
   listAvailableProfiles,
   loadPackSources,
@@ -189,11 +189,10 @@ async function resolveRequestedRef({ upstreamDoc, source, provider, root, ref })
 }
 
 async function maybeBuildAndApply(profileName, options = {}) {
-  if (options.build === true || options.apply === true) {
-    await buildProfile(profileName, { lockMode: "write" });
-  }
   if (options.apply === true) {
-    await cmdApply(profileName);
+    await syncProfile(profileName);
+  } else if (options.build === true) {
+    await buildProfile(profileName, { lockMode: "write" });
   }
 }
 

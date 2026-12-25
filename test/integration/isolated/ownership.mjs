@@ -110,7 +110,7 @@ async function runEditRescueChecks() {
 
     await write(path.join(claude, "notes", "SKILL.md"), skillText("notes", "Edited in the agent's folder."));
     await write(path.join(claude, "notes", "extra.md"), "Added in the agent's folder.\n");
-    assert.match(cli(["sync", "--dry-run"]).stderr, /Sync would save these files[\s\S]*all-agents: notes/);
+    assert.match(cli(["sync", "--dry-run"]).stdout, /Save your version first:[\s\S]*all-agents: notes -> .*agent-edits-/);
     assert.deepEqual(await backups(), [], "a dry run should save nothing.");
 
     assert.match(cli(["sync"]).stderr, /Saved to .*agent-edits-/);
