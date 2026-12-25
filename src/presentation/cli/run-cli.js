@@ -73,6 +73,7 @@ import {
   runPostMutationSyncUseCase,
   runSyncProfileUseCase
 } from "../../app/use-cases/runtime/sync-profile-use-case.js";
+import { normalizeOptionalText, sortStrings } from "../../shared/text.js";
 
 // The interactive shell needs a terminal UI library that no other command uses.
 async function startShell(options) {
@@ -300,14 +301,6 @@ function resolveMcpArgsOption({ args, arg }) {
   return variadicArgs;
 }
 
-function normalizeOptionalText(value) {
-  if (typeof value !== "string") {
-    return null;
-  }
-  const normalized = value.trim();
-  return normalized.length > 0 ? normalized : null;
-}
-
 function normalizeRequiredText(value, label) {
   const normalized = normalizeOptionalText(value);
   if (!normalized) {
@@ -444,10 +437,6 @@ async function resolveSelectedSkillPaths({
 
 function uniqueValues(values) {
   return [...new Set(values)];
-}
-
-function sortStrings(values) {
-  return [...values].sort((left, right) => left.localeCompare(right));
 }
 
 function groupImportedSelectionItems(items) {

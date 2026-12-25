@@ -1,5 +1,6 @@
 import fs from "fs-extra";
 import path from "node:path";
+import { readAgentSkillFolders } from "./agent-skill-folders.js";
 import { detectInstalledAgents } from "./agent-detection.js";
 import { describeAgentEdits, findAgentEdits, restoreOwnAgentFiles, setAsideEditedFile } from "./agent-edits.js";
 import {
@@ -223,16 +224,34 @@ async function pointsTo(targetPath, sourcePath) {
   return Boolean(linkTarget) && pathsEqual(linkTarget, sourcePath);
 }
 
+/** What a generated folder gives the agent, as `{ path, sourcePath, isFile }`. */
+async function listDirectoryEntries(spec, sourcePath, runtimeRoot, contentRoot) {
+  const contentPath = path.join(contentRoot, path.relative(runtimeRoot, sourcePath));
+  if (spec.surface === "skills") {
+    const folders = await readAgentSkillFolders(contentRoot, contentPath);
+    return folders.map((folder) => ({
+      path: folder.path,
+      sourcePath: path.join(runtimeRoot, path.relative(contentRoot, folder.sourcePath)),
+      isFile: false
+    }));
+  }
+  return (await fs.readdir(contentPath, { withFileTypes: true }))
+    .filter((entry) => entry.isDirectory() || entry.isFile())
+    .sort((left, right) => left.name.localeCompare(right.name))
+    .map((entry) => ({ path: entry.name, sourcePath: path.join(sourcePath, entry.name), isFile: entry.isFile() }));
+}
+
 /**
- * Installs a generated skills or commands folder entry by entry, so the agent's folder stays a real one
- * that the user and the agent can add to. Folders are linked. Files are copied, because Windows needs
+ * Installs a generated skills or commands folder entry by entry, so the agent's folder, and any folder
+ * that only groups skills, stays a real one that the user and the agent can add to. Folders are linked. Files are copied, because Windows needs
  * elevation to link a file. Anything already there under the same name belongs to the user: it stays,
  * and is reported in keptOwn.
  */
 async function bindDirectoryEntries({
   spec,
+  entries,
   sourcePath,
-  contentPath,
+  toContentPath,
   targetPath,
   osName,
   dryRun,
@@ -242,9 +261,6 @@ async function bindDirectoryEntries({
   keptOwn,
   plannedActions
 }) {
-  const entries = (await fs.readdir(contentPath, { withFileTypes: true }))
-    .filter((entry) => entry.isDirectory() || (spec.surface === "commands" && entry.isFile()))
-    .sort((left, right) => left.name.localeCompare(right.name));
   if (entries.length === 0) {
     return;
   }
@@ -272,9 +288,8 @@ async function bindDirectoryEntries({
   }
 
   for (const entry of entries) {
-    const sourceEntryPath = path.join(sourcePath, entry.name);
-    const targetEntryPath = path.join(targetPath, entry.name);
-    const isFile = entry.isFile();
+    const { sourcePath: sourceEntryPath, isFile } = entry;
+    const targetEntryPath = path.join(targetPath, entry.path.split("/").join(path.sep));
     const kind = isFile ? "command-file" : spec.kind;
     let action = "create-binding";
     let method = null;
@@ -284,7 +299,7 @@ async function bindDirectoryEntries({
         const identical =
           isFile &&
           (await fs.stat(targetEntryPath)).isFile() &&
-          (await fileSha256(targetEntryPath)) === (await fileSha256(path.join(contentPath, entry.name)));
+          (await fileSha256(targetEntryPath)) === (await fileSha256(toContentPath(sourceEntryPath)));
         if (!identical) {
           logWarn(
             `${dryRun ? "Would keep" : "Kept"} your own ${targetEntryPath}. The profile has a ` +
@@ -300,8 +315,13 @@ async function bindDirectoryEntries({
     }
 
     if (!dryRun) {
+      const groupPath = path.dirname(targetEntryPath);
+      if (!pathsEqual(groupPath, targetPath) && !(await fs.pathExists(groupPath))) {
+        await fs.ensureDir(groupPath);
+        createdDirectories.push(groupPath);
+      }
       if (!method && isFile) {
-        await fs.copy(path.join(contentPath, entry.name), targetEntryPath);
+        await fs.copy(toContentPath(sourceEntryPath), targetEntryPath);
         method = "copy";
         createdTargets.push(targetEntryPath);
       } else if (!method) {
@@ -713,8 +733,9 @@ async function installBindings(profileName, options) {
 
       await bindDirectoryEntries({
         spec,
+        entries: await listDirectoryEntries(spec, sourcePath, runtimeInternalRoot, contentRoot),
         sourcePath,
-        contentPath: toContentPath(sourcePath),
+        toContentPath,
         targetPath: expandTargetPath(spec.targetRawPath, osName),
         osName,
         dryRun,

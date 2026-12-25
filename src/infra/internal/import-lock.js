@@ -1,13 +1,6 @@
 import { LOCKFILE_PATH, SCHEMAS, assertJsonFileMatchesSchema, writeJsonFile } from "./core.js";
 import fs from "fs-extra";
-
-function normalizeOptionalText(value) {
-  if (typeof value !== "string") {
-    return null;
-  }
-  const normalized = value.trim();
-  return normalized.length > 0 ? normalized : null;
-}
+import { normalizeOptionalText } from "../../shared/text.js";
 
 function normalizeMaterializedAgents(values) {
   const entries = Array.isArray(values) ? values : [];

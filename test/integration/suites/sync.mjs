@@ -377,7 +377,8 @@ async function runFreshCodexHomeChecks() {
 
     runCliWithInput(["sync"], { env });
     assert.equal((await fs.lstat(vendorImports)).isSymbolicLink(), false, "a fresh Codex home should get a real skills folder.");
-    assert.equal((await fs.lstat(path.join(vendorImports, "custom"))).isSymbolicLink(), true, "skills should be linked one by one.");
+    assert.equal((await fs.lstat(path.join(vendorImports, "custom"))).isSymbolicLink(), false, "a folder that groups skills should be a real one.");
+    assert.equal((await fs.lstat(path.join(vendorImports, "custom", "root-skill"))).isSymbolicLink(), true, "skills should be linked one by one.");
     assert.equal(await pathExists(commandSkill), true, "a full sync should install Codex commands.");
     assert.match(await fs.readFile(commandSkill, "utf8"), /^---\nname: "nested-command"\ndescription: ".*Summarize the staged changes\."/, "Codex rejects a skill without a description.");
     for (const skillPath of [

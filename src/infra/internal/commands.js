@@ -3,22 +3,7 @@ import fs from "fs-extra";
 import path from "node:path";
 import { fileSha256, readJsonFile } from "./core.js";
 import { hashPathContent } from "./digest.js";
-
-function normalizeOptionalText(value) {
-  if (typeof value !== "string") {
-    return null;
-  }
-  const normalized = value.trim();
-  return normalized.length > 0 ? normalized : null;
-}
-
-function sortStrings(values) {
-  return [...values].sort((left, right) => left.localeCompare(right));
-}
-
-function toPosixPath(value) {
-  return value.split(path.sep).join("/");
-}
+import { normalizeOptionalText, sortStrings, toPosixPath } from "../../shared/text.js";
 
 function sanitizePathSegment(value) {
   const normalized = String(value ?? "")

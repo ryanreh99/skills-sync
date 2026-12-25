@@ -49,26 +49,7 @@ import {
   warning
 } from "./terminal-ui.js";
 import { collectSourcePlanning, loadLockfile, loadUpstreamsConfig, resolveReferences } from "./upstreams.js";
-
-function normalizeOptionalText(value) {
-  if (typeof value !== "string") {
-    return null;
-  }
-  const normalized = value.trim();
-  return normalized.length > 0 ? normalized : null;
-}
-
-function sortStrings(values) {
-  return [...values].sort((left, right) => left.localeCompare(right));
-}
-
-function redactPathDetails(message) {
-  return String(message ?? "")
-    .replace(/[A-Za-z]:\\[^\s'"]+/g, "<path>")
-    .replace(/~\/[^\s'"]+/g, "<path>")
-    .replace(/\/(?:[^/\s]+\/)+[^/\s]+/g, "<path>")
-    .replace(/\b[\w.-]+\.(json|toml|md)\b/g, "<file>");
-}
+import { normalizeOptionalText, redactPathDetails, sortObjectDeep, sortStrings, toPosixPath } from "../../shared/text.js";
 
 function normalizeDriftMcpName(value) {
   const normalized = String(value ?? "").trim();
@@ -146,10 +127,6 @@ async function loadManagedMcpNamesByTool() {
     byTool.set(binding.tool, current);
   }
   return byTool;
-}
-
-function toPosixPath(value) {
-  return value.split(path.sep).join("/");
 }
 
 export async function parseAgentFilterOption(rawAgents) {
@@ -1148,20 +1125,6 @@ function normalizeStoredProfileMcpSpec(server) {
     normalized.env = env;
   }
   return normalized;
-}
-
-function sortObjectDeep(value) {
-  if (Array.isArray(value)) {
-    return value.map((item) => sortObjectDeep(item));
-  }
-  if (!value || typeof value !== "object") {
-    return value;
-  }
-  const sorted = {};
-  for (const key of Object.keys(value).sort((left, right) => left.localeCompare(right))) {
-    sorted[key] = sortObjectDeep(value[key]);
-  }
-  return sorted;
 }
 
 function mcpServerSignature(server) {

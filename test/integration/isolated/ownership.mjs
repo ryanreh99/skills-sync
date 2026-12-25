@@ -110,17 +110,53 @@ async function runEditRescueChecks() {
 
     await write(path.join(claude, "notes", "SKILL.md"), skillText("notes", "Edited in the agent's folder."));
     await write(path.join(claude, "notes", "extra.md"), "Added in the agent's folder.\n");
-    assert.match(cli(["sync", "--dry-run"]).stderr, /Sync would save these files[\s\S]*claude: notes/);
+    assert.match(cli(["sync", "--dry-run"]).stderr, /Sync would save these files[\s\S]*all-agents: notes/);
     assert.deepEqual(await backups(), [], "a dry run should save nothing.");
 
     assert.match(cli(["sync"]).stderr, /Saved to .*agent-edits-/);
     const [saved] = await backups();
-    const savedSkill = path.join(workspace, "backups", saved, "claude", "skills", "notes");
+    const savedSkill = path.join(workspace, "backups", saved, "all-agents", "skills", "notes");
     assert.match(await read(path.join(savedSkill, "SKILL.md")), /Edited in the agent's folder\./);
     assert.match(await read(path.join(savedSkill, "extra.md")), /Added in the agent's folder\./);
     assert.match(await read(path.join(claude, "notes", "SKILL.md")), /Profile version\./);
     cli(["sync"]);
     assert.equal((await backups()).length, 1, "a saved edit should not be saved again.");
+  });
+}
+
+/** One copy of a skill serves every agent that takes it unchanged; an agent that needs a rewritten one gets its own. */
+async function runSharedCopyChecks() {
+  await withHome("shared", async ({ home, cli, skills, addSkill }) => {
+    const internal = path.join(home, ".skills-sync", "internal");
+    const agents = [".claude", ".codex", ".cursor", ".copilot", ".gemini"];
+    const group = path.join(skills(".codex"), "team");
+    await addSkill("plain");
+    await addSkill("asked", "Only when asked.", "disable-model-invocation: true\n");
+    await addSkill("team/tool");
+    await addSkill("team/tool/inner");
+    cli(["sync"]);
+
+    const locate = async (agent, name) => path.relative(await fs.realpath(internal), await fs.realpath(path.join(skills(agent), name)));
+    for (const agent of agents) {
+      assert.equal(await locate(agent, "plain"), path.join("common", "skills", "plain"), `${agent} should use the shared copy.`);
+      const askedRoot = agent === ".codex" ? path.join(".codex", "skills") : path.join("common", "skills");
+      assert.equal(await locate(agent, "asked"), path.join(askedRoot, "asked"));
+    }
+    assert.deepEqual(await fs.readdir(path.join(internal, ".claude", "skills")), [], "an unchanged skill should not be copied per agent.");
+    assert.equal(await locate(".claude", "vendor__team__tool__inner"), path.join("common", "skills", "team", "tool", "inner"));
+
+    assert.equal(await isLink(group), false, "a folder that groups skills should be a real one.");
+    await write(path.join(group, "mine", "SKILL.md"), skillText("mine", "Made next to the synced skills."));
+    cli(["profile", "set-skill", "team/tool", "--manual"]);
+    assert.equal(await locate(".codex", "team/tool"), path.join(".codex", "skills", "team", "tool"), "a rewritten skill should be the agent's own copy.");
+    assert.match(await read(path.join(group, "tool", "agents", "openai.yaml")), /allow_implicit_invocation: false/);
+    assert.equal(await pathExists(path.join(group, "tool", "inner", "SKILL.md")), true);
+    const listed = JSON.parse(cli(["list", "skills", "--format", "json"]).stdout).skills.map((item) => item.name);
+    assert.deepEqual(listed.sort(), ["asked", "plain", "team/tool"], "a folder that groups skills is not a skill.");
+    cli(["agents", "drift", "--dry-run"]);
+    cli(["doctor"]);
+    cli(["unlink"]);
+    assert.deepEqual(await fs.readdir(group), ["mine"], "unlink should keep the user's own skill and its folder.");
   });
 }
 
@@ -151,6 +187,9 @@ async function runWholeFolderLinkChecks() {
     }
     delete state.createdDirectories;
     delete state.keptOwn;
+    // That runtime also held a copy of every skill per agent, and no list of where they are.
+    await fs.cp(path.join(runtime, "..", "common", "skills"), path.join(runtime, "skills"), { recursive: true });
+    await fs.rm(path.join(runtime, "skills.json"));
     await fs.writeFile(statePath, JSON.stringify(state), "utf8");
     await fs.rm(path.join(home, ".skills-sync", "internal", "common", "agent-files.json"));
     await write(path.join(claude, "made-here", "SKILL.md"), skillText("made-here", "Made in the agent's folder."));
@@ -376,23 +415,13 @@ async function runVisibilityChecks() {
   });
 }
 
-export async function run() {
-  const scenarios = [
-    runCoexistenceChecks,
-    runEditRescueChecks,
-    runWholeFolderLinkChecks,
-    runFailedSyncChecks,
-    runMcpOwnershipChecks,
-    runUsageChecks,
-    runVisibilityChecks
-  ].filter((scenario) => !process.env.SKILLS_SYNC_TEST_SCENARIO || scenario.name === process.env.SKILLS_SYNC_TEST_SCENARIO);
-  const failures = [];
-  for (const scenario of scenarios) {
-    try {
-      await scenario();
-    } catch (error) {
-      failures.push(`${scenario.name}: ${error.message}`);
-    }
-  }
-  assert.equal(failures.length, 0, failures.join("\n\n"));
-}
+export const scenarios = [
+  runSharedCopyChecks,
+  runCoexistenceChecks,
+  runEditRescueChecks,
+  runWholeFolderLinkChecks,
+  runFailedSyncChecks,
+  runMcpOwnershipChecks,
+  runUsageChecks,
+  runVisibilityChecks
+];

@@ -6,6 +6,7 @@ import { applySkillInvocation, isManualOnlyMarkdown } from "../skill-invocation.
 import { getSkillSetting, isSkillSentToAgent } from "../skill-settings.js";
 import { createDirectoryBinding, createFileBinding, detectOsName, parseSimpleFrontmatter } from "../core.js";
 import { getAgentRegistryById } from "../agent-registry.js";
+import { writeAgentSkillFolders } from "../agent-skill-folders.js";
 
 export async function linkDirectoryProjection(sourcePath, targetPath) {
   await fs.ensureDir(path.dirname(targetPath));
@@ -233,36 +234,59 @@ export async function planBundledSkillProjection(bundleSkillsPath, agent) {
   return buildSkillProjectionPlan(discovered, skillSupport.nestedDiscovery);
 }
 
+/** Groups a plan by the outermost folder an agent sees, because a skill inside another skill travels with it. */
+function groupByOutermostSkill(projectionPlan) {
+  const groups = [];
+  for (const [skillPath, [projectedPath]] of projectionPlan) {
+    const parent = groups.find((group) => projectedPath.startsWith(`${group.projectedPath}/`));
+    if (parent) {
+      parent.members.push({ skillPath, projectedPath });
+    } else {
+      groups.push({ skillPath, projectedPath, members: [{ skillPath, projectedPath }] });
+    }
+  }
+  return groups;
+}
+
+/**
+ * Prepares one agent's skills and returns, for each folder the agent gets, where its files are: the
+ * bundle when the agent takes the skill as it is, or a rewritten copy under runtimeSkillsPath.
+ */
 export async function projectSkillsForAgent(bundleSkillsPath, runtimeSkillsPath, agent) {
   const skillSupport = await resolveAgentSkillSupport(agent);
-  const projectionPlan = buildSkillProjectionPlan(
-    await discoverBundledSkills(bundleSkillsPath),
-    skillSupport.nestedDiscovery
-  );
-
   const agentId = typeof agent === "string" ? agent : agent?.id;
   const settings = await fs.readJson(path.join(path.dirname(bundleSkillsPath), "skill-settings.json")).catch(() => null);
+  const projectionPlan = buildSkillProjectionPlan(await discoverBundledSkills(bundleSkillsPath), skillSupport.nestedDiscovery);
+  const sentSkills = new Map([...projectionPlan].filter(([skillPath]) => isSkillSentToAgent(settings, skillPath, agentId)));
+  const inFolder = (root, relativePath) => path.join(root, relativePath.split("/").join(path.sep));
+  const optionsOf = (skillPath) => ({ invocation: getSkillSetting(settings, skillPath).invocation ?? null });
 
   await fs.remove(runtimeSkillsPath);
   await fs.ensureDir(runtimeSkillsPath);
 
-  for (const [relativeSkillPath, projectedPaths] of projectionPlan.entries()) {
-    if (!isSkillSentToAgent(settings, relativeSkillPath, agentId)) {
-      continue;
-    }
-    const sourceSkillPath = path.join(bundleSkillsPath, relativeSkillPath.split("/").join(path.sep));
-    for (const projectedPath of projectedPaths) {
-      const targetSkillPath = path.join(runtimeSkillsPath, projectedPath.split("/").join(path.sep));
-      await materializeProjectedSkillDirectory(sourceSkillPath, targetSkillPath, skillSupport, {
-        invocation: getSkillSetting(settings, relativeSkillPath).invocation ?? null
-      });
-    }
-  }
+  const skillFolders = await Promise.all(
+    groupByOutermostSkill(sentSkills).map(async ({ skillPath, projectedPath, members }) => {
+      const unchanged = await Promise.all(
+        members.map((member) => isUnchangedProjection(inFolder(bundleSkillsPath, member.skillPath), skillSupport, optionsOf(member.skillPath)))
+      );
+      if (unchanged.every(Boolean)) {
+        return { path: projectedPath, sharedPath: skillPath };
+      }
+      for (const member of members) {
+        await materializeProjectedSkillDirectory(
+          inFolder(bundleSkillsPath, member.skillPath),
+          inFolder(runtimeSkillsPath, member.projectedPath),
+          skillSupport,
+          optionsOf(member.skillPath)
+        );
+      }
+      return { path: projectedPath, sharedPath: null };
+    })
+  );
+  await writeAgentSkillFolders(runtimeSkillsPath, skillFolders);
 
   return {
-    skillsMethod: Array.from(projectionPlan).some(([skillPath, projectedPaths]) => projectedPaths[0] !== skillPath)
-      ? "copy+aliases"
-      : "generated-copy",
+    skillsMethod: skillFolders.every((folder) => folder.sharedPath) ? "shared" : "generated-copy",
     projectionPlan
   };
 }

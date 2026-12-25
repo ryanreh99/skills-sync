@@ -2,6 +2,7 @@ import fs from "fs-extra";
 import path from "node:path";
 import { planBundledSkillProjection } from "./adapters/common.js";
 import { loadAgentIntegrations, resolveAgentRuntimePath } from "./agent-integrations.js";
+import { getSharedSkillsPath, readAgentSkillFolders } from "./agent-skill-folders.js";
 import { buildCommandProjection } from "./commands.js";
 import {
   LOCAL_OVERRIDES_ROOT,
@@ -20,6 +21,8 @@ import {
 
 const MANIFEST_RELATIVE_PATH = path.join("common", "agent-files.json");
 const HASH_CONCURRENCY = 16;
+// Stands for every agent that links to the one shared copy of a skill.
+const ALL_AGENTS = "all-agents";
 // Files that tools write on their own; losing them loses nothing.
 const IGNORED_NAMES = new Set([".ds_store", "thumbs.db", "desktop.ini", "__pycache__", "node_modules", ".git"]);
 
@@ -92,6 +95,7 @@ export async function writeAgentFilesManifest(runtimeRoot) {
       agents[integration.id][surface] = await describeFiles(resolveAgentRuntimePath(runtimeRoot, integration, surface), fileStamp);
     }
   }
+  agents[ALL_AGENTS] = { skills: await describeFiles(getSharedSkillsPath(runtimeRoot), fileStamp) };
   await writeJsonFile(path.join(runtimeRoot, MANIFEST_RELATIVE_PATH), { schemaVersion: 1, agents });
 }
 
@@ -133,6 +137,13 @@ async function deriveExpectedFiles(runtimeRoot, integration, surface, actualFile
 export async function findAgentEdits(runtimeRoot) {
   const manifest = await fs.readJson(path.join(runtimeRoot, MANIFEST_RELATIVE_PATH)).catch(() => null);
   const edits = [];
+  const collect = (agent, surface, surfaceRoot, actual, expected) => {
+    for (const [file, value] of Object.entries(actual)) {
+      if (expected[file] !== value) {
+        edits.push({ agent, surface, file, state: file in expected ? "changed" : "added", absolutePath: path.join(surfaceRoot, fromPosix(file)) });
+      }
+    }
+  };
   for (const integration of await loadAgentIntegrations()) {
     for (const surface of agentSurfaces(integration)) {
       const surfaceRoot = resolveAgentRuntimePath(runtimeRoot, integration, surface);
@@ -141,19 +152,14 @@ export async function findAgentEdits(runtimeRoot) {
       }
       const recorded = manifest?.agents?.[integration.id]?.[surface] ?? null;
       const actual = await describeFiles(surfaceRoot, recorded ? fileStamp : fileSha256);
-      const expected = recorded ?? (await deriveExpectedFiles(runtimeRoot, integration, surface, actual));
-      for (const [file, value] of Object.entries(actual)) {
-        if (expected[file] !== value) {
-          edits.push({
-            agent: integration.id,
-            surface,
-            file,
-            state: file in expected ? "changed" : "added",
-            absolutePath: path.join(surfaceRoot, fromPosix(file))
-          });
-        }
-      }
+      collect(integration.id, surface, surfaceRoot, actual, recorded ?? (await deriveExpectedFiles(runtimeRoot, integration, surface, actual)));
     }
+  }
+  // Runtimes whose agents each had their own copy recorded nothing here, and no agent linked to it.
+  const shared = manifest?.agents?.[ALL_AGENTS]?.skills;
+  if (shared) {
+    const sharedRoot = getSharedSkillsPath(runtimeRoot);
+    collect(ALL_AGENTS, "skills", sharedRoot, await describeFiles(sharedRoot, fileStamp), shared);
   }
   return edits;
 }
@@ -180,6 +186,21 @@ export function describeAgentEdits(edits) {
   return [...groups].sort((left, right) => left.localeCompare(right));
 }
 
+/** Where the next runtime keeps the file that `edit` changed. The skill may have moved into or out of the shared copy. */
+async function findNextFile(nextRoot, integration, edit) {
+  if (edit.agent === ALL_AGENTS) {
+    return path.join(getSharedSkillsPath(nextRoot), fromPosix(edit.file));
+  }
+  const surfaceRoot = resolveAgentRuntimePath(nextRoot, integration, edit.surface);
+  if (edit.surface === "skills") {
+    const folder = (await readAgentSkillFolders(nextRoot, surfaceRoot)).find((item) => edit.file.startsWith(`${item.path}/`));
+    if (folder) {
+      return path.join(folder.sourcePath, fromPosix(edit.file.slice(folder.path.length + 1)));
+    }
+  }
+  return path.join(surfaceRoot, fromPosix(edit.file));
+}
+
 /**
  * Copies edited and added files out of the live runtime before nextRoot replaces it. A file that the
  * new runtime holds with the same content needs no copy. Skills and commands the user created are
@@ -192,10 +213,7 @@ export async function preserveAgentEdits(liveRoot, nextRoot) {
   const integrationsById = new Map((await loadAgentIntegrations()).map((item) => [item.id, item]));
   const edits = [];
   for (const edit of await findAgentEdits(liveRoot)) {
-    const nextFile = path.join(
-      resolveAgentRuntimePath(nextRoot, integrationsById.get(edit.agent), edit.surface),
-      fromPosix(edit.file)
-    );
+    const nextFile = await findNextFile(nextRoot, integrationsById.get(edit.agent), edit);
     if (!(await fs.pathExists(nextFile)) || (await fileSha256(nextFile)) !== (await fileSha256(edit.absolutePath))) {
       edits.push(edit);
     }

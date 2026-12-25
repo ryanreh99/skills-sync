@@ -10,14 +10,7 @@ import {
   writeJsonFile
 } from "./core.js";
 import { readDefaultProfile, resolvePack, resolveProfile } from "./config.js";
-
-function normalizeOptionalText(value) {
-  if (typeof value !== "string") {
-    return null;
-  }
-  const normalized = value.trim();
-  return normalized.length > 0 ? normalized : null;
-}
+import { normalizeOptionalText } from "../../shared/text.js";
 
 function normalizeRequiredText(value, label) {
   const normalized = normalizeOptionalText(value);

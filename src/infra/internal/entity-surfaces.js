@@ -1,3 +1,5 @@
+import { normalizeOptionalText, uniqueSorted } from "../../shared/text.js";
+
 const ENTITY_SURFACES = ["skills", "mcp", "commands", "hooks", "instructions"];
 
 export const SURFACE_ENTITY_NAMES = Object.freeze(ENTITY_SURFACES);
@@ -15,18 +17,6 @@ export const BINDING_KIND_BY_SURFACE = Object.freeze({
   hooks: "hook-config",
   instructions: "instructions-file"
 });
-
-function normalizeOptionalText(value) {
-  if (typeof value !== "string") {
-    return null;
-  }
-  const normalized = value.trim();
-  return normalized.length > 0 ? normalized : null;
-}
-
-function uniqueSorted(values) {
-  return [...new Set(values)].sort((left, right) => left.localeCompare(right));
-}
 
 export function parseEntityFilterOption(rawEntities) {
   if (rawEntities === null || rawEntities === undefined) {

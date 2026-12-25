@@ -24,14 +24,7 @@ import {
   success,
   warning
 } from "./terminal-ui.js";
-
-function normalizeOptionalText(value) {
-  if (typeof value !== "string") {
-    return null;
-  }
-  const normalized = value.trim();
-  return normalized.length > 0 ? normalized : null;
-}
+import { normalizeOptionalText } from "../../shared/text.js";
 
 function resolveWorkspaceManifestInputPath(input) {
   return path.resolve(normalizeOptionalText(input) || WORKSPACE_MANIFEST_PATH);

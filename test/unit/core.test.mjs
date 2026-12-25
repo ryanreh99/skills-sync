@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { buildTargetsDocument, loadAgentIntegrations, normalizeAgentIntegrationEntry } from "../src/infra/internal/agent-integrations.js";
+import { buildTargetsDocument, loadAgentIntegrations, normalizeAgentIntegrationEntry } from "../../src/infra/internal/agent-integrations.js";
 import {
   getMcpMergeStrategy,
   loadAgentRegistry,
@@ -15,29 +15,29 @@ import {
   supportsMcpConfigField,
   supportsMcpTransport,
   supportsToolFiltering
-} from "../src/infra/internal/agent-registry.js";
-import { createEmptyImportLock } from "../src/infra/internal/import-lock.js";
-import { normalizeMcpManifest } from "../src/infra/internal/config.js";
-import { createSourceIdentity, normalizeSourceInput, inferUpstreamIdFromSourceDescriptor } from "../src/infra/internal/source-normalization.js";
-import { buildCommandProjection } from "../src/infra/internal/commands.js";
-import { prepareStagedDirectory, commitStagedDirectory } from "../src/infra/internal/runtime-swap.js";
-import { applyManagedHookConfigForAgent, buildHookProjection, removeManagedHookConfig } from "../src/infra/internal/hook-config.js";
-import { detectAgentInstall } from "../src/infra/internal/agent-detection.js";
+} from "../../src/infra/internal/agent-registry.js";
+import { createEmptyImportLock } from "../../src/infra/internal/import-lock.js";
+import { normalizeMcpManifest } from "../../src/infra/internal/config.js";
+import { createSourceIdentity, normalizeSourceInput, inferUpstreamIdFromSourceDescriptor } from "../../src/infra/internal/source-normalization.js";
+import { buildCommandProjection } from "../../src/infra/internal/commands.js";
+import { prepareStagedDirectory, commitStagedDirectory } from "../../src/infra/internal/runtime-swap.js";
+import { applyManagedHookConfigForAgent, buildHookProjection, removeManagedHookConfig } from "../../src/infra/internal/hook-config.js";
+import { detectAgentInstall } from "../../src/infra/internal/agent-detection.js";
 import {
   mergeCommandsDocuments,
   mergeHooksDocuments,
   normalizeCommandsDocument,
   normalizeHooksDocument
-} from "../src/infra/internal/profile-entities.js";
-import { scanSkillDirectory } from "../src/infra/internal/skill-capabilities.js";
-import { summarizeSkillFeatureSupport } from "../src/infra/internal/agent-registry.js";
-import { movePathWithFallback } from "../src/infra/internal/init.js";
+} from "../../src/infra/internal/profile-entities.js";
+import { scanSkillDirectory } from "../../src/infra/internal/skill-capabilities.js";
+import { summarizeSkillFeatureSupport } from "../../src/infra/internal/agent-registry.js";
+import { movePathWithFallback } from "../../src/infra/internal/init.js";
 import {
   assessAgentMcpSupport,
   buildAgentRuntimeMcpServers,
   buildToolJsonMcpServers,
   summarizeRequiredMcpSupport
-} from "../src/infra/internal/mcp-config.js";
+} from "../../src/infra/internal/mcp-config.js";
 import {
   advanceGuidedFlowSession,
   buildShellTranscriptLineMap,
@@ -59,24 +59,24 @@ import {
   setCommandInput,
   shouldHandoffShellCommand,
   tokenizeCommandLine
-} from "../src/presentation/shell/index.js";
-import { hashPathContent } from "../src/infra/internal/digest.js";
-import { extractCodexMcpTables, renderCodexMcpTables } from "../src/infra/internal/adapters/codex.js";
-import { fetchRefAndResolveCommit, getCommitObjectType } from "../src/infra/internal/git-runtime.js";
+} from "../../src/presentation/shell/index.js";
+import { hashPathContent } from "../../src/infra/internal/digest.js";
+import { extractCodexMcpTables, renderCodexMcpTables } from "../../src/infra/internal/adapters/codex.js";
+import { fetchRefAndResolveCommit, getCommitObjectType } from "../../src/infra/internal/git-runtime.js";
 import {
   materializeProjectedSkillDirectory,
   projectSkillsForAgent,
   renderProjectedSkillMarkdown
-} from "../src/infra/internal/adapters/common.js";
-import { createDoctorReport } from "../src/domain/doctor/report.js";
-import { renderDetectText } from "../src/presentation/presenters/detect-presenter.js";
-import { presentDoctorReport } from "../src/presentation/presenters/doctor-presenter.js";
-import { redactPathDetails } from "../src/shared/text.js";
-import { maskMcpServerSecrets } from "../src/shared/mask-mcp-server.js";
-import { closestMatch } from "../src/shared/suggestions.js";
-import { checkSkill } from "../src/domain/doctor/skill-health.js";
-import { isManualOnlyMarkdown, setCodexInvocation, setMarkdownInvocation } from "../src/infra/internal/skill-invocation.js";
-import { mergeSkillSettings, resolveSkillName, selectMcpServersForAgent } from "../src/infra/internal/skill-settings.js";
+} from "../../src/infra/internal/adapters/common.js";
+import { createDoctorReport } from "../../src/domain/doctor/report.js";
+import { renderDetectText } from "../../src/presentation/presenters/detect-presenter.js";
+import { presentDoctorReport } from "../../src/presentation/presenters/doctor-presenter.js";
+import { redactPathDetails } from "../../src/shared/text.js";
+import { maskMcpServerSecrets } from "../../src/shared/mask-mcp-server.js";
+import { closestMatch } from "../../src/shared/suggestions.js";
+import { checkSkill } from "../../src/domain/doctor/skill-health.js";
+import { isManualOnlyMarkdown, setCodexInvocation, setMarkdownInvocation } from "../../src/infra/internal/skill-invocation.js";
+import { mergeSkillSettings, resolveSkillName, selectMcpServersForAgent } from "../../src/infra/internal/skill-settings.js";
 
 function createAgentIntegrationFixture(overrides = {}) {
   const {
@@ -1779,7 +1779,7 @@ test("instructions surface: agent integrations expose global instruction targets
 
 test("instructions surface: entity filter accepts instructions and maps the binding kind", async () => {
   const { parseEntityFilterOption, bindingSurfaceForKind, bindingMatchesSelectedEntities } = await import(
-    "../src/infra/internal/entity-surfaces.js"
+    "../../src/infra/internal/entity-surfaces.js"
   );
   assert.deepEqual(parseEntityFilterOption("instructions,hooks"), ["hooks", "instructions"]);
   assert.equal(bindingSurfaceForKind("instructions-file"), "instructions");
@@ -1788,7 +1788,7 @@ test("instructions surface: entity filter accepts instructions and maps the bind
 });
 
 test("instructions surface: resolveEffectiveInstructions treats absent or blank files as no-op and lets child packs win", async () => {
-  const { resolveEffectiveInstructions } = await import("../src/infra/internal/instructions.js");
+  const { resolveEffectiveInstructions } = await import("../../src/infra/internal/instructions.js");
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-instructions-resolve-"));
   try {
     const base = path.join(root, "base");
@@ -1816,7 +1816,7 @@ test("instructions surface: resolveEffectiveInstructions treats absent or blank 
 
 test("instructions surface: apply copies, backs up unmanaged files, detects drift, and unlink restores backups", async () => {
   const { applyManagedInstructionsFile, removeManagedInstructionsFile, inspectInstructionsBinding } = await import(
-    "../src/infra/internal/instructions.js"
+    "../../src/infra/internal/instructions.js"
   );
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-instructions-apply-"));
   const bindingFrom = (targetPath, result) => ({
@@ -1908,7 +1908,7 @@ test("instructions surface: apply copies, backs up unmanaged files, detects drif
 });
 
 test("removeManagedMcpConfig drops identical shadows only for servers removed from the profile", async () => {
-  const { applyManagedMcpConfigForAgent, removeManagedMcpConfig } = await import("../src/infra/internal/mcp-config.js");
+  const { applyManagedMcpConfigForAgent, removeManagedMcpConfig } = await import("../../src/infra/internal/mcp-config.js");
   const integrations = await loadAgentIntegrations();
   const cursor = integrations.find((entry) => entry.id === "cursor");
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-mcp-shadow-"));
@@ -1962,7 +1962,7 @@ test("removeManagedMcpConfig drops identical shadows only for servers removed fr
 });
 
 test("applyManagedMcpConfigForAgent sweeps orphaned skills-sync__ entries but keeps unprefixed user servers", async () => {
-  const { applyManagedMcpConfigForAgent } = await import("../src/infra/internal/mcp-config.js");
+  const { applyManagedMcpConfigForAgent } = await import("../../src/infra/internal/mcp-config.js");
   const integrations = await loadAgentIntegrations();
   const cursor = integrations.find((entry) => entry.id === "cursor");
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-mcp-orphans-"));
@@ -1993,7 +1993,7 @@ async function buildMemoryParityFixture(root) {
   const codexHome = path.join(root, "codex");
   const repoPath = path.join(root, "work", "demo-repo");
   const gonePath = path.join(root, "work", "deleted-scratch");
-  const { encodeClaudeProjectKey } = await import("../src/infra/internal/memory-parity.js");
+  const { encodeClaudeProjectKey } = await import("../../src/infra/internal/memory-parity.js");
 
   await fs.mkdir(path.join(repoPath, ".git"), { recursive: true });
   await fs.writeFile(
@@ -2047,7 +2047,7 @@ async function buildMemoryParityFixture(root) {
 }
 
 test("memory parity scan reports Claude-only rules, stranded projects, stale paths and a wrong Codex import", async () => {
-  const { runMemoryParityScan, memoryParityHasErrors } = await import("../src/infra/internal/memory-parity.js");
+  const { runMemoryParityScan, memoryParityHasErrors } = await import("../../src/infra/internal/memory-parity.js");
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-memory-parity-"));
   try {
     const fixture = await buildMemoryParityFixture(root);
@@ -2079,7 +2079,7 @@ test("memory parity scan reports Claude-only rules, stranded projects, stale pat
 });
 
 test("memory parity scan passes once rules are promoted and the import matches the active store", async () => {
-  const { runMemoryParityScan, memoryParityHasErrors } = await import("../src/infra/internal/memory-parity.js");
+  const { runMemoryParityScan, memoryParityHasErrors } = await import("../../src/infra/internal/memory-parity.js");
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-memory-parity-ok-"));
   try {
     const fixture = await buildMemoryParityFixture(root);
@@ -2103,7 +2103,7 @@ test("memory parity scan passes once rules are promoted and the import matches t
 });
 
 test("memory parity reads the shared autoMemoryDirectory folder and verifies its mirror notes", async () => {
-  const { runMemoryParityScan, claudeMirrorNoteName } = await import("../src/infra/internal/memory-parity.js");
+  const { runMemoryParityScan, claudeMirrorNoteName } = await import("../../src/infra/internal/memory-parity.js");
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-memory-shared-"));
   try {
     const claudeHome = path.join(root, "claude");
@@ -2140,7 +2140,7 @@ test("memory parity reads the shared autoMemoryDirectory folder and verifies its
 });
 
 test("memory parity detects the Codex store from config and flags an oversized Claude index", async () => {
-  const { detectCodexMemoryStore, runMemoryParityScan, encodeClaudeProjectKey } = await import("../src/infra/internal/memory-parity.js");
+  const { detectCodexMemoryStore, runMemoryParityScan, encodeClaudeProjectKey } = await import("../../src/infra/internal/memory-parity.js");
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-memory-store-"));
   try {
     const codexHome = path.join(root, "codex");
@@ -2169,7 +2169,7 @@ test("memory parity detects the Codex store from config and flags an oversized C
 });
 
 test("claudeMirrorNoteName matches the agent-memory mirror's naming contract", async () => {
-  const { claudeMirrorNoteName } = await import("../src/infra/internal/memory-parity.js");
+  const { claudeMirrorNoteName } = await import("../../src/infra/internal/memory-parity.js");
   assert.equal(
     claudeMirrorNoteName("D--github-skills/skills-repo-commit-to-main.md", "D--github-skills--skills-repo-commit-to-main"),
     "claude-mirror--D--github-skills--skills-repo-commit-to-main--a0e94abb46.md"
@@ -2178,7 +2178,7 @@ test("claudeMirrorNoteName matches the agent-memory mirror's naming contract", a
 });
 
 test("memory parity checks mirror health and treats imported shared memory as a rule owner", async () => {
-  const { runMemoryParityScan, claudeMirrorNoteName, encodeClaudeProjectKey } = await import("../src/infra/internal/memory-parity.js");
+  const { runMemoryParityScan, claudeMirrorNoteName, encodeClaudeProjectKey } = await import("../../src/infra/internal/memory-parity.js");
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-memory-mirror-"));
   try {
     const claudeHome = path.join(root, "claude");
@@ -2438,7 +2438,7 @@ test("a staged directory replaces its target even when Windows refuses to rename
 
 test("Codex MCP sync replaces only the tables of managed servers and unlink restores them", async () => {
   const { applyManagedMcpConfig, readInstalledMcpServersForKind, removeManagedMcpConfig } = await import(
-    "../src/infra/internal/mcp-config.js"
+    "../../src/infra/internal/mcp-config.js"
   );
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-codex-toml-"));
   const targetPath = path.join(root, "config.toml");

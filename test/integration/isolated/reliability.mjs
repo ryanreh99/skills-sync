@@ -453,23 +453,12 @@ async function runLinkChecks() {
   });
 }
 
-export async function run() {
-  const scenarios = [
-    runMissingSourceChecks,
-    runMissingRefChecks,
-    runSourceMixupChecks,
-    runLinkChecks,
-    runAdoptionChecks,
-    runRefreshChecks,
-    runFailClosedHookChecks
-  ];
-  const failures = [];
-  for (const scenario of scenarios) {
-    try {
-      await scenario();
-    } catch (error) {
-      failures.push(`${scenario.name}: ${error.message}`);
-    }
-  }
-  assert.equal(failures.length, 0, failures.join("\n\n"));
-}
+export const scenarios = [
+  runMissingSourceChecks,
+  runMissingRefChecks,
+  runSourceMixupChecks,
+  runLinkChecks,
+  runAdoptionChecks,
+  runRefreshChecks,
+  runFailClosedHookChecks
+];

@@ -28,8 +28,6 @@ import * as suiteDoctor from "./suites/doctor.mjs";
 import * as suiteSync from "./suites/sync.mjs";
 import * as suiteInstructions from "./suites/instructions.mjs";
 import * as suiteWorkspace from "./suites/workspace.mjs";
-import * as suiteReliability from "./suites/reliability.mjs";
-import * as suiteOwnership from "./suites/ownership.mjs";
 
 const runtimePath = testRuntimePath;
 const upstreamCachePath = path.join(testHomePath, "upstreams_cache");
@@ -109,10 +107,38 @@ async function releaseUpstreamCache() {
   }
 }
 
+/**
+ * Suites under isolated/ export `scenarios`, functions that each make their own temporary homes and need
+ * neither a workspace nor the network. A file added there is a group of its own.
+ */
+async function listIsolatedGroups() {
+  return (await fs.readdir(new URL("./isolated/", import.meta.url)))
+    .filter((file) => file.endsWith(".mjs"))
+    .map((file) => file.slice(0, -".mjs".length))
+    .sort();
+}
+
+/** SKILLS_SYNC_TEST_SCENARIO picks one scenario by name; SKILLS_SYNC_TEST_SHARD=2/3 picks every third, from the second. */
+async function runIsolatedGroup(group) {
+  const { scenarios } = await import(`./isolated/${group}.mjs`);
+  const only = process.env.SKILLS_SYNC_TEST_SCENARIO;
+  const [shard, shards] = (process.env.SKILLS_SYNC_TEST_SHARD ?? "1/1").split("/").map(Number);
+  const failures = [];
+  for (const scenario of scenarios.filter((item, index) => (only ? item.name === only : index % shards === shard - 1))) {
+    await runSuite(`${group}: ${scenario.name}`, () =>
+      scenario().catch((error) => failures.push(`${scenario.name}: ${error.message}`))
+    );
+  }
+  if (failures.length > 0) {
+    throw new Error(failures.join("\n\n"));
+  }
+}
+
 async function runTests() {
   await fs.mkdir(testHomePath, { recursive: true });
+  const isolatedGroups = await listIsolatedGroups();
   // SKILLS_SYNC_TEST_COLD_CACHE=1 exercises first-clone behaviour end to end.
-  const coldRequested = process.env.SKILLS_SYNC_TEST_COLD_CACHE === "1" || ["reliability", "ownership"].includes(process.env.SKILLS_SYNC_TEST_GROUP);
+  const coldRequested = process.env.SKILLS_SYNC_TEST_COLD_CACHE === "1" || isolatedGroups.includes(process.env.SKILLS_SYNC_TEST_GROUP);
   const slot = coldRequested ? null : await claimUpstreamCache();
   process.stdout.write(
     `[tests] Upstream cache: ${slot === null ? "cold" : `warm (slot ${slot})`} in ${path.relative(repoRoot, testRunRoot)}\n`
@@ -127,15 +153,13 @@ async function runTests() {
     //   runtime      - phases 8-9 (apply, agent drift, unlink, doctor)
     //   sync         - phase 10
     //   instructions - phase 11
-    //   reliability  - phase 12, in its own temporary homes with local git
-    //   ownership    - phase 13, in its own temporary homes
-    //                  repositories, so it claims no upstream cache slot
+    //   any file in isolated/ - phase 12, in its own temporary homes with local
+    //                  git repositories, so it claims no upstream cache slot
     // runtime, sync and instructions start from a seeded workspace plus the Phase 7 build.
     // Unset runs everything in order in one root, as before.
     const group = process.env.SKILLS_SYNC_TEST_GROUP ?? "all";
-    const groups = ["commands", "manage", "runtime", "sync", "instructions", "reliability", "ownership"];
-    // Groups whose scenarios bring their own homes and need neither a workspace nor upstream clones.
-    const isIsolated = group === "reliability" || group === "ownership";
+    const groups = ["commands", "manage", "runtime", "sync", "instructions", ...isolatedGroups];
+    const isIsolated = isolatedGroups.includes(group);
     if (group !== "all" && !groups.includes(group)) {
       throw new Error(`Unknown SKILLS_SYNC_TEST_GROUP '${group}'. Use one of: ${groups.join(", ")}.`);
     }
@@ -208,14 +232,9 @@ async function runTests() {
       await runSuite("instructions", () => suiteInstructions.run(ctx));
     }
 
-    if (runs("reliability")) {
-      // Phase 12: missing sources, adoption, upstream refresh, fail-closed hooks
-      await runSuite("reliability (isolated homes)", () => suiteReliability.run(ctx));
-    }
-
-    if (runs("ownership")) {
-      // Phase 13: the user's own files, edits in synced folders, failed syncs, per-agent selection
-      await runSuite("ownership (isolated homes)", () => suiteOwnership.run(ctx));
+    // Phase 12: every isolated suite
+    for (const isolatedGroup of isolatedGroups.filter(runs)) {
+      await runIsolatedGroup(isolatedGroup);
     }
   } finally {
     if (!coldRequested) {

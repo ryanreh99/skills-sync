@@ -35,31 +35,13 @@ import {
   writeUpstreamsConfig
 } from "./upstreams.js";
 import { normalizeSelectionPath, normalizeSourceInput } from "./source-normalization.js";
+import { cloneStructured, normalizeOptionalText, uniqueSorted } from "../../shared/text.js";
 
 function normalizeRequiredText(value, label) {
   if (typeof value !== "string" || value.trim().length === 0) {
     throw new Error(`${label} must be a non-empty string.`);
   }
   return value.trim();
-}
-
-function normalizeOptionalText(value) {
-  if (typeof value !== "string") {
-    return null;
-  }
-  const normalized = value.trim();
-  return normalized.length > 0 ? normalized : null;
-}
-
-function cloneStructured(value) {
-  if (value === null || value === undefined) {
-    return value;
-  }
-  return JSON.parse(JSON.stringify(value));
-}
-
-function uniqueSorted(values) {
-  return [...new Set(values)].sort((left, right) => left.localeCompare(right));
 }
 
 function cloneSourcesDocument(sources) {

@@ -11,6 +11,25 @@ import { isGitMetadata } from "./digest.js";
 import { getNormalizedSourceDescriptor } from "./source-normalization.js";
 import { resolveImportedMaterialization } from "./upstreams.js";
 
+/** Skill folders under a pack. A folder without a SKILL.md groups the skills inside it. */
+async function listLocalSkills(skillsRoot, group = "") {
+  const folders = (await fs.readdir(path.join(skillsRoot, toFileSystemRelativePath(group)), { withFileTypes: true }))
+    .filter((entry) => entry.isDirectory() && !isGitMetadata(entry.name))
+    .map((entry) => (group ? `${group}/${entry.name}` : entry.name))
+    .sort((left, right) => left.localeCompare(right));
+  const found = await Promise.all(
+    folders.map(async (folder) => {
+      if (await fs.pathExists(path.join(skillsRoot, toFileSystemRelativePath(folder), "SKILL.md"))) {
+        return [folder];
+      }
+      const inside = await listLocalSkills(skillsRoot, folder);
+      // A top-level folder without any skill is still named, so commands can report it.
+      return inside.length > 0 || group ? inside : [folder];
+    })
+  );
+  return found.flat();
+}
+
 export async function collectLocalSkillEntries(packRoots) {
   const roots = Array.isArray(packRoots) ? packRoots : [packRoots];
   const collected = [];
@@ -21,16 +40,10 @@ export async function collectLocalSkillEntries(packRoots) {
       continue;
     }
 
-    const entries = await fs.readdir(skillsRoot, { withFileTypes: true });
-    const dirs = entries
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name)
-      .sort((left, right) => left.localeCompare(right));
-
-    for (const skillName of dirs) {
+    for (const skillName of await listLocalSkills(skillsRoot)) {
       collected.push({
         sourceType: "local",
-        sourcePath: path.join(skillsRoot, skillName),
+        sourcePath: path.join(skillsRoot, toFileSystemRelativePath(skillName)),
         destRelative: skillName,
         label: `local:${skillName}`
       });

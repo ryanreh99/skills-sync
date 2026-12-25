@@ -18,6 +18,7 @@ import {
 } from "./core.js";
 import { extractCodexMcpTables, renderCodexMcpTables } from "./adapters/codex.js";
 import { selectMcpServersForAgent } from "./skill-settings.js";
+import { sortObjectDeep } from "../../shared/text.js";
 
 function escapeForRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -76,20 +77,6 @@ function normalizeRuntimeEnv(rawEnv) {
     normalized[key] = expandRuntimeValue(rawEnv[key]);
   }
   return normalized;
-}
-
-function sortObjectDeep(value) {
-  if (Array.isArray(value)) {
-    return value.map((item) => sortObjectDeep(item));
-  }
-  if (!value || typeof value !== "object") {
-    return value;
-  }
-  const sorted = {};
-  for (const key of Object.keys(value).sort((left, right) => left.localeCompare(right))) {
-    sorted[key] = sortObjectDeep(value[key]);
-  }
-  return sorted;
 }
 
 function normalizedMcpServersString(value) {

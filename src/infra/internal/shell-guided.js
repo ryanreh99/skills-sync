@@ -4,14 +4,7 @@ import { parseCommaOrWhitespaceList, parseEnvEntries } from "./prompt-adapter.js
 import { getProvider } from "./providers/index.js";
 import { tokenizeCommandLine } from "./shell-shared.js";
 import { createUpstreamFromSourceInput, loadUpstreamsConfig } from "./upstreams.js";
-
-function normalizeOptionalText(value) {
-  if (typeof value !== "string") {
-    return null;
-  }
-  const normalized = value.trim();
-  return normalized.length > 0 ? normalized : null;
-}
+import { normalizeOptionalText } from "../../shared/text.js";
 
 function normalizeRequiredText(value, label) {
   const normalized = normalizeOptionalText(value);

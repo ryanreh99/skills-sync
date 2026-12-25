@@ -1,14 +1,7 @@
 import fs from "fs-extra";
 import path from "node:path";
 import { SCHEMAS, assertJsonFileMatchesSchema } from "./core.js";
-
-function normalizeOptionalText(value) {
-  if (typeof value !== "string") {
-    return null;
-  }
-  const normalized = value.trim();
-  return normalized.length > 0 ? normalized : null;
-}
+import { normalizeOptionalText } from "../../shared/text.js";
 
 function normalizeStringList(values, transform = (value) => value) {
   const normalized = new Set();

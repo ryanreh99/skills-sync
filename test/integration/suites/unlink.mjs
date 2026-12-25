@@ -12,12 +12,8 @@ export async function run({ distPath, runtimePath }) {
   const codexVendorImportsPath = path.join(runtimePath, ".codex", "skills", "vendor_imports");
 
   // Collect skill entries that apply placed
-  const codexSkillEntries = (
-    await fs.readdir(path.join(distPath, ".codex", "skills"), { withFileTypes: true })
-  )
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .sort((left, right) => left.localeCompare(right));
+  const codexSkillFolders = JSON.parse(await fs.readFile(path.join(distPath, ".codex", "skills.json"), "utf8")).folders;
+  const codexSkillEntries = codexSkillFolders.map((folder) => folder.path);
 
   runCli(["unlink", "--dry-run"]);
   const codexAfterDryRun = await fs.readFile(path.join(runtimePath, ".codex", "config.toml"), "utf8");

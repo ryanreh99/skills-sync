@@ -1,3 +1,5 @@
+import path from "node:path";
+
 export function normalizeOptionalText(value) {
   if (typeof value !== "string") {
     return null;
@@ -16,4 +18,33 @@ export function redactPathDetails(message) {
     .replace(/~\/[^\s'"]+/g, "<path>")
     .replace(/\/(?:[^/\s]+\/)+[^/\s]+/g, "<path>")
     .replace(/\b[\w.-]+\.(json|toml|md)\b/g, "<file>");
+}
+
+export function toPosixPath(value) {
+  return value.split(path.sep).join("/");
+}
+
+export function sortObjectDeep(value) {
+  if (Array.isArray(value)) {
+    return value.map((item) => sortObjectDeep(item));
+  }
+  if (!value || typeof value !== "object") {
+    return value;
+  }
+  const sorted = {};
+  for (const key of Object.keys(value).sort((left, right) => left.localeCompare(right))) {
+    sorted[key] = sortObjectDeep(value[key]);
+  }
+  return sorted;
+}
+
+export function uniqueSorted(values) {
+  return [...new Set(values)].sort((left, right) => left.localeCompare(right));
+}
+
+export function cloneStructured(value) {
+  if (value === null || value === undefined) {
+    return value;
+  }
+  return JSON.parse(JSON.stringify(value));
 }

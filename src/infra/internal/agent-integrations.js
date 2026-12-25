@@ -1,6 +1,7 @@
 import fs from "fs-extra";
 import path from "node:path";
 import { ASSETS_ROOT, SCHEMAS, assertObjectMatchesSchema } from "./core.js";
+import { normalizeOptionalText } from "../../shared/text.js";
 
 const SUPPORTED_OS_NAMES = ["windows", "macos", "linux"];
 const COMMAND_KIND_VALUES = new Set(["unsupported", "markdown-files", "toml-files", "skills-backed"]);
@@ -112,14 +113,6 @@ export const DEFAULT_MCP_SUPPORT = Object.freeze({
 
 function getAgentIntegrationsRoot() {
   return path.join(ASSETS_ROOT, "integrations", "agents");
-}
-
-function normalizeOptionalText(value) {
-  if (typeof value !== "string") {
-    return null;
-  }
-  const normalized = value.trim();
-  return normalized.length > 0 ? normalized : null;
 }
 
 function normalizeSkillsTargetEntry(value) {

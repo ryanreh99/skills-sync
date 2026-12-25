@@ -1,6 +1,7 @@
 import fs from "fs-extra";
 import { fileSha256, readJsonFile, sha256Text, stableJsonStringify, writeJsonFile } from "./core.js";
 import { HOOK_FAILURE_MODES } from "./profile-entities.js";
+import { cloneStructured, normalizeOptionalText } from "../../shared/text.js";
 
 const CLAUDE_EVENT_ALIASES = Object.freeze({
   sessionstart: "SessionStart",
@@ -80,21 +81,6 @@ const AGENT_HOOK_EVENTS = Object.freeze({
   gemini: { label: "Gemini", names: GEMINI_EVENT_NAMES, aliases: GEMINI_EVENT_ALIASES },
   codex: { label: "Codex", names: CODEX_EVENT_NAMES, aliases: CODEX_EVENT_ALIASES }
 });
-
-function normalizeOptionalText(value) {
-  if (typeof value !== "string") {
-    return null;
-  }
-  const normalized = value.trim();
-  return normalized.length > 0 ? normalized : null;
-}
-
-function cloneStructured(value) {
-  if (value === null || value === undefined) {
-    return value;
-  }
-  return JSON.parse(JSON.stringify(value));
-}
 
 // A hook with `targets` reaches only the listed agents. Leaving it out reaches every agent.
 export function isHookTargetedAtAgent(hook, agentId) {

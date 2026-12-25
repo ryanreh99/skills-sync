@@ -4,6 +4,7 @@ import fs from "fs-extra";
 import os from "node:os";
 import path from "node:path";
 import { formatSkillsSyncTag, warning } from "./terminal-ui.js";
+import { sortObjectDeep } from "../../shared/text.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -348,20 +349,6 @@ export async function fileSha256(filePath) {
 
 export function sha256Text(value) {
   return crypto.createHash("sha256").update(String(value ?? ""), "utf8").digest("hex");
-}
-
-export function sortObjectDeep(value) {
-  if (Array.isArray(value)) {
-    return value.map((item) => sortObjectDeep(item));
-  }
-  if (!value || typeof value !== "object") {
-    return value;
-  }
-  const sorted = {};
-  for (const key of Object.keys(value).sort((left, right) => left.localeCompare(right))) {
-    sorted[key] = sortObjectDeep(value[key]);
-  }
-  return sorted;
 }
 
 export function stableJsonStringify(value) {

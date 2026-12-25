@@ -27,18 +27,7 @@ import { collectSourcePlanning, loadUpstreamsConfig } from "./upstreams.js";
 import { getStatePath } from "./bindings.js";
 import { getSkillSetting } from "./skill-settings.js";
 import { maskMcpServerSecrets } from "../../shared/mask-mcp-server.js";
-
-function normalizeOptionalText(value) {
-  if (typeof value !== "string") {
-    return null;
-  }
-  const normalized = value.trim();
-  return normalized.length > 0 ? normalized : null;
-}
-
-function sortStrings(values) {
-  return [...values].sort((left, right) => left.localeCompare(right));
-}
+import { normalizeOptionalText, sortStrings } from "../../shared/text.js";
 
 function formatEnvAssignment(key, value) {
   const text = String(value ?? "");

@@ -12,12 +12,8 @@ export async function run({ distPath, runtimePath }) {
   const codexVendorImportsPath = path.join(runtimePath, ".codex", "skills", "vendor_imports");
 
   // Collect expected skill entries built by the previous build step
-  const codexSkillEntries = (
-    await fs.readdir(path.join(distPath, ".codex", "skills"), { withFileTypes: true })
-  )
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .sort((left, right) => left.localeCompare(right));
+  const codexSkillFolders = JSON.parse(await fs.readFile(path.join(distPath, ".codex", "skills.json"), "utf8")).folders;
+  const codexSkillEntries = codexSkillFolders.map((folder) => folder.path);
   assert.equal(codexSkillEntries.length > 0, true, "Expected codex skill directories in dist.");
 
   // --- Pre-apply dist assertions: verify build output correctness ---

@@ -44,6 +44,7 @@ import {
   renderTable,
   warning
 } from "./terminal-ui.js";
+import { normalizeOptionalText } from "../../shared/text.js";
 
 const TEXT_SEARCH_RESULT_LIMIT = 20;
 
@@ -64,14 +65,6 @@ function normalizeRequiredText(value, label) {
     throw new Error(`${label} must be a non-empty string.`);
   }
   return value.trim();
-}
-
-function normalizeOptionalText(value) {
-  if (typeof value !== "string") {
-    return null;
-  }
-  const normalized = value.trim();
-  return normalized.length > 0 ? normalized : null;
 }
 
 function cloneUpstreamDocument(doc) {

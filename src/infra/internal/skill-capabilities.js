@@ -3,10 +3,7 @@ import path from "node:path";
 import { extractSkillSummary, extractSkillTitleFromMarkdown, isInsidePath, parseSimpleFrontmatter } from "./core.js";
 import { isGitMetadata } from "./digest.js";
 import { isManualOnlyMarkdown } from "./skill-invocation.js";
-
-function uniqueSorted(values) {
-  return [...new Set(values)].sort((left, right) => left.localeCompare(right));
-}
+import { uniqueSorted } from "../../shared/text.js";
 
 async function listTopLevelEntries(skillRoot) {
   const entries = await fs.readdir(skillRoot, { withFileTypes: true }).catch(() => []);
