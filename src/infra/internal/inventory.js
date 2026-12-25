@@ -809,6 +809,7 @@ export async function cmdListEverything({ format, detail = "concise" }) {
     return;
   }
 
+  const agentRegistryById = await getAgentIntegrationsById();
   for (let index = 0; index < results.length; index += 1) {
     const item = results[index];
     if (item.error) {
@@ -823,7 +824,7 @@ export async function cmdListEverything({ format, detail = "concise" }) {
         )}\n`
       );
     } else {
-      process.stdout.write(profileText(item.inventory, detail));
+      process.stdout.write(profileText(item.inventory, detail, agentRegistryById));
     }
     if (index < results.length - 1) {
       process.stdout.write("\n\n");

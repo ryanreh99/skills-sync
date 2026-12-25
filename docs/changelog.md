@@ -35,6 +35,7 @@ Changes
 - A second command that changes the agents' files waits for the first one, and names it when that takes long. Two at the same time used to fail
 - Exit code 1 now only means that a command found something, such as drift or a failed check. A command that fails exits 2; it used to exit 1 as well, so a script that tests for 1 to catch failures needs 2
 - An unknown option is named in the error, a mistyped command or option gets a suggestion, and an unknown upstream lists the registered ones
+- `doctor` says that `agentOverrides` in a profile has no effect. The generated runtime no longer holds a copy of a pack's `tool-overrides/` folder, which no agent read
 - `doctor` shows real paths, and fails when a built profile has no record of its installed links
 - Values that look like secrets are masked in `profile show`, `list mcps` and `agents inventory`
 
@@ -62,6 +63,7 @@ Fixes
 - Each `sync` copied all of `~/.claude.json`, account data included, and the Codex and Gemini CLI settings into the generated runtime. It holds the profile's MCP servers only
 - MCP servers that use SSE were sent to Codex, which cannot reach them
 - A pasted URL such as `.../tree/feature/x/skills/foo` took only `feature` as the branch. The repository's branches and tags decide where the name ends now, and an error about a missing ref names `--ref` and `--root`
+- `list everything --detail full` ended with an error
 - Lists and search showed `>` or `|` as the description of a skill that writes it as a YAML block, and left escapes in quoted ones
 - On Windows, an upstream with a very long file path could leave a skill incomplete without an error
 - `profile set-skill` and `list skills` failed when a pack kept skills inside a group folder

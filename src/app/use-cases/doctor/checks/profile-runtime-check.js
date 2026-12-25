@@ -171,6 +171,19 @@ async function validateRuntimeArtifacts({
   }
 }
 
+/** The schema accepts agentOverrides, so that a profile which has it still loads. */
+function warnAboutUnusedSettings(chain, report) {
+  for (const { profile, profilePath } of chain) {
+    if (Object.keys(profile.agentOverrides ?? {}).length > 0) {
+      addDoctorWarning(
+        report,
+        `'agentOverrides' in ${profilePath} has no effect. Remove it, and choose what an agent gets with ` +
+          "'profile set-skill <skill> --agents <ids>' and 'profile set-mcp <server> --agents <ids>'."
+      );
+    }
+  }
+}
+
 export async function runProfileRuntimeCheck({
   report,
   profileName,
@@ -187,6 +200,7 @@ export async function runProfileRuntimeCheck({
 
   try {
     const { profile, packRoot, effectiveState } = await loadProfileDoctorContext(profileName);
+    warnAboutUnusedSettings(effectiveState.chain, report);
     const normalizedMcp = effectiveState.normalizedMcp;
     const normalizedCommands = effectiveState.normalizedCommands;
     const normalizedHooks = effectiveState.normalizedHooks;
