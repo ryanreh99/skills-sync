@@ -1,5 +1,5 @@
 import { readDefaultProfile } from "../../infra/internal/config.js";
-import { cmdShellTui, supportsShellTui } from "../../infra/internal/shell-tui.js";
+import { cmdShellTui, supportsShellTui } from "./shell-tui.js";
 
 export const SHELL_TUI_REQUIREMENTS_MESSAGE =
   "Interactive shell requires a TTY terminal of at least 80x18. Use normal CLI commands in non-interactive mode.";
@@ -23,7 +23,7 @@ export {
   normalizeRootToken,
   resolveShortcutCommands,
   tokenizeCommandLine
-} from "../../infra/internal/shell-shared.js";
+} from "./shell-shared.js";
 export {
   buildShellTranscriptLineMap,
   clearShellEntryState,
@@ -37,27 +37,20 @@ export {
   setCommandInput,
   shouldHandoffShellCommand,
   supportsShellTui
-} from "../../infra/internal/shell-tui.js";
+} from "./shell-tui.js";
 export {
   advanceGuidedFlowSession,
   createGuidedFlowSession,
   formatShellCommandArgs,
   refreshGuidedFlowStep,
   retreatGuidedFlowSession
-} from "../../infra/internal/shell-guided.js";
+} from "./shell-guided.js";
 
-export async function cmdShell({ profile, executeCommand }) {
-  if (typeof executeCommand !== "function") {
-    throw new Error("Interactive shell requires an executeCommand callback.");
-  }
-
+export async function cmdShell({ profile } = {}) {
   const activeProfile = profile ?? await readDefaultProfile();
   if (!supportsShellTui()) {
     throw new Error(SHELL_TUI_REQUIREMENTS_MESSAGE);
   }
 
-  return cmdShellTui({
-    profile: activeProfile,
-    executeCommand
-  });
+  return cmdShellTui({ profile: activeProfile });
 }

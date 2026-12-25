@@ -1,7 +1,7 @@
 import blessed from "neo-blessed";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { readDefaultProfile } from "./config.js";
+import { readDefaultProfile } from "../../infra/internal/config.js";
 import {
   advanceGuidedFlowSession,
   createGuidedFlowSession,
@@ -23,7 +23,7 @@ import {
   normalizeRootToken,
   tokenizeCommandLine
 } from "./shell-shared.js";
-import { stripAnsi } from "./terminal-ui.js";
+import { stripAnsi } from "../../infra/internal/terminal-ui.js";
 
 const THEME = {
   background: "#0f1521",
@@ -1752,12 +1752,7 @@ export function createShellTuiViewModel(state) {
   };
 }
 
-export async function cmdShellTui({ profile, executeCommand }) {
-  if (typeof executeCommand !== "function") {
-    throw new Error("Interactive shell requires an executeCommand callback.");
-  }
-  void executeCommand;
-
+export async function cmdShellTui({ profile }) {
   const state = createInitialShellTuiState(profile);
 
   await new Promise((resolve, reject) => {

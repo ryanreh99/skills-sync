@@ -24,7 +24,7 @@ import {
   parseEnvEntries,
   promptForSelect,
   promptForText
-} from "../../infra/internal/prompt-adapter.js";
+} from "../prompt-adapter.js";
 import {
   buildProfileInventory,
   cmdListCommands,
@@ -1875,8 +1875,7 @@ function createProgram() {
     .option("--profile <name>", "optional shell profile context for sync/doctor commands")
     .action((options) =>
       startShell({
-        profile: options.profile,
-        executeCommand: (commandArgs) => runCli(commandArgs)
+        profile: options.profile
       }));
 
   program.command("help").description("Show help.").action(() => program.outputHelp());
@@ -1888,9 +1887,7 @@ export async function runCli(argv = process.argv.slice(2)) {
 
   try {
     if (normalizedArgv.length === 0) {
-      await startShell({
-        executeCommand: (commandArgs) => runCli(commandArgs)
-      });
+      await startShell();
       return 0;
     }
 
