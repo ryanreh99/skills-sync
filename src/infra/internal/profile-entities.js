@@ -1,6 +1,5 @@
 import fs from "fs-extra";
-import path from "node:path";
-import { SCHEMAS, assertJsonFileMatchesSchema } from "./core.js";
+import { getPackPartPath, readPackPart } from "./pack-files.js";
 import { normalizeOptionalText } from "../../shared/text.js";
 
 function normalizeStringList(values, transform = (value) => value) {
@@ -165,37 +164,18 @@ export function mergeHooksDocuments(documents) {
   return mergeEntityDocuments(documents, "hooks");
 }
 
-async function loadEntityManifest(packRoot, relativePath, schemaPath, normalizer, emptyValue) {
-  const targetPath = path.join(packRoot, relativePath);
-  if (!(await fs.pathExists(targetPath))) {
-    return {
-      path: null,
-      document: emptyValue
-    };
-  }
-  const document = await assertJsonFileMatchesSchema(targetPath, schemaPath);
+async function loadEntityManifest(packRoot, partName, normalizer) {
+  const targetPath = getPackPartPath(packRoot, partName);
   return {
-    path: targetPath,
-    document: normalizer(document)
+    path: (await fs.pathExists(targetPath)) ? targetPath : null,
+    document: normalizer(await readPackPart(packRoot, partName))
   };
 }
 
 export async function loadCommandsManifest(packRoot) {
-  return loadEntityManifest(
-    packRoot,
-    path.join("commands", "commands.json"),
-    SCHEMAS.commands,
-    normalizeCommandsDocument,
-    normalizeCommandsDocument({ commands: [] })
-  );
+  return loadEntityManifest(packRoot, "commands", normalizeCommandsDocument);
 }
 
 export async function loadHooksManifest(packRoot) {
-  return loadEntityManifest(
-    packRoot,
-    path.join("hooks", "hooks.json"),
-    SCHEMAS.hooks,
-    normalizeHooksDocument,
-    normalizeHooksDocument({ hooks: [] })
-  );
+  return loadEntityManifest(packRoot, "hooks", normalizeHooksDocument);
 }

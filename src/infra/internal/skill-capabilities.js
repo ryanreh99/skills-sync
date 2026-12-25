@@ -30,7 +30,8 @@ function detectCapabilitiesFromEntries(entries) {
   return uniqueSorted(capabilities);
 }
 
-async function findLinkLeaving(realRoot, currentPath = realRoot) {
+/** The first link below a folder that leads out of it, or null. The folder has to be a real path. */
+export async function findLinkLeaving(realRoot, currentPath = realRoot) {
   for (const entry of await fs.readdir(currentPath, { withFileTypes: true })) {
     const entryPath = path.join(currentPath, entry.name);
     if (isGitMetadata(entryPath)) {

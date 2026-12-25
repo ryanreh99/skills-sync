@@ -41,6 +41,26 @@ The command lists the skills, command files and MCP servers that you gave one ag
 - If the import or its sync fails, everything is put back as it was
 - An MCP server with a token or password written into its settings reaches every agent with it. The command names such servers. `profile set-mcp <server> --agents <ids>` limits one
 
+## Move Your Setup To Another Computer
+
+The workspace folder can be a git repository. Commit it, push it, and restore it elsewhere:
+
+```bash
+# in ~/.skills-sync/workspace on this computer
+git init; skills-sync init; git add .; git commit -m "My agent setup"
+gh repo create agent-setup --private --source . --push
+
+# on the other computer
+skills-sync init --from <you>/agent-setup
+```
+
+Any git address works in place of `<you>/agent-setup`, and so does a folder. Later, `git pull` in the workspace and `skills-sync sync` bring in new changes.
+
+- The restore shows the commands of every hook and MCP server, and the files on that computer that the instructions name, and asks before it installs them. Without a terminal, add `--yes`
+- `skills-sync init` writes a `.gitignore` that leaves out what belongs to one computer, and a `.gitattributes` that keeps line endings as they are. It also names MCP servers with what looks like a plain secret. Take those values out before you push
+- A source that is a local folder is not part of the workspace. The restore names those that the other computer does not have. Copy them there, then run `skills-sync sync`
+- If your dotfiles repository has the workspace in a subfolder, clone it and pass that folder to `--from`
+
 ## Import Skills Natively
 
 Register an upstream explicitly:
@@ -75,7 +95,7 @@ Imported sources are accepted without a separate review step.
 
 - there is no `workspace/source-policy.json`
 - `sync` builds and applies directly; there is no separate sync-gate phase
-- `workspace/skills-sync.lock.json` records source identity, normalized source descriptors, resolved revisions, content digests, projection metadata, refresh outcomes, and eval state
+- `workspace/skills-sync.lock.json` records source identity, normalized source descriptors, resolved revisions, content digests and projection metadata
 - `workspace/skills-sync.manifest.json` records the exported workspace shape and currently uses schema version `2`
 
 ## Discover Skills
@@ -138,7 +158,7 @@ skills-sync profile refresh personal --upstream anthropic
 ```
 
 Imported-source state is stored in `workspace/skills-sync.lock.json`.
-The lockfile now records source identity, normalized source descriptors, resolved revisions, content digests, projection metadata, refresh outcomes, and reserved eval state.
+The lockfile records source identity, normalized source descriptors, resolved revisions, content digests and projection metadata. It says nothing about one computer or one sync, so it belongs in git with the rest of the workspace.
 The current lockfile schema version is `3`.
 These commands sync automatically unless you pass `--no-sync`: `profile add-skill`, `profile remove-skill`, `profile add-mcp`, `profile remove-mcp`, `profile refresh`, and `profile import`.
 
@@ -245,7 +265,7 @@ Compare manifest vs live state (exit 1 when config differs; a lock-only differen
 skills-sync workspace diff --format json
 ```
 
-Restore into a fresh workspace:
+Restore from a manifest file:
 
 ```bash
 skills-sync workspace import --input backup.json --replace
@@ -267,7 +287,7 @@ Important workspace files:
 - `workspace/profiles/<name>.json`: profile metadata, including pack location and inheritance settings
 - `workspace/packs/<profile>/sources.json`: imported skill bindings for a profile
 - `workspace/packs/<profile>/mcp/servers.json`: MCP servers defined for a profile
-- `workspace/skills-sync.lock.json`: resolved imported-source state, revisions, content digests, projection metadata, refresh metadata, and eval state
+- `workspace/skills-sync.lock.json`: resolved imported-source state, revisions, content digests and projection metadata
 - `workspace/skills-sync.manifest.json`: exported workspace config for restore or reconcile workflows, plus lock pins when exported with `--include-lock`
 - `workspace/state/active-profile.json`: current synced runtime state used by `unlink` and drift checks
 - `workspace/packs/<profile>/instructions/includes.json`: files outside the pack whose text is sent to agents, written by `profile set-include`

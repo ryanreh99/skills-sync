@@ -6,28 +6,57 @@ import {
   CONFIG_PATH,
   LOCAL_OVERRIDES_ROOT,
   SCHEMAS,
+  SKILLS_SYNC_HOME,
   assertJsonFileMatchesSchema,
   logInfo,
   logWarn,
-  toAbsolutePath,
-  writeJsonFile
+  writeJsonFile,
+  writeJsonFileIfMissing
 } from "./core.js";
 import { buildTargetsDocument, loadAgentIntegrations } from "./agent-integrations.js";
+import { getPackPartPath, listPackScaffold, readPackPart } from "./pack-files.js";
 import { accent, muted, renderTable, success } from "./terminal-ui.js";
+import { assertProfileName, printable } from "../../shared/foreign-input.js";
 
-function normalizeProfileName(profileName) {
-  if (typeof profileName !== "string") {
-    throw new Error("Profile name must be a non-empty string.");
+const SEED_ROOT = path.join(ASSETS_ROOT, "seed");
+const LEGACY_WORKSPACE_ROOT = path.join(SKILLS_SYNC_HOME, "local-overrides");
+
+export function getProfilePath(profileName, workspaceRoot = LOCAL_OVERRIDES_ROOT) {
+  return path.join(workspaceRoot, "profiles", `${assertProfileName(profileName)}.json`);
+}
+
+export function getPackRoot(packName, workspaceRoot = LOCAL_OVERRIDES_ROOT) {
+  return path.join(workspaceRoot, "packs", assertProfileName(packName));
+}
+
+/**
+ * The name of the pack folder that a profile's packPath leads to. Imports replace that folder and agents
+ * read it, so it has to be a pack of the workspace and not just any folder.
+ */
+export function getPackName(profile) {
+  const packPath = String(profile?.packPath ?? "");
+  const relative = path.isAbsolute(packPath) ? path.relative(SKILLS_SYNC_HOME, packPath) : packPath;
+  const match = relative.replace(/\\/g, "/").match(/^(?:\.\/)?(?:workspace|local-overrides)\/packs\/([^/]+)\/?$/);
+  if (!match) {
+    throw new Error(
+      `Profile '${printable(profile?.name)}' has packPath '${printable(packPath)}', which is not a pack of this workspace. ` +
+        `Move the pack to workspace/packs/<name> and set packPath to that in the profile's file.`
+    );
   }
-  const normalized = profileName.trim();
-  if (normalized.length === 0) {
-    throw new Error("Profile name must be a non-empty string.");
-  }
-  return normalized;
+  return assertProfileName(match[1]);
+}
+
+/** The files of a new profile as `{ path, value }`. */
+export function listProfileScaffold(profileName, workspaceRoot = LOCAL_OVERRIDES_ROOT) {
+  const name = assertProfileName(profileName);
+  return [
+    { path: getProfilePath(name, workspaceRoot), value: migrateProfileDocument(name, {}) },
+    ...listPackScaffold(getPackRoot(name, workspaceRoot), name)
+  ];
 }
 
 function migrateProfileDocument(profileName, document) {
-  const normalizedName = normalizeProfileName(profileName);
+  const normalizedName = assertProfileName(profileName);
   return {
     schemaVersion: 2,
     name: normalizedName,
@@ -61,38 +90,11 @@ function migrateSourcesDocument(document) {
 }
 
 async function scaffoldProfileFiles(profileName) {
-  const normalizedName = normalizeProfileName(profileName);
-  const profilesDir = path.join(LOCAL_OVERRIDES_ROOT, "profiles");
-  const packRoot = path.join(LOCAL_OVERRIDES_ROOT, "packs", normalizedName);
-  const mcpDir = path.join(packRoot, "mcp");
-  const commandsDir = path.join(packRoot, "commands");
-  const hooksDir = path.join(packRoot, "hooks");
-
-  await fs.ensureDir(profilesDir);
-  await fs.ensureDir(mcpDir);
-  await fs.ensureDir(commandsDir);
-  await fs.ensureDir(hooksDir);
-  await fs.ensureDir(path.join(packRoot, "instructions"));
-
-  const toCreate = [
-    {
-      path: path.join(profilesDir, `${normalizedName}.json`),
-      value: migrateProfileDocument(normalizedName, { packPath: `workspace/packs/${normalizedName}` })
-    },
-    {
-      path: path.join(packRoot, "pack.json"),
-      value: { name: normalizedName, version: "0.0.0", description: "", maintainer: "", tags: [] }
-    },
-    { path: path.join(packRoot, "sources.json"), value: migrateSourcesDocument({ imports: [] }) },
-    { path: path.join(mcpDir, "servers.json"), value: { servers: {} } },
-    { path: path.join(commandsDir, "commands.json"), value: { schemaVersion: 1, commands: [] } },
-    { path: path.join(hooksDir, "hooks.json"), value: { schemaVersion: 1, hooks: [] } }
-  ];
-
+  const normalizedName = assertProfileName(profileName);
+  await fs.ensureDir(path.dirname(getPackPartPath(getPackRoot(normalizedName), "instructions")));
   let created = 0;
-  for (const file of toCreate) {
-    if (!(await fs.pathExists(file.path))) {
-      await writeJsonFile(file.path, file.value);
+  for (const file of listProfileScaffold(normalizedName)) {
+    if (await writeJsonFileIfMissing(file.path, file.value)) {
       created += 1;
     }
   }
@@ -100,8 +102,8 @@ async function scaffoldProfileFiles(profileName) {
 }
 
 export async function resolveProfile(profileName) {
-  const localPath = path.join(LOCAL_OVERRIDES_ROOT, "profiles", `${profileName}.json`);
-  const seedPath = path.join(ASSETS_ROOT, "seed", "profiles", `${profileName}.json`);
+  const localPath = getProfilePath(profileName);
+  const seedPath = getProfilePath(profileName, SEED_ROOT);
 
   let profilePath = null;
   if (await fs.pathExists(localPath)) {
@@ -121,7 +123,7 @@ export async function resolveProfile(profileName) {
 }
 
 export async function resolveProfileChain(profileName, seen = new Set()) {
-  const normalizedName = normalizeProfileName(profileName);
+  const normalizedName = assertProfileName(profileName);
   if (seen.has(normalizedName)) {
     throw new Error(`Profile inheritance cycle detected at '${normalizedName}'.`);
   }
@@ -135,45 +137,25 @@ export async function resolveProfileChain(profileName, seen = new Set()) {
 }
 
 export async function resolvePack(profile) {
-  const candidate = toAbsolutePath(profile.packPath);
-  if (await fs.pathExists(candidate)) {
-    return candidate;
-  }
+  const packName = getPackName(profile);
+  const roots = [LOCAL_OVERRIDES_ROOT, LEGACY_WORKSPACE_ROOT];
   if (profile.packPath.startsWith("local-overrides/")) {
-    const migrated = toAbsolutePath(profile.packPath.replace(/^local-overrides\//, "workspace/"));
-    if (await fs.pathExists(migrated)) {
-      return migrated;
-    }
+    roots.reverse();
   }
-  if (profile.packPath.startsWith("workspace/")) {
-    const legacy = toAbsolutePath(profile.packPath.replace(/^workspace\//, "local-overrides/"));
-    if (await fs.pathExists(legacy)) {
-      return legacy;
+  for (const root of [...roots, SEED_ROOT]) {
+    const packRoot = getPackRoot(packName, root);
+    if (await fs.pathExists(packRoot)) {
+      return packRoot;
     }
-  }
-  const packName = path.basename(profile.packPath);
-  const fallback = path.join(ASSETS_ROOT, "seed", "packs", packName);
-  if (await fs.pathExists(fallback)) {
-    return fallback;
   }
   throw new Error(`Pack for profile '${profile.name ?? "unknown"}' was not found.`);
 }
 
 export async function loadPackSources(packRoot) {
-  const sourcesPath = path.join(packRoot, "sources.json");
-  if (!(await fs.pathExists(sourcesPath))) {
-    return {
-      path: null,
-      sources: migrateSourcesDocument({ imports: [] })
-    };
-  }
-
-  const sources = migrateSourcesDocument(
-    await assertJsonFileMatchesSchema(sourcesPath, SCHEMAS.packSources)
-  );
+  const sourcesPath = getPackPartPath(packRoot, "sources");
   return {
-    path: sourcesPath,
-    sources
+    path: (await fs.pathExists(sourcesPath)) ? sourcesPath : null,
+    sources: migrateSourcesDocument(await readPackPart(packRoot, "sources"))
   };
 }
 
@@ -268,9 +250,15 @@ export async function readDefaultProfile() {
   if (!(await fs.pathExists(CONFIG_PATH))) {
     return null;
   }
-  const config = await assertJsonFileMatchesSchema(CONFIG_PATH, SCHEMAS.config);
-  const val = config.defaultProfile;
-  return typeof val === "string" && val.trim().length > 0 ? val.trim() : null;
+  const { defaultProfile } = await assertJsonFileMatchesSchema(CONFIG_PATH, SCHEMAS.config);
+  if (typeof defaultProfile !== "string" || defaultProfile.trim().length === 0) {
+    return null;
+  }
+  try {
+    return assertProfileName(defaultProfile);
+  } catch (error) {
+    throw new Error(`${error.message} It is the default profile in ${CONFIG_PATH}. Set another with: use <name>`);
+  }
 }
 
 async function collectProfilesFromDir(dirPath, source, seen, profiles) {
@@ -297,7 +285,7 @@ async function collectProfilesFromDir(dirPath, source, seen, profiles) {
 
 export async function listAvailableProfiles() {
   const localDir = path.join(LOCAL_OVERRIDES_ROOT, "profiles");
-  const seedDir = path.join(ASSETS_ROOT, "seed", "profiles");
+  const seedDir = path.join(SEED_ROOT, "profiles");
   const seen = new Set();
   const profiles = [];
 
@@ -308,11 +296,9 @@ export async function listAvailableProfiles() {
 }
 
 export async function writeDefaultProfile(profileName) {
-  const normalizedName = normalizeProfileName(profileName);
-  const localProfilePath = path.join(LOCAL_OVERRIDES_ROOT, "profiles", `${normalizedName}.json`);
-  const seedProfilePath = path.join(ASSETS_ROOT, "seed", "profiles", `${normalizedName}.json`);
-  const hasLocalProfile = await fs.pathExists(localProfilePath);
-  const hasSeedProfile = await fs.pathExists(seedProfilePath);
+  const normalizedName = assertProfileName(profileName);
+  const hasLocalProfile = await fs.pathExists(getProfilePath(normalizedName));
+  const hasSeedProfile = await fs.pathExists(getProfilePath(normalizedName, SEED_ROOT));
 
   if (!hasLocalProfile && !hasSeedProfile) {
     const { created } = await scaffoldProfileFiles(normalizedName);
@@ -393,7 +379,7 @@ export async function cmdNewProfile(name) {
 }
 
 export async function cmdRemoveProfile(name) {
-  const profilePath = path.join(LOCAL_OVERRIDES_ROOT, "profiles", `${name}.json`);
+  const profilePath = getProfilePath(name);
   if (!(await fs.pathExists(profilePath))) {
     throw new Error(`Profile '${name}' not found.`);
   }
@@ -410,8 +396,7 @@ export async function cmdRemoveProfile(name) {
     }
   }
 
-  const packPath = path.join(LOCAL_OVERRIDES_ROOT, "packs", name);
-  if (await fs.pathExists(packPath)) {
+  if (await fs.pathExists(getPackRoot(name))) {
     logWarn(`Pack for '${name}' still exists. Remove it manually if you no longer need it.`);
   }
 }

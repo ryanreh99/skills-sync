@@ -4,8 +4,13 @@ import fs from "fs-extra";
 import os from "node:os";
 import path from "node:path";
 import { CACHE_ROOT, isInsidePath, pathsEqual } from "./core.js";
+import { maskUrlCredentials } from "../../shared/mask-mcp-server.js";
 
 const execFileAsync = promisify(execFile);
+
+// Files as they are in the repository, so a skill has the same bytes and the same hash on every system.
+export const CLONE_SETTINGS = ["--config", "core.autocrlf=false"];
+
 let checkedGitAvailability = false;
 
 function normalizeGitRef(value) {
@@ -27,7 +32,8 @@ function isMissingRemoteRefError(error) {
 }
 
 function createMissingRefError(ref, repo, hint = "") {
-  return new Error(`Ref '${ref}' was not found in '${repo}'. It was renamed or deleted, or it never existed. ${hint}`.trimEnd());
+  const place = maskUrlCredentials(repo);
+  return new Error(`Ref '${ref}' was not found in '${place}'. It was renamed or deleted, or it never existed. ${hint}`.trimEnd());
 }
 
 /**
@@ -62,9 +68,9 @@ function buildFallbackRefCandidates(requestedRef, detectedDefaultRef) {
 
 async function fetchSingleRefAndResolveCommit(repoPath, ref) {
   try {
-    await runGit(["fetch", "--prune", "origin", ref], { cwd: repoPath });
+    await runGit(["fetch", "--prune", "--", "origin", ref], { cwd: repoPath });
   } catch {
-    await runGit(["fetch", "--prune", "--force", "origin", ref], { cwd: repoPath });
+    await runGit(["fetch", "--prune", "--force", "--", "origin", ref], { cwd: repoPath });
   }
 
   return {
@@ -76,6 +82,10 @@ async function fetchSingleRefAndResolveCommit(repoPath, ref) {
 // Windows limits a path to 260 characters unless git is told otherwise, and stops a checkout halfway.
 const GIT_OPTIONS = process.platform === "win32" ? ["-c", "core.longpaths=true"] : [];
 
+/**
+ * Repositories and refs come from files that may be somebody else's. Every command that takes one puts it
+ * after `--`, because git would obey a name like `--upload-pack=<command>` as an option.
+ */
 export async function runGit(args, options = {}) {
   const { cwd = process.cwd(), allowFailure = false } = options;
   try {
@@ -90,7 +100,7 @@ export async function runGit(args, options = {}) {
       return null;
     }
     const details = [error.message, error.stdout, error.stderr].filter(Boolean).join("\n").trim();
-    throw new Error(`git ${args.join(" ")} failed: ${details}`);
+    throw new Error(maskUrlCredentials(`git ${args.join(" ")} failed: ${details}`));
   }
 }
 
@@ -120,8 +130,13 @@ function forgetRepoState(repoPath) {
   }
 }
 
+/** Ids are free text, so one like "../name" leads out of the cache, to a folder that is not ours. */
 export function getUpstreamRepoPath(upstreamId) {
-  return path.join(CACHE_ROOT, upstreamId);
+  const repoPath = path.join(CACHE_ROOT, upstreamId);
+  if (!isInsidePath(CACHE_ROOT, repoPath) || pathsEqual(CACHE_ROOT, repoPath)) {
+    throw new Error(`Upstream id '${upstreamId}' leads outside the upstream cache. Register it under another id.`);
+  }
+  return repoPath;
 }
 
 /**
@@ -141,15 +156,11 @@ export async function ensureUpstreamClone(upstream) {
     : null;
   if (clonedFrom !== upstream.repo) {
     if (hasClone) {
-      // Ids are free text, so one like "../name" leads out of the cache, to a folder that is not ours.
-      if (!isInsidePath(CACHE_ROOT, repoPath) || pathsEqual(CACHE_ROOT, repoPath)) {
-        throw new Error(`Upstream id '${upstream.id}' leads outside the upstream cache. Register it under another id.`);
-      }
       await fs.rm(repoPath, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
     forgetRepoState(repoPath);
     await fs.ensureDir(path.dirname(repoPath));
-    await runGit(["clone", "--filter=blob:none", "--no-checkout", upstream.repo, repoPath]);
+    await runGit(["clone", "--filter=blob:none", "--no-checkout", ...CLONE_SETTINGS, "--", upstream.repo, repoPath]);
   }
   verifiedCloneSources.set(repoPath, upstream.repo);
   return repoPath;
@@ -197,7 +208,7 @@ export async function assertRefExists(repo, ref, { missingRefHint = "" } = {}) {
   const probe = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-ref-"));
   try {
     await runGit(["init", "--bare"], { cwd: probe });
-    await runGit(["fetch", "--depth=1", "--filter=tree:0", repo, ref], { cwd: probe });
+    await runGit(["fetch", "--depth=1", "--filter=tree:0", "--", repo, ref], { cwd: probe });
   } catch (error) {
     if (isMissingRemoteRefError(error)) {
       throw createMissingRefError(ref, repo, missingRefHint);
@@ -225,7 +236,7 @@ async function readLeadingRef(repo, segments) {
   const candidates = segments.map((_, index) => segments.slice(0, index + 1).join("/"));
   // Naming the refs keeps the answer small for repositories with many thousands of them.
   const patterns = candidates.flatMap((name) => [`refs/heads/${name}`, `refs/tags/${name}`]);
-  const output = await runGit(["ls-remote", repo, ...patterns], { allowFailure: true });
+  const output = await runGit(["ls-remote", "--", repo, ...patterns], { allowFailure: true });
   const found = new Set((output ?? "").split(/\r?\n/).map((line) => line.split("\t")[1]?.replace(/^refs\/(?:heads|tags)\//, "")));
   return { isReadable: output !== null, ref: candidates.findLast((name) => found.has(name)) ?? null };
 }
@@ -244,7 +255,7 @@ export async function ensureCommitAvailable(repoPath, commit) {
     return;
   }
 
-  await runGit(["fetch", "--prune", "origin", commit], { cwd: repoPath, allowFailure: true });
+  await runGit(["fetch", "--prune", "--", "origin", commit], { cwd: repoPath, allowFailure: true });
   available = await runGit(["cat-file", "-e", `${commit}^{commit}`], {
     cwd: repoPath,
     allowFailure: true
@@ -295,7 +306,7 @@ export async function checkoutCommit(repoPath, commit, checkoutTracker = checked
 }
 
 export async function detectDefaultRefFromRepo(repo, options = {}) {
-  const output = await runGit(["ls-remote", "--symref", repo, "HEAD"], {
+  const output = await runGit(["ls-remote", "--symref", "--", repo, "HEAD"], {
     cwd: options.cwd,
     allowFailure: true
   });

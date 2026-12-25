@@ -1,21 +1,33 @@
+// The whole workspace as one manifest: exported in a stable form, compared with the live workspace, and
+// imported. An import is checked completely before it changes anything.
 import fs from "fs-extra";
 import path from "node:path";
-import { getPackInstructionsPath } from "./instructions.js";
-import { getSkillSettingsPath, loadSkillSettings } from "./skill-settings.js";
 import {
   CONFIG_PATH,
-  LOCAL_OVERRIDES_ROOT,
+  LOCKFILE_PATH,
   SCHEMAS,
+  UPSTREAMS_CONFIG_PATHS,
   WORKSPACE_MANIFEST_PATH,
   assertObjectMatchesSchema,
+  collisionKey,
   logInfo,
   logWarn,
   readJsonFile,
   writeJsonFile
 } from "./core.js";
-import { listAvailableProfiles, readDefaultProfile, resolvePack, resolveProfile } from "./config.js";
-import { loadUpstreamsConfig } from "./upstreams.js";
+import {
+  getPackName,
+  getPackRoot,
+  getProfilePath,
+  listAvailableProfiles,
+  readDefaultProfile,
+  resolvePack,
+  resolveProfile
+} from "./config.js";
+import { getLockKey, getUpstreamRepoPath, loadUpstreamsConfig, parseUpstreamsDocument } from "./upstreams.js";
 import { loadImportLock } from "./import-lock.js";
+import { planPackFiles, readPack, writePacks } from "./pack-files.js";
+import { warnAboutPlainSecrets } from "./exposed-values.js";
 import {
   accent,
   muted,
@@ -24,82 +36,18 @@ import {
   success,
   warning
 } from "./terminal-ui.js";
+import { assertProfileName } from "../../shared/foreign-input.js";
 import { normalizeOptionalText } from "../../shared/text.js";
 
 function resolveWorkspaceManifestInputPath(input) {
   return path.resolve(normalizeOptionalText(input) || WORKSPACE_MANIFEST_PATH);
 }
 
-async function readJsonIfExists(filePath, fallbackValue) {
-  if (!(await fs.pathExists(filePath))) {
-    return fallbackValue;
-  }
-  return fs.readJson(filePath);
-}
-
-async function collectSkillFiles(rootPath) {
-  if (!(await fs.pathExists(rootPath))) {
-    return [];
-  }
-  const files = [];
-
-  async function walk(currentPath) {
-    const entries = await fs.readdir(currentPath, { withFileTypes: true });
-    entries.sort((left, right) => left.name.localeCompare(right.name));
-    for (const entry of entries) {
-      const absolutePath = path.join(currentPath, entry.name);
-      if (entry.isDirectory()) {
-        await walk(absolutePath);
-        continue;
-      }
-      if (!entry.isFile()) {
-        continue;
-      }
-      const relativePath = path.relative(rootPath, absolutePath).split(path.sep).join("/");
-      files.push({
-        path: relativePath,
-        contentBase64: (await fs.readFile(absolutePath)).toString("base64")
-      });
-    }
-  }
-
-  await walk(rootPath);
-  return files;
-}
-
-// Left out when empty, so a backup of a profile without skill settings compares equal to the profile.
-async function readPackSkillSettings(packRoot) {
-  const skillSettings = await loadSkillSettings(packRoot);
-  return Object.keys(skillSettings.skills).length > 0 ? { skillSettings } : {};
-}
-
-async function readPackInstructionsText(packRoot) {
-  const instructionsPath = getPackInstructionsPath(packRoot);
-  if (!(await fs.pathExists(instructionsPath))) {
-    return {};
-  }
-  return { instructions: await fs.readFile(instructionsPath, "utf8") };
-}
-
 async function collectWorkspaceProfiles() {
-  const profiles = await listAvailableProfiles();
   const entries = [];
-  for (const item of profiles) {
-    const { profile } = await resolveProfile(item.name);
-    const packRoot = await resolvePack(profile);
-    entries.push({
-      profile,
-      pack: {
-        manifest: await readJsonIfExists(path.join(packRoot, "pack.json"), {}),
-        sources: await readJsonIfExists(path.join(packRoot, "sources.json"), { imports: [] }),
-        mcpServers: await readJsonIfExists(path.join(packRoot, "mcp", "servers.json"), { servers: {} }),
-        commands: await readJsonIfExists(path.join(packRoot, "commands", "commands.json"), { schemaVersion: 1, commands: [] }),
-        hooks: await readJsonIfExists(path.join(packRoot, "hooks", "hooks.json"), { schemaVersion: 1, hooks: [] }),
-        ...(await readPackSkillSettings(packRoot)),
-        skillFiles: await collectSkillFiles(path.join(packRoot, "skills")),
-        ...(await readPackInstructionsText(packRoot))
-      }
-    });
+  for (const { name } of await listAvailableProfiles()) {
+    const { profile } = await resolveProfile(name);
+    entries.push({ profile, pack: await readPack(await resolvePack(profile)) });
   }
   return entries.sort((left, right) => left.profile.name.localeCompare(right.profile.name));
 }
@@ -215,8 +163,8 @@ function findPinnedImportsWithoutPins(manifest, lock) {
   return missing;
 }
 
-async function validateManifest(manifest) {
-  await assertObjectMatchesSchema(manifest, SCHEMAS.workspaceManifest, "workspace manifest");
+async function validateManifest(manifest, label) {
+  await assertObjectMatchesSchema(manifest, SCHEMAS.workspaceManifest, label);
 }
 
 async function loadWorkspaceManifestInput(input) {
@@ -233,7 +181,7 @@ async function loadWorkspaceManifestInput(input) {
   }
 
   const manifest = await readJsonFile(inputPath);
-  await validateManifest(manifest);
+  await validateManifest(manifest, `Workspace manifest '${inputPath}'`);
   return { inputPath, manifest };
 }
 
@@ -246,85 +194,112 @@ function diffNameSets(left, right) {
   };
 }
 
-async function writeProfileFromManifest(entry, replace = false) {
-  const profileName = entry.profile?.name;
-  if (!profileName) {
-    throw new Error("Manifest profile entry is missing profile.name.");
+/** Checks everything a manifest holds and returns each profile with the files to write for it. */
+async function planWorkspaceImport({ upstreams, lock, defaultProfile, profiles }) {
+  const { config } = await parseUpstreamsDocument({ upstreams }, "workspace manifest, upstreams");
+  config.upstreams.filter((upstream) => upstream.provider === "git").forEach((upstream) => getUpstreamRepoPath(upstream.id));
+  if (lock) {
+    await assertObjectMatchesSchema(lock, SCHEMAS.upstreamsLock, "workspace manifest, lock");
   }
-  const profilePath = path.join(LOCAL_OVERRIDES_ROOT, "profiles", `${profileName}.json`);
-  const packRoot = path.join(LOCAL_OVERRIDES_ROOT, "packs", profileName);
-
-  if (!replace && (await fs.pathExists(profilePath))) {
-    throw new Error(`Profile '${profileName}' already exists. Use workspace import --replace to overwrite.`);
-  }
-
-  if (replace) {
-    await fs.remove(packRoot);
+  if (defaultProfile) {
+    assertProfileName(defaultProfile);
   }
 
-  await fs.ensureDir(path.dirname(profilePath));
-  await fs.ensureDir(path.join(packRoot, "mcp"));
-  await fs.ensureDir(path.join(packRoot, "commands"));
-  await fs.ensureDir(path.join(packRoot, "hooks"));
-  await writeJsonFile(profilePath, entry.profile);
-  await writeJsonFile(path.join(packRoot, "pack.json"), entry.pack?.manifest ?? {});
-  await writeJsonFile(path.join(packRoot, "sources.json"), entry.pack?.sources ?? { imports: [] });
-  await writeJsonFile(path.join(packRoot, "mcp", "servers.json"), entry.pack?.mcpServers ?? { servers: {} });
-  await writeJsonFile(path.join(packRoot, "commands", "commands.json"), entry.pack?.commands ?? { schemaVersion: 1, commands: [] });
-  await writeJsonFile(path.join(packRoot, "hooks", "hooks.json"), entry.pack?.hooks ?? { schemaVersion: 1, hooks: [] });
-  if (isPlainObject(entry.pack?.skillSettings)) {
-    await assertObjectMatchesSchema(entry.pack.skillSettings, SCHEMAS.skillSettings, `profile '${profileName}' skill settings`);
-    await writeJsonFile(getSkillSettingsPath(packRoot), entry.pack.skillSettings);
+  const planned = new Map();
+  for (const { profile, pack } of profiles) {
+    const name = assertProfileName(profile.name);
+    const label = `Profile '${name}'`;
+    await assertObjectMatchesSchema(profile, SCHEMAS.profile, label);
+    if (profile.extends) {
+      assertProfileName(profile.extends);
+    }
+    if (planned.has(collisionKey(name))) {
+      throw new Error(`The manifest has two profiles for the file '${name}.json'. Rename one of them.`);
+    }
+    planned.set(collisionKey(name), {
+      name,
+      document: profile,
+      packRoot: getPackRoot(getPackName(profile)),
+      files: await planPackFiles(pack, { profileName: name, label })
+    });
   }
-  if (typeof entry.pack?.instructions === "string") {
-    await fs.ensureDir(path.dirname(getPackInstructionsPath(packRoot)));
-    await fs.writeFile(getPackInstructionsPath(packRoot), entry.pack.instructions, "utf8");
+  return [...planned.values()];
+}
+
+/** What an import without --replace would have to overwrite. */
+async function findImportConflicts(profiles, manifestUpstreams, localUpstreams) {
+  const conflicts = [];
+  for (const { name, packRoot } of profiles) {
+    if (await fs.pathExists(getProfilePath(name))) {
+      conflicts.push(`profile '${name}'`);
+    } else if (await fs.pathExists(packRoot)) {
+      conflicts.push(`folder '${packRoot}'`);
+    }
   }
-  await fs.ensureDir(path.join(packRoot, "skills"));
-  for (const skillFile of entry.pack?.skillFiles ?? []) {
-    const targetPath = path.join(packRoot, "skills", skillFile.path.split("/").join(path.sep));
-    await fs.ensureDir(path.dirname(targetPath));
-    await fs.writeFile(targetPath, Buffer.from(skillFile.contentBase64, "base64"));
+  const { byId: incoming } = await parseUpstreamsDocument({ upstreams: manifestUpstreams }, "workspace manifest, upstreams");
+  for (const upstream of localUpstreams) {
+    const other = incoming.get(upstream.id);
+    if (other && other.sourceIdentity !== upstream.sourceIdentity) {
+      conflicts.push(`upstream '${upstream.id}'`);
+    }
   }
+  return conflicts;
+}
+
+function addMissing(existing, incoming, keyOf) {
+  const known = new Set(existing.map(keyOf));
+  return [...existing, ...incoming.filter((item) => !known.has(keyOf(item)))];
 }
 
 export async function cmdWorkspaceExport({ output, includeLock = false } = {}) {
   const manifest = await buildWorkspaceManifest({ includeLock });
-  await validateManifest(manifest);
+  await validateManifest(manifest, "The exported workspace");
   const outputPath = normalizeOptionalText(output) ? path.resolve(output) : WORKSPACE_MANIFEST_PATH;
   await writeJsonFile(outputPath, manifest);
   logInfo(
     `Exported workspace manifest to '${outputPath}' (${includeLock ? "config and lock pins" : "config only; pass --include-lock to pin revisions"}).`
   );
+  warnAboutPlainSecrets(
+    Object.fromEntries(manifest.workspace.profiles.map(({ profile, pack }) => [profile.name, pack.mcpServers])),
+    `'${outputPath}'`
+  );
 }
 
+/** With `replace`, the manifest wins over what is here. Without it, an import only adds. */
 export async function cmdWorkspaceImport({ input, replace = false } = {}) {
   const { inputPath, manifest } = await loadWorkspaceManifestInput(input);
+  const { upstreams, lock, defaultProfile } = manifest.workspace;
+  const profiles = await planWorkspaceImport(manifest.workspace);
+  const keepLocal = !replace && (await fs.pathExists(UPSTREAMS_CONFIG_PATHS.local));
+  const localUpstreams = keepLocal ? (await loadUpstreamsConfig()).config.upstreams : [];
+  const conflicts = replace ? [] : await findImportConflicts(profiles, upstreams, localUpstreams);
+  if (conflicts.length > 0) {
+    throw new Error(`Nothing was imported, because this workspace already has ${conflicts.join(", ")}. To overwrite, add --replace.`);
+  }
+  const localLock = replace && lock ? null : await loadImportLock();
+  const config = (await fs.pathExists(CONFIG_PATH)) ? await readJsonFile(CONFIG_PATH) : {};
 
-  await writeJsonFile(path.join(LOCAL_OVERRIDES_ROOT, "upstreams.json"), {
+  // Profiles that share a pack bring the same files, and a folder is replaced once.
+  await writePacks([...new Map(profiles.map((profile) => [collisionKey(profile.packRoot), profile])).values()]);
+  await writeJsonFile(UPSTREAMS_CONFIG_PATHS.local, {
     schemaVersion: 3,
-    upstreams: manifest.workspace.upstreams ?? []
+    upstreams: addMissing(localUpstreams, upstreams, (upstream) => upstream.id)
   });
   // A manifest without a lock makes no claim about resolved revisions, so the
   // local lock is left as it is and the next sync fills in what is missing.
-  if (isPlainObject(manifest.workspace.lock)) {
-    await writeJsonFile(path.join(LOCAL_OVERRIDES_ROOT, "skills-sync.lock.json"), manifest.workspace.lock);
+  if (lock) {
+    const pins = addMissing(localLock?.lock.pins ?? [], lock.pins ?? [], (pin) => getLockKey(pin.upstream, pin.ref));
+    await writeJsonFile(LOCKFILE_PATH, localLock?.exists ? { ...localLock.lock, pins } : { ...lock, pins });
   }
-
-  for (const entry of manifest.workspace.profiles ?? []) {
-    await writeProfileFromManifest(entry, replace);
+  for (const { name, document } of profiles) {
+    await writeJsonFile(getProfilePath(name), document);
   }
-
-  const existingConfig = (await fs.pathExists(CONFIG_PATH)) ? await fs.readJson(CONFIG_PATH) : {};
-  const nextConfig = {
-    ...existingConfig,
-    ...(manifest.workspace.defaultProfile ? { defaultProfile: manifest.workspace.defaultProfile } : {})
-  };
-  await writeJsonFile(CONFIG_PATH, nextConfig);
+  if (defaultProfile && (replace || !config.defaultProfile)) {
+    await writeJsonFile(CONFIG_PATH, { ...config, defaultProfile });
+  }
   logInfo(`Imported workspace manifest from '${inputPath}'.`);
 
-  const effectiveLock = isPlainObject(manifest.workspace.lock) ? manifest.workspace.lock : (await loadImportLock()).lock;
-  for (const item of findPinnedImportsWithoutPins(manifest, effectiveLock)) {
+  for (const item of findPinnedImportsWithoutPins(manifest, (await loadImportLock()).lock)) {
     logWarn(
       `Pinned import ${item.upstream}@${item.ref} in profile '${item.profile}' has no lock record, so its exact revision ` +
         `cannot be restored. The next sync pins it to the current head of '${item.ref}'. ` +

@@ -74,6 +74,7 @@ import {
   runPostMutationSyncUseCase,
   runSyncProfileUseCase
 } from "../../app/use-cases/runtime/sync-profile-use-case.js";
+import { runRestoreWorkspaceUseCase } from "../../app/use-cases/setup/restore-workspace-use-case.js";
 import { normalizeOptionalText, sortStrings } from "../../shared/text.js";
 
 // The interactive shell needs a terminal UI library that no other command uses.
@@ -940,15 +941,20 @@ function createProgram() {
 
   program
     .command("init")
-    .description("Initialize local workspace state (non-destructive). Use --seed to replace with seed content.")
+    .description(
+      "Initialize local workspace state (non-destructive). Use --seed to replace with seed content, or --from to restore a setup from git."
+    )
     .option("--seed", "replace local workspace with bundled seed content")
     .option("--dry-run", "show planned init changes without mutating filesystem")
     .option("--profile <name>", "profile name to scaffold and set as default (default: personal)")
+    .option("--from <repository>", "restore and sync the workspace that a git repository (url or owner/repo) or a folder holds")
+    .option("--yes", "with --from, accept the hooks and MCP servers of the setup without asking")
     .action((options) =>
-      cmdInit({
+      (options.from ? runRestoreWorkspaceUseCase : cmdInit)({
         seed: options.seed === true,
         dryRun: options.dryRun === true,
-        profile: options.profile
+        profile: options.profile,
+        ...(options.from ? { from: options.from, yes: options.yes === true } : {})
       }));
 
   program

@@ -11,9 +11,16 @@ Features
 - `profile new-skill --description`
 - Global instructions can be split over several `.md` files in the pack's `instructions/` folder, and a line `@style.md` is replaced by that file for every agent. A child profile replaces its parent's instructions file by file
 - `profile set-include` sends the text of a file outside the pack, such as `@~/notes/global.md`, to agents that do not follow such a line. Without it the line is passed on as it is
-- `list instructions` shows the files, their includes and the size for each agent.
+- `list instructions` shows the files, their includes and the size for each agent
+- `init --from <repository>` sets up another computer from a workspace that you pushed to git. It lists the commands that hooks and MCP servers run, and the files outside the setup that its instructions name, and asks before it installs them
+- `init` writes a `.gitignore` for the workspace, and `init`, `sync` and exports name MCP servers whose values look like plain secrets before those leave the computer
+- Exports and imports carry every `.md` file below a pack's `instructions/` folder
 
 Changes
+- `workspace import` and `profile import` without `--replace` only add, and refuse when something of the same name exists. They used to replace the list of sources first
+- The lock file no longer records the last sync or the agents of one computer, so a sync that changes nothing leaves it as it is and it can be committed
+- A profile's `packPath` has to be a folder in `workspace/packs/`
+- `init` without `--profile` completes the default profile instead of adding `personal`
 - Skills and commands are installed one by one into the agent's real folder instead of replacing the folder with one link. The first sync converts existing installs and moves skills and commands you created there back as real files
 - `sync` works when an agent already has its own skills or commands. One with the same name as the profile's stays, and is reported
 - `sync` stops, with the file and line, when a line `@file.md` in the instructions names a file the pack does not have. For a file in the agent's own folder write the full path, such as `@~/.claude/extra.md`. Every `.md` file in the `instructions/` folder is used, not only `AGENTS.md`
@@ -25,6 +32,11 @@ Changes
 - Values that look like secrets are masked in `profile show`, `list mcps` and `agents inventory`
 
 Fixes
+- A manifest or profile export could write files outside the workspace, and `workspace sync` could delete a folder outside it, through a name or path with `..`. Those are refused, as are names that Windows treats specially
+- `workspace import` changed files before it found a problem, and `--replace` deleted the old pack first. An import is checked completely before it changes anything
+- `profile import --replace` kept instructions that the import does not have
+- A lock file, manifest or pack file from a newer version now asks for an upgrade instead of showing a schema error
+- A git ref or address that starts with a dash was read by git as an option, and git errors could show the password in an address
 - Skills created or edited inside an agent's skills folder were deleted by the next `sync`. Edits are saved to `workspace/backups/` first
 - A `sync` that failed after it had removed the old links left agents without skills, commands and MCP servers. Everything is put back now
 - `scripts/` was removed from skills for Cursor, Copilot CLI and Gemini CLI, and `helpers/` for every agent
