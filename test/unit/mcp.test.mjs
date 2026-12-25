@@ -19,7 +19,7 @@ import {
   removeManagedMcpConfig,
   validateManagedMcpBindingTargetForAgent
 } from "../../src/infra/internal/mcp-config.js";
-import { listPlainSecrets, maskMcpServerSecrets } from "../../src/shared/mask-mcp-server.js";
+import { holdsPlainSecret, listPlainSecrets, maskMcpServerSecrets } from "../../src/shared/mask-mcp-server.js";
 
 const integrations = new Map((await loadAgentIntegrations()).map((entry) => [entry.id, entry]));
 const AGENTS = ["claude", "codex", "copilot", "cursor", "gemini"];
@@ -486,4 +486,7 @@ test("secrets are masked wherever a server holds them, and references stay reada
   assert.deepEqual(maskMcpServerSecrets(program).env, { AUTH: "***", OTHER_TOKEN: "${GH_TOKEN}", MODE: "fast" });
   assert.deepEqual(listPlainSecrets(program), ["AUTH", "its arguments"]);
   assert.deepEqual(listPlainSecrets({ url: "https://e.com", headers: { Authorization: "Bearer ${X}", "X-Region": "eu" } }), []);
+  assert.equal(holdsPlainSecret({ url: "https://e.com", headers: { Authorization: "Bearer ${X}", "X-Region": "eu" } }), false);
+  assert.equal(holdsPlainSecret({ url: "https://e.com", headers: { Authorization: "Bearer abc" } }), true);
+  assert.equal(holdsPlainSecret({ url: "https://e.com", headers: { Authorization: "Bearer ${X:-abc}" } }), true, "a default is plain text.");
 });

@@ -276,10 +276,23 @@ function formatAjvErrors(errors = []) {
     .join("; ");
 }
 
+export function createNewerVersionError(label) {
+  return new Error(`${label} was written by a newer skills-sync. Upgrade this one with: npm install -g @ryanreh99/skills-sync@latest`);
+}
+
+function isFromNewerVersion(value, schema) {
+  const rule = schema.properties?.schemaVersion;
+  const newestKnown = rule?.const ?? Math.max(...(rule?.enum ?? []));
+  return Number.isInteger(value?.schemaVersion) && Number.isFinite(newestKnown) && value.schemaVersion > newestKnown;
+}
+
 export async function assertObjectMatchesSchema(value, schemaPath, label) {
   const validate = await getValidator(schemaPath);
   const valid = validate(value);
   if (!valid) {
+    if (isFromNewerVersion(value, validate.schema)) {
+      throw createNewerVersionError(label);
+    }
     throw new Error(`Schema validation failed for ${label}: ${formatAjvErrors(validate.errors)}`);
   }
 }

@@ -60,9 +60,13 @@ function maskArgs(args) {
   });
 }
 
+/** Text with the user name and password taken out of every address in it. */
+export function maskUrlCredentials(text) {
+  return String(text).replace(/([a-z][\w+.-]*:\/\/)[^/@\s]+@/gi, `$1${MASK}@`);
+}
+
 function maskUrl(url) {
-  return String(url)
-    .replace(/^([a-z][\w+.-]*:\/\/)[^/@\s]+@/i, `$1${MASK}@`)
+  return maskUrlCredentials(url)
     .replace(/([?&]([^=&#]+)=)([^&#]+)/g, (whole, prefix, name, value) => `${prefix}${maskValue(name, value)}`);
 }
 
@@ -89,4 +93,8 @@ export function listPlainSecrets(server) {
     ...(maskArgs(server.args ?? []).some((arg, index) => arg !== server.args[index]) ? ["its arguments"] : []),
     ...(typeof server.url === "string" && maskUrl(server.url) !== server.url ? ["its address"] : [])
   ];
+}
+
+export function holdsPlainSecret(server) {
+  return listPlainSecrets(server).length > 0;
 }

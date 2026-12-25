@@ -242,7 +242,7 @@ async function runReferenceChecks() {
 }
 
 async function runHeaderInputChecks() {
-  await withHome("header", async ({ cli, profileServers }) => {
+  await withHome("header", async ({ home, cli, profileServers }) => {
     const add = (args, status = 0) => cli(["profile", "add-mcp", "api", ...args, "--no-sync"], status);
     const lost = add(["--url", GITHUB, "--header", "Authorization: Bearer "], 1);
     assert.match(
@@ -269,6 +269,15 @@ async function runHeaderInputChecks() {
       assert.doesNotMatch(stdout, /hunter2/, `'${args.join(" ")}' should not print a header's secret.`);
       assert.match(stdout, /Authorization/);
     }
+
+    // Another computer shows what each server is sent before it installs the setup.
+    cli(["profile", "add-mcp", "named", "--url", GITHUB, "--header", "Authorization: Bearer ${GH_TOKEN}", "--no-sync"]);
+    const other = path.join(home, "other");
+    const env = { HOME: other, USERPROFILE: other, SKILLS_SYNC_HOME: path.join(other, ".skills-sync") };
+    const shown = runCliWithInput(["init", "--from", path.join(home, ".skills-sync", "workspace"), "--dry-run"], { env });
+    assert.match(shown.stdout, /named .*\[headers: Authorization: Bearer \$\{GH_TOKEN\}\]/);
+    assert.match(shown.stderr, /plain secret from these MCP servers: api \(personal\)\./, "a reference should not be reported.");
+    assert.doesNotMatch(shown.stdout + shown.stderr, /hunter2/);
   });
 }
 

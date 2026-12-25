@@ -3,9 +3,9 @@ import path from "node:path";
 import {
   SCHEMAS,
   UPSTREAMS_CONFIG_PATHS,
-  assertJsonFileMatchesSchema,
   assertObjectMatchesSchema,
   normalizeDestPrefix,
+  readJsonFile,
   writeJsonFile
 } from "./core.js";
 import { readDefaultProfile, loadPackSources, resolvePack, resolveProfile } from "./config.js";
@@ -173,6 +173,20 @@ export function setPin(lockDocument, upstream, ref, resolvedRevision) {
   return true;
 }
 
+/** Checks an upstreams document and returns it in the current format. */
+export async function parseUpstreamsDocument(document, label) {
+  await assertObjectMatchesSchema(document, SCHEMAS.upstreams, label);
+  const config = migrateUpstreamsDocument(document);
+  const byId = new Map();
+  for (const upstream of config.upstreams) {
+    if (byId.has(upstream.id)) {
+      throw new Error(`Duplicate upstream id '${upstream.id}'.`);
+    }
+    byId.set(upstream.id, upstream);
+  }
+  return { config, byId };
+}
+
 export async function loadUpstreamsConfig() {
   const selectedPath = (await fs.pathExists(UPSTREAMS_CONFIG_PATHS.local))
     ? UPSTREAMS_CONFIG_PATHS.local
@@ -182,20 +196,7 @@ export async function loadUpstreamsConfig() {
     throw new Error("No upstream configuration found.");
   }
 
-  const config = migrateUpstreamsDocument(await assertJsonFileMatchesSchema(selectedPath, SCHEMAS.upstreams));
-  const byId = new Map();
-  for (const upstream of config.upstreams) {
-    if (byId.has(upstream.id)) {
-      throw new Error(`Duplicate upstream id '${upstream.id}'.`);
-    }
-    byId.set(upstream.id, upstream);
-  }
-
-  return {
-    path: selectedPath,
-    config,
-    byId
-  };
+  return { path: selectedPath, ...(await parseUpstreamsDocument(await readJsonFile(selectedPath), selectedPath)) };
 }
 
 export async function writeUpstreamsConfig(configDocument) {
