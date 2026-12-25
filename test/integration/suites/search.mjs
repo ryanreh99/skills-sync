@@ -95,14 +95,13 @@ export async function run() {
   // --- text output is capped at top N results ---
   const broadJson = runCli(["search", "skills", "--query", "skills", "--upstream", "anthropic", "--format", "json"]);
   const broadPayload = JSON.parse(broadJson.stdout.trim());
-  if (broadPayload.length > 20) {
-    const broadText = runCli(["search", "skills", "--query", "skills", "--upstream", "anthropic"]);
-    assert.equal(
-      broadText.stdout.includes("Showing top 20 matches."),
-      true,
-      "text search output should report truncation when more than 20 matches are found."
-    );
-  }
+  assert.equal(broadPayload.length > 20, true, "the fixture should have more matches than one page shows.");
+  const broadText = runCli(["search", "skills", "--query", "skills", "--upstream", "anthropic"]);
+  assert.equal(
+    broadText.stdout.includes("Showing top 20 matches."),
+    true,
+    "text search output should report truncation when more than 20 matches are found."
+  );
 
   // --- query that matches nothing should still exit 0 ---
   runCli(["search", "skills", "--query", "xyzzy-no-match-ever-12345", "--upstream", "anthropic"]);

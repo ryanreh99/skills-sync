@@ -6,11 +6,13 @@ import {
   testRunRoot,
   testHomePath,
   testRuntimePath,
-  upstreamCacheStorePath,
+  testUserHomePath,
   localOverridesPath,
   distPath,
-  runCli
+  runCli,
+  usesNetwork
 } from "./helpers.mjs";
+import { createSeedSources, listSeedSkills, useSeedSources } from "./seed-sources.mjs";
 import { writeTargetsOverride, seedUserConfigs, seedRuntimeGroupPack } from "./fixtures.mjs";
 import * as suiteInit from "./suites/init.mjs";
 import * as suiteBuild from "./suites/build.mjs";
@@ -30,9 +32,6 @@ import * as suiteInstructions from "./suites/instructions.mjs";
 import * as suiteWorkspace from "./suites/workspace.mjs";
 
 const runtimePath = testRuntimePath;
-const upstreamCachePath = path.join(testHomePath, "upstreams_cache");
-// Concurrent groups each need their own clone set; see claimUpstreamCache.
-const CACHE_SLOTS = 6;
 
 const ctx = {
   repoRoot,
@@ -46,65 +45,6 @@ async function runSuite(name, fn) {
   const startedAt = performance.now();
   await fn();
   process.stdout.write(`[tests]   ${name}: ${((performance.now() - startedAt) / 1000).toFixed(1)}s\n`);
-}
-
-/**
- * Renames a directory, returning false instead of throwing when the source is
- * missing or the rename is refused (destination taken by another run, Windows
- * EPERM/EBUSY). A failed claim only means a cold cache, never a failed run.
- */
-async function tryRename(fromPath, toPath) {
-  try {
-    await fs.mkdir(path.dirname(toPath), { recursive: true });
-    await fs.rename(fromPath, toPath);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function loadSeedUpstreamIds() {
-  const seedPath = path.join(repoRoot, "src", "assets", "seed", "upstreams.json");
-  const seed = JSON.parse(await fs.readFile(seedPath, "utf8"));
-  return seed.upstreams.filter((upstream) => upstream.type === "git").map((upstream) => upstream.id);
-}
-
-/**
- * Upstream git clones persist between runs in a pool of slots under
- * .tmp-test-cache, so builds only fetch instead of cloning (~35s cold).
- * A slot is claimed by renaming it into this run's home; rename is atomic, so
- * concurrent groups (test/run-all.mjs) never share one. Returns the slot or null.
- */
-async function claimUpstreamCache() {
-  for (let slot = 0; slot < CACHE_SLOTS; slot += 1) {
-    if (await tryRename(path.join(upstreamCacheStorePath, String(slot)), upstreamCachePath)) {
-      return slot;
-    }
-  }
-  return null;
-}
-
-/**
- * Returns this run's clones to the first free slot. Only seed upstreams are
- * kept: test-local upstreams point at fixture repos inside this run's root,
- * which is deleted afterwards.
- */
-async function releaseUpstreamCache() {
-  const entries = await fs.readdir(upstreamCachePath).catch(() => null);
-  if (!entries) {
-    return;
-  }
-  const seedUpstreamIds = await loadSeedUpstreamIds();
-  for (const entry of entries) {
-    if (!seedUpstreamIds.includes(entry)) {
-      await fs.rm(path.join(upstreamCachePath, entry), { recursive: true, force: true });
-    }
-  }
-  for (let slot = 0; slot < CACHE_SLOTS; slot += 1) {
-    if (await tryRename(upstreamCachePath, path.join(upstreamCacheStorePath, String(slot)))) {
-      return;
-    }
-  }
 }
 
 /**
@@ -134,17 +74,26 @@ async function runIsolatedGroup(group) {
   }
 }
 
+/** The one check that needs the network: the public repositories still have what the seed profile imports from them. */
+async function runNetworkCheck() {
+  runCli(["init", "--seed"]);
+  runCli(["use", "personal"]);
+  runCli(["build", "--profile", "personal"]);
+  for (const { name } of await listSeedSkills()) {
+    await fs.access(path.join(distPath, "common", "skills", name, "SKILL.md"));
+  }
+}
+
 async function runTests() {
   await fs.mkdir(testHomePath, { recursive: true });
   const isolatedGroups = await listIsolatedGroups();
-  // SKILLS_SYNC_TEST_COLD_CACHE=1 exercises first-clone behaviour end to end.
-  const coldRequested = process.env.SKILLS_SYNC_TEST_COLD_CACHE === "1" || isolatedGroups.includes(process.env.SKILLS_SYNC_TEST_GROUP);
-  const slot = coldRequested ? null : await claimUpstreamCache();
-  process.stdout.write(
-    `[tests] Upstream cache: ${slot === null ? "cold" : `warm (slot ${slot})`} in ${path.relative(repoRoot, testRunRoot)}\n`
-  );
+  process.stdout.write(`[tests] Running in ${testRunRoot}\n`);
 
   try {
+    if (usesNetwork) {
+      await runSuite("seed sources", runNetworkCheck);
+      return;
+    }
     // SKILLS_SYNC_TEST_GROUP splits the chain so test/run-all.mjs can run the
     // halves concurrently, each in its own run root:
     //   commands     - phases 1-6 except manage (init, build, profiles, list, ...)
@@ -153,8 +102,8 @@ async function runTests() {
     //   runtime      - phases 8-9 (apply, agent drift, unlink, doctor)
     //   sync         - phase 10
     //   instructions - phase 11
-    //   any file in isolated/ - phase 12, in its own temporary homes with local
-    //                  git repositories, so it claims no upstream cache slot
+    //   any file in isolated/ - phase 12, in its own temporary homes
+    //   network      - only the seed profile, from the public repositories
     // runtime, sync and instructions start from a seeded workspace plus the Phase 7 build.
     // Unset runs everything in order in one root, as before.
     const group = process.env.SKILLS_SYNC_TEST_GROUP ?? "all";
@@ -164,6 +113,14 @@ async function runTests() {
       throw new Error(`Unknown SKILLS_SYNC_TEST_GROUP '${group}'. Use one of: ${groups.join(", ")}.`);
     }
     const runs = (name) => group === "all" || group === name;
+    if (!isIsolated) {
+      // test/run-all.mjs builds the repositories once for all groups.
+      const sources = process.env.SKILLS_SYNC_TEST_SOURCES ?? path.join(testRunRoot, "sources");
+      if (!process.env.SKILLS_SYNC_TEST_SOURCES) {
+        await createSeedSources(sources);
+      }
+      await useSeedSources(testUserHomePath, sources);
+    }
 
     if (runs("commands")) {
       // Phase 1: scaffold and basic build output
@@ -237,9 +194,6 @@ async function runTests() {
       await runIsolatedGroup(isolatedGroup);
     }
   } finally {
-    if (!coldRequested) {
-      await releaseUpstreamCache();
-    }
     await fs.rm(testRunRoot, { recursive: true, force: true });
   }
 }

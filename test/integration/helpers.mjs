@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
 import { mkdirSync, mkdtempSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -10,18 +11,22 @@ const __dirname = path.dirname(__filename);
 export const repoRoot = path.resolve(__dirname, "..", "..");
 export const cliPath = path.join(repoRoot, "dist", "index.js");
 // Each run gets its own root so concurrent runs (other checkouts' agents,
-// parallel stages) never share writable state. It lives under the repo, not
-// os.tmpdir(), so the upstream cache can be renamed in and out on one volume.
-export const testRunRoot = mkdtempSync(path.join(repoRoot, ".tmp-test-run-"));
+// parallel stages) never share writable state.
+export const testRunRoot = mkdtempSync(path.join(os.tmpdir(), "skills-sync-run-"));
 export const testHomePath = path.join(testRunRoot, "home");
 export const testRuntimePath = path.join(testRunRoot, "runtime");
 // Agent folders resolve from the user's home, not from SKILLS_SYNC_HOME, so the CLI also gets a home
 // of its own. Without it, a suite that writes no targets override would act on the real ~/.claude.
 export const testUserHomePath = path.join(testRunRoot, "user-home");
 mkdirSync(testUserHomePath);
-const isolatedEnv = { HOME: testUserHomePath, USERPROFILE: testUserHomePath, SKILLS_SYNC_HOME: testHomePath };
-// Pool of upstream git clone slots persisted between runs; see run.mjs.
-export const upstreamCacheStorePath = path.join(repoRoot, ".tmp-test-cache", "upstreams");
+// Only the check of the real seed sources reaches the network. Everything else gets a refusal from git instead.
+export const usesNetwork = process.env.SKILLS_SYNC_TEST_GROUP === "network";
+const isolatedEnv = {
+  HOME: testUserHomePath,
+  USERPROFILE: testUserHomePath,
+  SKILLS_SYNC_HOME: testHomePath,
+  ...(usesNetwork ? {} : { GIT_ALLOW_PROTOCOL: "file" })
+};
 export const localOverridesPath = path.join(testHomePath, "workspace");
 export const distPath = path.join(testHomePath, "internal");
 

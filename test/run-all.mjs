@@ -1,23 +1,33 @@
 #!/usr/bin/env node
 // Runs the post-build test stages concurrently. Each stage uses its own
-// SKILLS_SYNC_HOME (integration: a per-run .tmp-test-run-*, tui: a per-worker
-// .tmp-tui-test-home-*, unit: os.tmpdir()), and all of them only read dist/,
+// SKILLS_SYNC_HOME (integration and unit: below os.tmpdir(), tui: a per-worker
+// .tmp-tui-test-home-*), and all of them only read dist/,
 // so they cannot collide. Output is buffered per stage and printed whole when
 // the stage ends, so logs never interleave. Pass --serial to
 // run the stages one after another (useful when debugging a failure). Name
 // stages on the command line to run only those: node test/run-all.mjs unit tui
+// No stage needs the network. SKILLS_SYNC_TEST_NETWORK=1 adds one that installs the
+// seed profile from the public repositories.
 import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createSeedSources } from "./integration/seed-sources.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const npx = process.platform === "win32" ? "npx.cmd" : "npx";
 
 // Agent folders resolve from the user's home, so every stage runs with an empty one.
 const userHome = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-test-home-"));
-const isolatedEnv = { HOME: userHome, USERPROFILE: userHome, SKILLS_SYNC_HOME: path.join(userHome, ".skills-sync") };
+const seedSources = path.join(userHome, "seed-sources");
+const isolatedEnv = {
+  HOME: userHome,
+  USERPROFILE: userHome,
+  SKILLS_SYNC_HOME: path.join(userHome, ".skills-sync"),
+  SKILLS_SYNC_TEST_SOURCES: seedSources,
+  GIT_ALLOW_PROTOCOL: "file" // A test that asks git for an address on the network fails, instead of depending on it.
+};
 
 async function listTestFiles(folder, ending) {
   return (await fs.readdir(path.join(repoRoot, "test", folder))).filter((file) => file.endsWith(ending)).sort();
@@ -45,6 +55,16 @@ const allStages = [
       env: { SKILLS_SYNC_TEST_GROUP: group, SKILLS_SYNC_TEST_SHARD: `${index + 1}/${ISOLATED_SHARDS}` }
     }))
   ),
+  ...(process.env.SKILLS_SYNC_TEST_NETWORK === "1"
+    ? [
+        {
+          name: "integration:network",
+          command: process.execPath,
+          args: ["./test/integration/run.mjs"],
+          env: { SKILLS_SYNC_TEST_GROUP: "network", GIT_ALLOW_PROTOCOL: undefined }
+        }
+      ]
+    : []),
   { name: "tui", command: npx, args: ["tui-test"], shell: process.platform === "win32" }
 ];
 
@@ -98,6 +118,9 @@ function runStage(stage) {
 }
 
 const startedAt = performance.now();
+if (stages.some((stage) => stage.name.startsWith("integration:"))) {
+  await createSeedSources(seedSources);
+}
 const results = [];
 const waiting = stages.entries();
 await Promise.all(
