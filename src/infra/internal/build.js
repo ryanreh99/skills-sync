@@ -5,13 +5,11 @@ import {
   CACHE_ROOT,
   RUNTIME_INTERNAL_ROOT,
   SCHEMAS,
-  detectOsName,
-  expandTargetPath,
   logInfo,
   logWarn,
   writeJsonFile
 } from "./core.js";
-import { loadEffectiveTargets, resolvePack, resolveProfile } from "./config.js";
+import { resolvePack, resolveProfile } from "./config.js";
 import {
   collectSourcePlanning,
   loadLockfile,
@@ -27,7 +25,6 @@ import { materializeBundleInstructions } from "./instructions.js";
 import { loadEffectiveProfileState } from "./profile-runtime.js";
 import { importAgentProjector, loadAgentIntegrations } from "./agent-integrations.js";
 import { getAgentRegistryById } from "./agent-registry.js";
-import { assertAgentSupportsMcp } from "./mcp-config.js";
 import { getNormalizedSourceDescriptor } from "./source-normalization.js";
 import { announceNewSourceSkills } from "./source-skills-notice.js";
 import { preserveAgentEdits, writeAgentFilesManifest } from "./agent-edits.js";
@@ -124,28 +121,6 @@ async function buildStagedProfile(profileName, options) {
 
   const runtimeInternalRoot = previewRoot ?? await prepareStagedDirectory(RUNTIME_INTERNAL_ROOT);
 
-  let localConfigPolicy = {};
-  try {
-    const osName = detectOsName();
-    const targets = await loadEffectiveTargets(osName);
-    const integrations = await loadAgentIntegrations();
-    localConfigPolicy = {
-      ...Object.fromEntries(
-        integrations.map((integration) => [
-            integration.id,
-          {
-            path: expandTargetPath(targets[integration.id].mcpConfig, osName),
-            hasNonMcpConfig: Boolean(targets[integration.id]?.hasNonMcpConfig)
-          }
-        ])
-      )
-    };
-  } catch {
-    if (!quiet) {
-      logWarn("Could not resolve local target config for merge-friendly projection seeding.");
-    }
-  }
-
   const bundle = await buildBundle({
     profile,
     packRoots: effectiveState.packs.map((item) => item.packRoot),
@@ -184,10 +159,6 @@ async function buildStagedProfile(profileName, options) {
   const projectionContracts = {};
   for (const integration of integrations) {
     const tool = integration.id;
-    assertAgentSupportsMcp(integration, {
-      canonicalMcp: normalizedMcp,
-      configKind: integration.mcpKind
-    });
     const projector = await importAgentProjector(integration);
     const projectionResult = await projector({
       agent: integration,
@@ -195,8 +166,6 @@ async function buildStagedProfile(profileName, options) {
       bundleSkillsPath: bundle.bundleSkillsPath,
       bundleMcpPath: bundle.bundleMcpPath,
       packRoot,
-      localConfigPath: localConfigPolicy[tool]?.path ?? null,
-      hasNonMcpConfig: localConfigPolicy[tool]?.hasNonMcpConfig ?? false,
       bundleCommandsPath: bundle.bundleCommandsPath,
       bundleHooksPath: bundle.bundleHooksPath
     });

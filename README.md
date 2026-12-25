@@ -28,7 +28,7 @@ Requires Node.js 20 or later. Works on macOS, Linux and Windows.
 ```bash
 skills-sync init                                  # create ~/.skills-sync/workspace
 skills-sync profile new-skill code-review --description "Reviews a diff for bugs. Use before committing."
-skills-sync profile add-mcp github --url https://api.githubcopilot.com/mcp/ --transport http
+skills-sync profile add-mcp github --url https://api.githubcopilot.com/mcp/ --header 'Authorization: Bearer ${GH_TOKEN}'
 skills-sync sync --dry-run                        # preview every change
 skills-sync sync                                  # project into every installed agent
 skills-sync agents drift --dry-run                # confirm each agent matches
@@ -107,6 +107,10 @@ skills-sync profile set-skill deploy --manual                       # runs only 
 skills-sync profile set-skill old-helper --disable                  # keep it, send it to no agent
 skills-sync profile set-mcp github --disable
 ```
+
+## Keep secrets out of the profile
+
+`${NAME}` in an MCP server's headers, `env`, arguments or address names an environment variable. `sync` writes it the way each agent reads one: `${NAME}` for Claude Code, Copilot CLI and Gemini CLI, `${env:NAME}` for Cursor, and `bearer_token_env_var`, `env_http_headers` or `env_vars` for Codex. A server is left out of an agent that cannot read the variable there, and `sync` says why. [Details](docs/user-guide.md#mcp-servers-that-need-a-login)
 
 "Run only when I ask" is written the way each agent reads it: `disable-model-invocation` in `SKILL.md` for Claude Code, Cursor and Copilot CLI, and `agents/openai.yaml` for Codex. A skill whose author already set `disable-model-invocation` is translated for Codex too. Gemini CLI has no such setting, and `doctor --skills` says so.
 

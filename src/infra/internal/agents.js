@@ -1,5 +1,4 @@
 import fs from "fs-extra";
-import os from "node:os";
 import path from "node:path";
 import { buildCommandProjection, discoverInstalledCommandsForAgent } from "./commands.js";
 import { loadAgentRegistry, parseAgentFilterOption as parseAgentFilterOptionFromRegistry, summarizeSkillFeatureSupport } from "./agent-registry.js";
@@ -17,15 +16,12 @@ import {
   writeJsonFile
 } from "./core.js";
 import { buildHookProjection, readInstalledHooksForAgent } from "./hook-config.js";
-import {
-  buildAgentManagedServerEntries,
-  readInstalledMcpServersForAgent,
-  resolveAgentMcpConfigKind
-} from "./mcp-config.js";
+import { planAgentMcpServers, readInstalledMcpServersForAgent, resolveAgentMcpConfigKind } from "./mcp-config.js";
+import { explainNotAdoptable, matchesProfile, resolveProfileServer, toProfileServer } from "./mcp-agent-format.js";
 import { applyBindings } from "./bindings.js";
 import { detectInstalledAgents } from "./agent-detection.js";
 import { getSkillSetting, isSkillSentToAgent } from "./skill-settings.js";
-import { maskMcpServerSecrets } from "../../shared/mask-mcp-server.js";
+import { listPlainSecrets, maskMcpServerSecrets } from "../../shared/mask-mcp-server.js";
 import { getStatePath } from "./bindings.js";
 import { loadAgentIntegrations } from "./agent-integrations.js";
 import { buildProfile } from "./build.js";
@@ -136,25 +132,6 @@ export async function parseAgentFilterOption(rawAgents) {
 function normalizeCyclePath(value) {
   const normalized = path.resolve(value);
   return process.platform === "win32" ? normalized.toLowerCase() : normalized;
-}
-
-function runtimeHomeDir() {
-  return process.env.USERPROFILE || process.env.HOME || os.homedir();
-}
-
-function expandRuntimeMcpValue(value) {
-  const text = String(value ?? "");
-  const home = runtimeHomeDir();
-  if (text === "~") {
-    return home;
-  }
-  if (text.startsWith("~/") || text.startsWith("~\\")) {
-    return `${home}${text.slice(1)}`;
-  }
-  return text
-    .replace(/\$\{HOME\}/g, home)
-    .replace(/\$HOME/g, home)
-    .replace(/%USERPROFILE%/gi, home);
 }
 
 async function isDirectoryDirent(absoluteParentPath, entry) {
@@ -736,34 +713,38 @@ async function buildExpectedSkillMap(expectedInventory, integration, skillSettin
 }
 
 function buildExpectedMcpMap(canonicalMcp, integration) {
-  const expectedByName = new Map();
-  const projectedEntries = integration
-    ? buildAgentManagedServerEntries(canonicalMcp, integration)
-    : [];
-
-  for (const entry of projectedEntries) {
-    const normalized = normalizeDiscoveredMcpServerSpec(entry.server);
-    if (!normalized) {
-      continue;
-    }
-    expectedByName.set(entry.managedName, normalized);
-  }
-  return expectedByName;
+  const entries = integration ? planAgentMcpServers(canonicalMcp, integration).entries : [];
+  return new Map(entries.map((entry) => [entry.managedName, entry.server]));
 }
 
 function buildActualMcpMap(agentInventory) {
   const actualByName = new Map();
   for (const server of agentInventory.inventory?.mcpServers ?? []) {
     const logicalName = normalizeDriftMcpName(server.name);
-    const normalized = normalizeDiscoveredMcpServerSpec(server);
-    actualByName.set(logicalName, {
-      rawName: server.name,
-      logicalName,
-      managed: server?.managed === true || String(server.name ?? "").startsWith(MCP_MANAGED_PREFIX),
-      spec: normalized
-    });
+    const managed = server?.managed === true || String(server.name ?? "").startsWith(MCP_MANAGED_PREFIX);
+    // Sync leaves a server of the user's alone when it cannot be understood, so it has nothing to compare.
+    const keptOwn = Boolean(server.malformed) && !managed;
+    actualByName.set(logicalName, { rawName: server.name, logicalName, managed, keptOwn, spec: keptOwn ? null : server });
   }
   return actualByName;
+}
+
+/** Servers of the profile an agent does not get by design: warnings, not drift. */
+function describeMcpServersNotSent({ canonicalMcp, integration, actualByName, agentId }) {
+  const { entries, leftOut } = integration ? planAgentMcpServers(canonicalMcp, integration) : { entries: [], leftOut: [] };
+  const keptOwn = entries.filter(({ managedName }) => actualByName.get(managedName)?.keptOwn);
+  return [
+    ...leftOut.map(({ name, reason }) => ({
+      code: "unsupported-mcp",
+      mcpName: name,
+      message: `MCP server '${name}' is left out of agent '${agentId}': ${reason}.`
+    })),
+    ...keptOwn.map(({ managedName }) => ({
+      code: "kept-own-mcp",
+      mcpName: managedName,
+      message: `Agent '${agentId}' keeps its own MCP server '${managedName}', because not every setting of it could be read.`
+    }))
+  ].map((entry) => ({ ...entry, severity: "warning", agentId }));
 }
 
 function buildExpectedCommandMap(commandsDocument, integration) {
@@ -1061,74 +1042,8 @@ function toPublicDriftPayload(payload) {
   };
 }
 
-function normalizeMcpEnv(rawEnv) {
-  if (!rawEnv || typeof rawEnv !== "object" || Array.isArray(rawEnv)) {
-    return {};
-  }
-  const normalized = {};
-  for (const key of Object.keys(rawEnv).sort((left, right) => left.localeCompare(right))) {
-    if (key.length === 0) {
-      continue;
-    }
-    normalized[key] = String(rawEnv[key]);
-  }
-  return normalized;
-}
-
-function normalizeDiscoveredMcpServerSpec(server) {
-  if (!server || typeof server !== "object") {
-    return null;
-  }
-  if (typeof server.url === "string" && server.url.trim().length > 0) {
-    return {
-      url: server.url.trim()
-    };
-  }
-  if (typeof server.command !== "string" || server.command.trim().length === 0) {
-    return null;
-  }
-  const normalized = {
-    command: server.command.trim(),
-    args: Array.isArray(server.args) ? server.args.map((item) => String(item)) : []
-  };
-  const env = normalizeMcpEnv(server.env);
-  if (Object.keys(env).length > 0) {
-    normalized.env = env;
-  }
-  return normalized;
-}
-
-function normalizeStoredProfileMcpSpec(server) {
-  if (!server || typeof server !== "object" || Array.isArray(server)) {
-    return null;
-  }
-  if (typeof server.url === "string" && server.url.trim().length > 0) {
-    return {
-      url: expandRuntimeMcpValue(server.url.trim())
-    };
-  }
-  if (typeof server.command !== "string" || server.command.trim().length === 0) {
-    return null;
-  }
-  const normalized = {
-    command: server.command.trim(),
-    args: Array.isArray(server.args) ? server.args.map((item) => expandRuntimeMcpValue(item)) : []
-  };
-  const env = normalizeMcpEnv(
-    server.env && typeof server.env === "object" && !Array.isArray(server.env)
-      ? Object.fromEntries(
-          Object.entries(server.env).map(([key, value]) => [key, expandRuntimeMcpValue(value)])
-        )
-      : {}
-  );
-  if (Object.keys(env).length > 0) {
-    normalized.env = env;
-  }
-  return normalized;
-}
-
 function mcpServerSignature(server) {
-  return JSON.stringify(sortObjectDeep(server ?? {}));
+  return JSON.stringify(sortObjectDeep({ ...server, transport: server.transport ?? (server.url ? "http" : "stdio") }));
 }
 
 function collectExtraMcpCandidates({ drift, inventory }) {
@@ -1156,19 +1071,16 @@ function collectExtraMcpCandidates({ drift, inventory }) {
         });
         continue;
       }
-      const normalized = normalizeDiscoveredMcpServerSpec(matched);
-      if (!normalized) {
-        unresolved.push({
-          name: extraName,
-          tool: driftAgent.tool,
-          reason: "unsupported server definition"
-        });
+      const reason = explainNotAdoptable(resolveAgentMcpConfigKind({ id: driftAgent.tool }, agentInventory.mcpConfigKind), matched);
+      if (reason) {
+        unresolved.push({ name: extraName, tool: driftAgent.tool, reason });
         continue;
       }
       const candidates = byName.get(extraName) ?? [];
       candidates.push({
         tool: driftAgent.tool,
-        server: normalized
+        server: toProfileServer(matched),
+        preferences: matched.preferences ?? []
       });
       byName.set(extraName, candidates);
     }
@@ -1181,7 +1093,10 @@ function collectExtraMcpCandidates({ drift, inventory }) {
 }
 
 function chooseMcpCandidate(candidates) {
-  const sorted = [...candidates].sort((left, right) => left.tool.localeCompare(right.tool));
+  // Not every agent's config says how an address is reached, so the entry that does comes first.
+  const sorted = [...candidates].sort(
+    (left, right) => Boolean(right.server.transport) - Boolean(left.server.transport) || left.tool.localeCompare(right.tool)
+  );
   const selected = sorted[0] ?? null;
   const conflicts = [];
   if (!selected) {
@@ -1189,7 +1104,7 @@ function chooseMcpCandidate(candidates) {
   }
   const selectedSignature = mcpServerSignature(selected.server);
   for (const candidate of sorted.slice(1)) {
-    if (mcpServerSignature(candidate.server) !== selectedSignature) {
+    if (mcpServerSignature({ transport: selected.server.transport, ...candidate.server }) !== selectedSignature) {
       conflicts.push({
         keptTool: selected.tool,
         ignoredTool: candidate.tool
@@ -1208,9 +1123,11 @@ function listExtraMcpServers(drift) {
 /**
  * Copies the named MCP servers from the agents that have them into the profile. Servers are adopted
  * only by name: agents register servers of their own, and adopting one spreads it, and any secret in
- * its env, to every other agent.
+ * it, to every other agent. `unresolved` names those that could not be copied in full and stay as they
+ * are, `plainSecrets` where an added server holds a secret as text, and `leftInAgent` its settings that
+ * only the agent it came from keeps.
  */
-async function adoptMcpServersIntoProfile({ profile, drift, agents, names }) {
+export async function adoptMcpServersIntoProfile({ profile, drift, agents, names }) {
   const extraNames = new Set(listExtraMcpServers(drift).map((extra) => extra.name));
   const unknown = names.filter((name) => !extraNames.has(name));
   if (unknown.length > 0) {
@@ -1220,8 +1137,10 @@ async function adoptMcpServersIntoProfile({ profile, drift, agents, names }) {
     );
   }
   const candidates = collectExtraMcpCandidates({ drift, inventory: agents });
-  candidates.byName = new Map([...candidates.byName].filter(([name]) => names.includes(name)));
   candidates.unresolved = candidates.unresolved.filter((issue) => names.includes(issue.name));
+  // The next sync would replace the entry that could not be copied in full, so the name is not taken at all.
+  const refused = new Set(candidates.unresolved.map((issue) => issue.name));
+  candidates.byName = new Map([...candidates.byName].filter(([name]) => names.includes(name) && !refused.has(name)));
   const selectedByName = new Map();
   const conflicts = [];
 
@@ -1230,7 +1149,7 @@ async function adoptMcpServersIntoProfile({ profile, drift, agents, names }) {
     if (!selected) {
       continue;
     }
-    selectedByName.set(name, selected.server);
+    selectedByName.set(name, selected);
     for (const conflict of selectionConflicts) {
       conflicts.push({
         name,
@@ -1244,7 +1163,9 @@ async function adoptMcpServersIntoProfile({ profile, drift, agents, names }) {
       added: [],
       unchanged: [],
       conflicts,
-      unresolved: candidates.unresolved
+      unresolved: candidates.unresolved,
+      plainSecrets: [],
+      leftInAgent: []
     };
   }
 
@@ -1261,9 +1182,9 @@ async function adoptMcpServersIntoProfile({ profile, drift, agents, names }) {
   const added = [];
   const unchanged = [];
   for (const name of Array.from(selectedByName.keys()).sort((left, right) => left.localeCompare(right))) {
-    const proposed = selectedByName.get(name);
-    const existing = normalizeStoredProfileMcpSpec(doc.servers[name]);
-    if (existing) {
+    const proposed = selectedByName.get(name).server;
+    if (Object.hasOwn(doc.servers, name)) {
+      const existing = resolveProfileServer(doc.servers[name]);
       if (mcpServerSignature(existing) === mcpServerSignature(proposed)) {
         unchanged.push(name);
       } else {
@@ -1282,11 +1203,17 @@ async function adoptMcpServersIntoProfile({ profile, drift, agents, names }) {
   await assertObjectMatchesSchema(doc, SCHEMAS.mcpServers, mcpPath);
   await writeJsonFile(mcpPath, doc);
 
+  const describeAdded = (key, list) =>
+    added
+      .map((name) => ({ name, tool: selectedByName.get(name).tool, [key]: list(selectedByName.get(name)) }))
+      .filter((item) => item[key].length > 0);
   return {
     added,
     unchanged,
     conflicts,
-    unresolved: candidates.unresolved
+    unresolved: candidates.unresolved,
+    plainSecrets: describeAdded("places", ({ server }) => listPlainSecrets(server)),
+    leftInAgent: describeAdded("fields", ({ preferences }) => preferences)
   };
 }
 
@@ -1381,6 +1308,12 @@ export async function buildAgentDrift({ profile, agents, entities } = {}) {
       ? normalizeDriftMcpNames(agent.inventory.mcpServers.map((item) => item.name))
       : [];
     const actualMcpByName = buildActualMcpMap(agent);
+    const mcpNotSent = describeMcpServersNotSent({
+      canonicalMcp: effectiveState.normalizedMcp,
+      integration,
+      actualByName: actualMcpByName,
+      agentId: agent.tool
+    });
     const actualHookKeys = includeEntity("hooks")
       ? sortStrings((agent.inventory.hooks ?? []).map((item) => item.key))
       : [];
@@ -1513,7 +1446,7 @@ export async function buildAgentDrift({ profile, agents, entities } = {}) {
       if (!expectedSpec || !actualEntry?.spec) {
         continue;
       }
-      if (mcpServerSignature(expectedSpec) !== mcpServerSignature(actualEntry.spec)) {
+      if (!matchesProfile(expectedSpec, actualEntry.spec)) {
         changedMcpServers.push(mcpName);
         classes.push({
           code: "changed-managed-mcp",
@@ -1537,6 +1470,8 @@ export async function buildAgentDrift({ profile, agents, entities } = {}) {
         message: `Agent '${agent.tool}' has extra managed MCP '${mcpName}'.`
       });
     }
+
+    classes.push(...(includeEntity("mcp") ? mcpNotSent : []));
 
     for (const hookKey of includeEntity("hooks") ? hooksDrift.missing : []) {
       const expectedHook = expectedHooksByKey.get(hookKey);
@@ -1790,14 +1725,25 @@ export async function cmdAgentDrift({ profile, dryRun = false, adopt = [], forma
             `Adopted ${promotion.added.length} MCP server${promotion.added.length === 1 ? "" : "s"} into profile '${initialDrift.profile}': ${promotion.added.join(", ")}`
           );
         }
-        for (const issue of promotion.unresolved) {
-          logWarn(`Could not adopt MCP server '${issue.name}' from ${issue.tool}: ${issue.reason}.`);
+        for (const { name, tool, fields } of promotion.leftInAgent) {
+          logInfo(`MCP server '${name}': ${fields.join(", ")} stays a setting of ${tool} alone.`);
         }
-        for (const issue of promotion.conflicts) {
-          logWarn(
-            `MCP server conflict for '${issue.name}': kept ${issue.keptTool}, ignored ${issue.ignoredTool}.`
-          );
-        }
+      }
+      // Warnings go to stderr, so JSON output stays readable.
+      for (const { name, places } of promotion.plainSecrets) {
+        logWarn(
+          `MCP server '${name}' holds a plain secret (${places.join(", ")}). ` +
+            `The profile stores it as text and every agent gets it. To limit it, run: profile set-mcp ${name} --agents <ids>`
+        );
+      }
+      for (const issue of promotion.unresolved) {
+        logWarn(`MCP server '${issue.name}' was not adopted from ${issue.tool} and stays as it is: ${issue.reason}.`);
+        process.exitCode = 1;
+      }
+      for (const issue of promotion.conflicts) {
+        logWarn(
+          `MCP server conflict for '${issue.name}': kept ${issue.keptTool}, ignored ${issue.ignoredTool}.`
+        );
       }
     }
     await buildProfile(initialDrift.profile, { lockMode: "write", quiet: format === "json" });

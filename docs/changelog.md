@@ -8,6 +8,7 @@ Features
 - `doctor --skills` reports skills that will not load, descriptions that are missing, too long or misread as YAML, skills so long that Claude Code drops their last sections after summarizing a chat, and settings some agents ignore. `sync` prints the serious ones
 - `sync` names the imported skills it changed, and new skills in a local source folder that the profile does not have
 - `profile new-skill --description`
+- MCP servers can have headers: `profile add-mcp --header`. Headers, `env` values, arguments and addresses can name an environment variable as `${NAME}`, which each agent gets in its own form. A server is left out of an agent that cannot read it, and `sync`, `doctor` and `agents drift` say why
 
 Changes
 - Skills and commands are installed one by one into the agent's real folder instead of replacing the folder with one link. The first sync converts existing installs and moves skills and commands you created there back as real files
@@ -25,6 +26,11 @@ Fixes
 - Tables that Codex wrote inside the managed block of `config.toml` were deleted by the next `sync`
 - `sync` says so when it replaces an MCP server that was edited in an agent's config
 - `doctor` reported Claude Code MCP servers with a slash in their name as missing
+- `agents drift --adopt` saved a broken command and no arguments for a Codex server with a comment or an array over several lines, then replaced the working one
+- `agents drift --adopt` dropped headers and the SSE transport, and could not read Gemini CLI's `httpUrl`. A server with a setting that a profile cannot hold is now left alone, and named
+- A Codex `config.toml` with text that looks like a table inside a string, or a server written as one line, could be damaged by `sync`. A change that would not load is never written
+- Each `sync` copied all of `~/.claude.json`, account data included, and the Codex and Gemini CLI settings into the generated runtime. It holds the profile's MCP servers only
+- MCP servers that use SSE were sent to Codex, which cannot reach them
 
 ## 1.4.2
 

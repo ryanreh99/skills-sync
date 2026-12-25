@@ -18,12 +18,12 @@ export async function run({ distPath, runtimePath }) {
 
   // --- Pre-apply dist assertions: verify build output correctness ---
 
-  // Codex (hasNonMcpConfig:true): build merges pre-existing non-MCP user settings into dist
+  // The generated runtime holds the profile's MCP servers and none of the user's own settings
   const distCodexToml = await fs.readFile(path.join(distPath, ".codex", "config.toml"), "utf8");
   assert.equal(
-    distCodexToml.includes('model = "gpt-5-codex"'),
-    true,
-    "Dist Codex config should preserve local non-MCP settings."
+    distCodexToml.includes("model ="),
+    false,
+    "Dist Codex config should not copy local non-MCP settings."
   );
   assert.equal(
     distCodexToml.includes('[mcp_servers."filesystem"]'),
@@ -36,13 +36,9 @@ export async function run({ distPath, runtimePath }) {
     "Dist Codex config should replace (not merge) local MCP tables."
   );
 
-  // Claude (hasNonMcpConfig:true): build merges pre-existing non-MCP user settings
+  // Claude
   const distClaudeDoc = JSON.parse(await fs.readFile(path.join(distPath, ".claude", "mcp.json"), "utf8"));
-  assert.equal(
-    distClaudeDoc.settings?.verbose,
-    true,
-    "Dist Claude config should preserve local non-MCP settings."
-  );
+  assert.deepEqual(Object.keys(distClaudeDoc), ["mcpServers"], "Dist Claude config should not copy local non-MCP settings.");
   assert.equal(
     "keep_me" in (distClaudeDoc.mcpServers ?? {}),
     false,
@@ -95,9 +91,9 @@ export async function run({ distPath, runtimePath }) {
     "Dist Copilot stdio servers should not include the legacy transport field."
   );
 
-  // Gemini (hasNonMcpConfig:true): build merges pre-existing non-MCP user settings
+  // Gemini
   const distGeminiDoc = JSON.parse(await fs.readFile(path.join(distPath, ".gemini", "settings.json"), "utf8"));
-  assert.equal(distGeminiDoc.ui?.theme, "dark", "Dist Gemini config should preserve local non-MCP settings.");
+  assert.deepEqual(Object.keys(distGeminiDoc), ["mcpServers"], "Dist Gemini config should not copy local non-MCP settings.");
   assert.equal(
     "keep_me" in (distGeminiDoc.mcpServers ?? {}),
     false,

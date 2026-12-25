@@ -87,6 +87,11 @@
         "streamableHttp": true,
         "sse": true
       },
+      "auth": {
+        "bearerToken": true,
+        "staticHeaders": true,
+        "envHeaders": true
+      },
       "capabilities": {
         "tools": true,
         "resources": false,

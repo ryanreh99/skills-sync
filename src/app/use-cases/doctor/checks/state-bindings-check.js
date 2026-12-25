@@ -10,7 +10,7 @@ import { getAgentIntegrationsById } from "../../../../infra/internal/agent-integ
 import { getUnlinkedMarkerPath } from "../../../../infra/internal/bindings.js";
 import { loadEffectiveTargets } from "../../../../infra/internal/config.js";
 import { validateManagedHookBindingTargetForAgent } from "../../../../infra/internal/hook-config.js";
-import { buildAgentManagedServerEntries, validateManagedMcpBindingTargetForAgent } from "../../../../infra/internal/mcp-config.js";
+import { planAgentMcpServers, validateManagedMcpBindingTargetForAgent } from "../../../../infra/internal/mcp-config.js";
 import { INSTRUCTIONS_BINDING_KIND, inspectInstructionsBinding } from "../../../../infra/internal/instructions.js";
 import {
   addDoctorError,
@@ -42,13 +42,6 @@ function getExpectedTargetRaw(binding, targets) {
     return target.instructionsFile ?? null;
   }
   return null;
-}
-
-// Agents can rename a server (Claude Code allows no slash in a name), so the projected names count.
-function getManagedServerNames(canonicalMcp, integration) {
-  return canonicalMcp && integration
-    ? buildAgentManagedServerEntries(canonicalMcp, integration).map((entry) => entry.managedName)
-    : [];
 }
 
 export async function runStateBindingsCheck(report, state) {
@@ -140,12 +133,16 @@ export async function runStateBindingsCheck(report, state) {
         continue;
       }
 
+      const plan = canonicalMcp && integration ? planAgentMcpServers(canonicalMcp, integration) : { entries: [], leftOut: [] };
+      for (const { name, reason } of plan.leftOut) {
+        addDoctorWarning(report, `MCP server '${name}' is left out of ${binding.tool}: ${reason}.`);
+      }
       const validationError = await validateManagedMcpBindingTargetForAgent({
-        agent: integration ?? { id: binding.tool, mcpKind: binding.configKind ?? null },
-        configKind: binding.configKind ?? integration?.mcpKind ?? null,
-        bindingMethod: binding.method,
+        agent: integration ?? { id: binding.tool },
+        configKind: binding.configKind ?? null,
         targetPath: binding.targetPath,
-        expectedManagedNames: getManagedServerNames(canonicalMcp, integration)
+        // Agents can rename a server (Claude Code allows no slash in a name), so the names written count.
+        expectedManagedNames: plan.entries.map((entry) => entry.managedName)
       });
       if (validationError) {
         addDoctorError(report, validationError);

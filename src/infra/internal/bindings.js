@@ -793,6 +793,7 @@ async function installBindings(profileName, options) {
           ...(spec.kind === "config" ? { configKind: spec.configKind } : {}),
           ...(result.managedNames ? { managedNames: result.managedNames } : {}),
           ...(result.managedHashes ? { managedHashes: result.managedHashes } : {}),
+          ...(result.managedFields ? { managedFields: result.managedFields } : {}),
           ...(result.managedKeys ? { managedKeys: result.managedKeys } : {}),
           ...(result.shadowedServers && Object.keys(result.shadowedServers).length > 0
             ? { shadowedServers: result.shadowedServers }

@@ -85,7 +85,7 @@
       "transports": {
         "stdio": true,
         "streamableHttp": true,
-        "sse": true
+        "sse": false
       },
       "auth": {
         "oauth": true,

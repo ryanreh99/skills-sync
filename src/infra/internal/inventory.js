@@ -309,7 +309,8 @@ function formatMcpName(server) {
 
 function formatMcpTarget(server) {
   if (typeof server.url === "string" && server.url.length > 0) {
-    return server.url;
+    const headers = sortStrings(Object.keys(server.headers ?? {})).map((name) => `${name}: ${server.headers[name]}`);
+    return headers.length > 0 ? `${server.url} [headers: ${headers.join(", ")}]` : server.url;
   }
 
   const args = Array.isArray(server.args) && server.args.length > 0 ? ` ${server.args.join(" ")}` : "";
@@ -651,7 +652,8 @@ export async function buildProfileInventory(profileName, { detail = "concise", a
         return {
           name,
           ...usage,
-          url: server.url.trim()
+          url: server.url.trim(),
+          ...(server.headers ? { headers: server.headers } : {})
         };
       }
       const env = {};

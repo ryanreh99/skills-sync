@@ -148,7 +148,7 @@ const SUBCOMMAND_OPTIONS = {
       "--no-sync"
     ],
     "remove-hook": ["--no-sync"],
-    "add-mcp": ["--command", "--url", "--transport", "--args", "--arg", "--env", "--no-sync"],
+    "add-mcp": ["--command", "--url", "--transport", "--args", "--arg", "--env", "--header", "--no-sync"],
     "remove-mcp": ["--no-sync"],
     "set-skill": ["--enable", "--disable", "--agents", "--all-agents", "--manual", "--auto", "--default-invocation", "--no-sync"],
     "set-mcp": ["--enable", "--disable", "--agents", "--all-agents", "--no-sync"],

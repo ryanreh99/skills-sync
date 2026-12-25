@@ -177,7 +177,8 @@ export async function loadPackSources(packRoot) {
   };
 }
 
-function normalizeMcpEnvMap(rawEnv) {
+/** Sorted copy of a server's `env` or `headers`, with every value as text. */
+export function normalizeMcpValueMap(rawEnv) {
   if (!rawEnv || typeof rawEnv !== "object" || Array.isArray(rawEnv)) {
     return {};
   }
@@ -192,7 +193,7 @@ function normalizeMcpEnvMap(rawEnv) {
   return normalized;
 }
 
-function normalizeMcpTransport(value) {
+export function normalizeMcpTransport(value) {
   if (typeof value !== "string") {
     return null;
   }
@@ -203,7 +204,7 @@ function normalizeMcpTransport(value) {
   return null;
 }
 
-function normalizeKnownRemoteMcpUrl(url, transport = null) {
+export function normalizeKnownRemoteMcpUrl(url, transport = null) {
   const normalizedUrl = typeof url === "string" ? url.trim() : "";
   if (normalizedUrl.length === 0) {
     return normalizedUrl;
@@ -246,6 +247,10 @@ export function normalizeMcpManifest(serversManifest) {
       if (transport === "http" || transport === "sse") {
         normalizedServer.transport = transport;
       }
+      const headers = normalizeMcpValueMap(server.headers);
+      if (Object.keys(headers).length > 0) {
+        normalizedServer.headers = headers;
+      }
       normalizedServers[name] = normalizedServer;
       continue;
     }
@@ -255,7 +260,7 @@ export function normalizeMcpManifest(serversManifest) {
       args: Array.isArray(server.args) ? server.args : [],
       ...targets
     };
-    const env = normalizeMcpEnvMap(server.env);
+    const env = normalizeMcpValueMap(server.env);
     if (Object.keys(env).length > 0) {
       normalizedServer.env = env;
     }

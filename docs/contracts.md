@@ -105,7 +105,7 @@ Shape:
 {
   "servers": {
     "stdio-server": { "command": "...", "args": [], "env": { "KEY": "VALUE" } },
-    "http-server": { "url": "https://example.com/mcp" },
+    "http-server": { "url": "https://example.com/mcp", "headers": { "Authorization": "Bearer ${NAME}" } },
     "sse-server": { "url": "https://example.com/sse", "transport": "sse" }
   }
 }
@@ -114,6 +114,8 @@ Shape:
 Notes:
 - URL-based servers may omit `transport`; `skills-sync` treats them as HTTP by default for Copilot projection.
 - `transport` is agent-neutral input metadata. Adapters project it into each tool's native config shape.
+- `headers` is for URL-based servers only.
+- `${NAME}` and `${NAME:-default}` name an environment variable in `headers`, `env`, `args` and `url`. A server whose reference an agent cannot express is left out of that agent.
 
 ### Upstreams + Lock
 - `workspace/upstreams.json`
@@ -189,7 +191,8 @@ All `~/.skills-sync/internal/.<agent>/*` paths are projections.
 - MCP config is written through the configured `mcp.kind`.
 - Managed MCP servers keep their canonical profile names in target configs.
 - Codex tables that define a managed server themselves are replaced, because TOML rejects a table defined twice, and `unlink` restores them.
-- Unmanaged local config is preserved only when `mcp.hasNonMcpConfig` is `true`.
+- A server of the user's that cannot be read in full is kept instead of the profile's server of that name.
+- Everything else in an agent's config file is preserved, and none of it is copied into the generated runtime.
 
 `unlink` behavior:
 - Removes managed links.

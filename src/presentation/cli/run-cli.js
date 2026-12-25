@@ -1543,7 +1543,8 @@ function createProgram() {
       collectOptionValues,
       []
     )
-    .option("--env <entries...>", "optional env vars as KEY=VALUE entries")
+    .option("--env <entries...>", "optional env vars as KEY=VALUE entries, or 'KEY=${NAME}' to read a variable")
+    .option("--header <header>", "HTTP header as 'Name: value' for --url, which may hold ${NAME} (repeatable)", collectOptionValues, [])
     .option("--no-sync", "skip the automatic sync after adding or updating the MCP server")
     .action(async (name, server, options) => {
       const resolved = await resolveMcpProfileAndServerArgs({
@@ -1566,7 +1567,8 @@ function createProgram() {
         url: resolvedTransport.url,
         transport: resolvedTransport.transport,
         args: resolvedTransport.args,
-        env: resolvedTransport.env
+        env: resolvedTransport.env,
+        headers: options.header
       });
       await runPostMutationSync(resolved.profile, {
         noSync: options.sync === false

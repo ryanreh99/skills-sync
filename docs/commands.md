@@ -66,7 +66,7 @@ When TTY features are unavailable, use normal CLI commands directly instead of s
 - `profile remove-command [name] [command] [--no-sync]`
 - `profile add-hook [name] [hook] [--display-name <name>] [--event <event>] [--type shell|prompt|http|other] [--command <text> | --prompt <text> | --url <url>] [--condition <value> ...] [--timeout-ms <ms>] [--on-failure block|continue] [--retry <count>] [--async] [--agent <id> ...] [--disabled] [--no-sync]`
 - `profile remove-hook [name] [hook] [--no-sync]`
-- `profile add-mcp [name] [server] [--command <command> [--args <arg...> | --arg <arg>...] [--env <KEY=VALUE...>] | --url <url>] [--no-sync]`
+- `profile add-mcp [name] [server] [--command <command> [--args <arg...> | --arg <arg>...] [--env <KEY=VALUE...>] | --url <url> [--transport http|sse] [--header <Name: value>]...] [--no-sync]`
 - `profile remove-mcp [name] [server] [--no-sync]`
 - `profile set-skill [name] [skill] [--enable | --disable] [--agents <ids> | --all-agents] [--manual | --auto | --default-invocation] [--no-sync]`
 - `profile set-mcp [name] [server] [--enable | --disable] [--agents <ids> | --all-agents] [--no-sync]`
@@ -88,6 +88,7 @@ Notes:
 - `profile add-hook` requires exactly one payload option from `--command`, `--prompt`, or `--url`
 - `profile add-hook --agent <id>` (repeatable) limits the hook to the listed agents and stores them as `targets`; without it the hook reaches every agent that supports hooks. Agents left out by `targets` are not reported as unsupported
 - `profile add-hook --on-failure block` makes a guard fail closed: if the hook crashes, times out or cannot start, the action it guards is blocked. Only Claude Code's command and http hooks support it. Other agents still get the hook, without the setting, and `agents drift` warns that the action runs there if the hook fails
+- `profile add-mcp` takes `${NAME}` in `--header`, `--env`, `--arg` and `--url` for an environment variable that the agent reads. Put it in single quotes. See [MCP servers that need a login](user-guide.md#mcp-servers-that-need-a-login)
 - `profile inspect` reads only the lock, so `Stale Imports` says `not checked` (`null` in JSON). `--check` asks each source, flags skills whose files differ upstream as `stale` and skills it cannot read there as `unavailable`, and changes nothing
 - `profile refresh` reports a skill as `changed` only when its files differ, not when its repository has newer commits. The lock holds one pin for each upstream and ref, so a refresh moves every skill imported from that ref together, including ones `--path` did not name. If one of them is gone upstream or is pinned, the pin stays and the changed skills are reported as `held`. Any `error` row exits 1
 - these commands sync automatically unless `--no-sync` is passed:
@@ -112,9 +113,9 @@ Supported native source locators:
 - `agents inventory [--format text|json]`
 - `agents drift [--profile <name>] [--entities <comma-list>] [--dry-run] [--adopt <server> ...] [--format text|json]`
 
-`agents drift` includes structured classes such as `missing-skill`, `content-mismatch`, `projection-mismatch`, `compatibility-degraded`, `missing-managed-mcp`, `changed-managed-mcp`, `extra-managed-mcp`, `missing-command`, `changed-command`, `unsupported-command`, `missing-hook`, `changed-hook`, and `unsupported-hook`.
+`agents drift` includes structured classes such as `missing-skill`, `content-mismatch`, `projection-mismatch`, `compatibility-degraded`, `missing-managed-mcp`, `changed-managed-mcp`, `extra-managed-mcp`, `unsupported-mcp`, `kept-own-mcp`, `missing-command`, `changed-command`, `unsupported-command`, `missing-hook`, `changed-hook`, and `unsupported-hook`.
 
-Without `--dry-run`, `agents drift` syncs the profile to the agents. It never copies the other way unless asked: MCP servers an agent has outside the profile are listed and left alone, because agents register servers of their own. `--adopt <server>` (repeatable) copies the named one into the profile, including its `env` values, and so into every other agent.
+Without `--dry-run`, `agents drift` syncs the profile to the agents. It never copies the other way unless asked: MCP servers an agent has outside the profile are listed and left alone, because agents register servers of their own. `--adopt <server>` (repeatable) copies the named one into the profile, including its `env` values and headers, and so into every other agent. It warns when one of them is a plain secret. A server with a setting that a profile cannot hold, or that could not be read in full, is not copied: the message names the setting, and the command exits 1.
 
 `agents drift` exits 1 when any error-severity class (a missing or changed entry) or an unparseable agent config remains after it runs, so it can gate CI or a pre-commit hook. Warning-severity classes, such as extra entries and surfaces an agent does not support, leave the exit code at 0. The text status column matches: `drifted` for errors, `ok (N warnings)` for warnings only, and `in sync` when there is nothing to report.
 

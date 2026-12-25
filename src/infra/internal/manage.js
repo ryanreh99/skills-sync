@@ -14,7 +14,15 @@ import {
 import { parseAgentFilterOption } from "./agent-registry.js";
 import { buildProfile } from "./build.js";
 import { cmdApply } from "./bindings.js";
-import { listAvailableProfiles, loadPackSources, resolvePack, resolveProfile } from "./config.js";
+import {
+  listAvailableProfiles,
+  loadPackSources,
+  normalizeKnownRemoteMcpUrl,
+  normalizeMcpTransport,
+  normalizeMcpValueMap,
+  resolvePack,
+  resolveProfile
+} from "./config.js";
 import { assertRefExists } from "./git-runtime.js";
 import { removeImportRecords } from "./import-lock.js";
 import {
@@ -35,6 +43,7 @@ import {
   writeUpstreamsConfig
 } from "./upstreams.js";
 import { normalizeSelectionPath, normalizeSourceInput } from "./source-normalization.js";
+import { listPlainSecrets } from "../../shared/mask-mcp-server.js";
 import { cloneStructured, normalizeOptionalText, uniqueSorted } from "../../shared/text.js";
 
 function normalizeRequiredText(value, label) {
@@ -478,21 +487,6 @@ function normalizeMcpArgs(rawArgs) {
   return rawArgs.map((value) => String(value));
 }
 
-function normalizeMcpEnvMap(rawEnv) {
-  if (!rawEnv || typeof rawEnv !== "object" || Array.isArray(rawEnv)) {
-    return {};
-  }
-  const normalized = {};
-  const keys = Object.keys(rawEnv).sort((left, right) => left.localeCompare(right));
-  for (const key of keys) {
-    if (key.length === 0) {
-      continue;
-    }
-    normalized[key] = String(rawEnv[key]);
-  }
-  return normalized;
-}
-
 function normalizeMcpEnvEntries(rawEntries) {
   if (!rawEntries) {
     return {};
@@ -511,18 +505,40 @@ function normalizeMcpEnvEntries(rawEntries) {
     }
     parsed[key] = text.slice(equalsAt + 1);
   }
-  return normalizeMcpEnvMap(parsed);
+  return normalizeMcpValueMap(parsed);
 }
 
-function normalizeMcpTransport(value) {
-  if (typeof value !== "string") {
-    return null;
+// Shells replace ${NAME} before this program starts, except inside single quotes.
+const QUOTE_HINT = "Put a reference such as ${NAME} in single quotes, so that your shell does not replace it.";
+
+function parseMcpHeaders(rawHeaders) {
+  const headers = {};
+  for (const text of rawHeaders ?? []) {
+    const match = String(text).match(/^\s*([!#$%&'*+.^_`|~0-9A-Za-z-]+)\s*:\s*(.*?)\s*$/);
+    if (!match) {
+      throw new Error("A header must be in the form 'Name: value', such as --header 'Authorization: Bearer ${GH_TOKEN}'.");
+    }
+    const [, name, value] = match;
+    if (value.length === 0 || /^(?:Bearer|Basic|Token)$/i.test(value)) {
+      throw new Error(`Header '${name}' has no value. ${QUOTE_HINT}`);
+    }
+    headers[name] = value;
   }
-  const normalized = value.trim().toLowerCase();
-  if (normalized === "stdio" || normalized === "http" || normalized === "sse") {
-    return normalized;
+  return normalizeMcpValueMap(headers);
+}
+
+function reportMcpValues(server) {
+  const empty = Object.keys(server.env ?? {}).filter((name) => server.env[name].length === 0);
+  if (empty.length > 0) {
+    logWarn(`${empty.join(", ")} was stored empty. ${QUOTE_HINT}`);
   }
-  return null;
+  const secrets = listPlainSecrets(server);
+  if (secrets.length > 0) {
+    logInfo(
+      `Stored as plain text in the profile: ${secrets.join(", ")}. ` +
+        "To keep a secret out of it, put it in an environment variable and write ${NAME} instead."
+    );
+  }
 }
 
 function normalizeCommandArgs(rawArgs) {
@@ -724,31 +740,6 @@ export async function cmdProfileRemoveHook({ profile, id }) {
   logInfo(`Removed hook '${hookId}' from profile '${profileName}'.`);
 }
 
-function normalizeKnownRemoteMcpUrl(url, transport = null) {
-  const normalizedUrl = normalizeOptionalText(url);
-  if (!normalizedUrl) {
-    return null;
-  }
-  const normalizedTransport = normalizeMcpTransport(transport);
-  if (normalizedTransport === "sse") {
-    return normalizedUrl;
-  }
-
-  let parsed;
-  try {
-    parsed = new URL(normalizedUrl);
-  } catch {
-    return normalizedUrl;
-  }
-
-  if (parsed.hostname === "mcp.atlassian.com" && /^\/v1\/sse\/?$/.test(parsed.pathname)) {
-    parsed.pathname = "/v1/mcp";
-    return parsed.toString();
-  }
-
-  return normalizedUrl;
-}
-
 function normalizeMcpServersDocument(document) {
   const serverNames = Object.keys(document.servers ?? {}).sort((left, right) => left.localeCompare(right));
   const servers = {};
@@ -766,6 +757,10 @@ function normalizeMcpServersDocument(document) {
       if (transport === "http" || transport === "sse") {
         servers[name].transport = transport;
       }
+      const headers = normalizeMcpValueMap(server.headers);
+      if (Object.keys(headers).length > 0) {
+        servers[name].headers = headers;
+      }
       Object.assign(servers[name], usage);
       continue;
     }
@@ -777,7 +772,7 @@ function normalizeMcpServersDocument(document) {
     if (transport === "stdio") {
       normalizedServer.transport = "stdio";
     }
-    const env = normalizeMcpEnvMap(server.env);
+    const env = normalizeMcpValueMap(server.env);
     if (Object.keys(env).length > 0) {
       normalizedServer.env = env;
     }
@@ -800,7 +795,7 @@ async function loadMcpServersForProfile(profileName) {
   };
 }
 
-export async function cmdProfileAddMcp({ profile, name, command, url, args, env, transport = null }) {
+export async function cmdProfileAddMcp({ profile, name, command, url, args, env, headers, transport = null }) {
   const profileName = normalizeRequiredText(profile, "Profile name");
   const serverName = normalizeRequiredText(name, "MCP server name");
   const serverCommand = normalizeOptionalText(command);
@@ -816,12 +811,16 @@ export async function cmdProfileAddMcp({ profile, name, command, url, args, env,
 
   const serverArgs = normalizeMcpArgs(args);
   const serverEnv = normalizeMcpEnvEntries(env);
+  const serverHeaders = parseMcpHeaders(headers);
 
   if (serverUrl && serverArgs.length > 0) {
     throw new Error("--args cannot be used with --url.");
   }
   if (serverUrl && Object.keys(serverEnv).length > 0) {
-    throw new Error("--env cannot be used with --url.");
+    throw new Error("--env cannot be used with --url. Use --header 'Name: value' for a server with an address.");
+  }
+  if (serverCommand && Object.keys(serverHeaders).length > 0) {
+    throw new Error("--header cannot be used with --command. Use --env KEY=VALUE for a server that is started.");
   }
   if (serverUrl && serverTransport === "stdio") {
     throw new Error("--transport stdio cannot be used with --url.");
@@ -836,7 +835,8 @@ export async function cmdProfileAddMcp({ profile, name, command, url, args, env,
   document.servers[serverName] = serverUrl
     ? {
         url: normalizeKnownRemoteMcpUrl(serverUrl, serverTransport),
-        ...(serverTransport === "http" || serverTransport === "sse" ? { transport: serverTransport } : {})
+        ...(serverTransport === "http" || serverTransport === "sse" ? { transport: serverTransport } : {}),
+        ...(Object.keys(serverHeaders).length > 0 ? { headers: serverHeaders } : {})
       }
     : {
         command: serverCommand,
@@ -850,6 +850,7 @@ export async function cmdProfileAddMcp({ profile, name, command, url, args, env,
   await assertObjectMatchesSchema(normalized, SCHEMAS.mcpServers, mcpPath);
   await writeJsonFile(mcpPath, normalized);
   logInfo(`${existed ? "Updated" : "Added"} MCP server '${serverName}' for profile '${profileName}'.`);
+  reportMcpValues(normalized.servers[serverName]);
 }
 
 export async function cmdProfileSetMcp({ profile, name, changes }) {

@@ -24,6 +24,11 @@
             ]
           }
         ],
+        "dependencies": {
+          "headers": [
+            "url"
+          ]
+        },
         "properties": {
           "command": {
             "type": "string",
@@ -55,6 +60,17 @@
             },
             "additionalProperties": {
               "type": "string"
+            }
+          },
+          "headers": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[^\\r\\n]*$"
             }
           },
           "enabled": {

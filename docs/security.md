@@ -5,7 +5,8 @@
 - Never commit tokens, secrets, credentials, or private endpoints to this repository.
 - Keep real profile packs and machine-specific overrides in `workspace/` only.
 - Keep upstream clone cache data in `upstreams_cache/` only.
-- Store authentication material in environment variables consumed by MCP server commands.
+- Store authentication material in environment variables, and name them in the profile as `${NAME}`: in an MCP server's headers, `env`, arguments or address.
+- The generated runtime in `~/.skills-sync/internal` holds only the profile's own content. Nothing from an agent's settings file is copied into it.
 
 ## Repository Safety Expectations
 

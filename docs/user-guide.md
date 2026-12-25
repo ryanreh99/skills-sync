@@ -170,6 +170,39 @@ skills-sync profile set-mcp github --agents claude
 
 Skill settings live in the pack's `skills.json`, apart from the skills, so imported skills are not modified. Server settings are the `enabled` and `targets` fields in `mcp/servers.json`. A profile that extends another can override either. Exports carry both.
 
+## MCP Servers That Need A Login
+
+Name an environment variable instead of writing the secret. Each agent then reads it when it starts the server.
+
+```bash
+skills-sync profile add-mcp github --url https://api.githubcopilot.com/mcp/ --header 'Authorization: Bearer ${GH_TOKEN}'
+skills-sync profile add-mcp search --command npx --arg search-server --env 'SEARCH_KEY=${SEARCH_KEY}' MODE=fast
+```
+
+- `${NAME}` works in headers, `env` values, arguments and the address. `${NAME:-default}` adds a value for when the variable is not set
+- Use single quotes. Inside double quotes your shell puts the value, or nothing, in its place
+- `--header` can be repeated
+- The variable must be set where the agent starts, for example in your shell profile or the system's settings
+
+Every agent has its own way to read a variable, and `sync` writes that. Where an agent has none, the server is left out of that agent, and `sync`, `agents drift` and `doctor` say why.
+
+| In the profile | Claude Code, Copilot CLI, Gemini CLI | Cursor | Codex |
+| --- | --- | --- | --- |
+| Header `Authorization: Bearer ${NAME}` | as written | `Bearer ${env:NAME}` | `bearer_token_env_var` |
+| Header that is only `${NAME}` | as written | `${env:NAME}` | `env_http_headers` |
+| Header with other text around `${NAME}` | as written | `${env:NAME}` | left out |
+| `env` value `NAME=${NAME}` | as written | `${env:NAME}` | `env_vars` |
+| `env` value `OTHER=${NAME}` | as written | `${env:NAME}` | left out |
+| `${NAME}` in an argument or the address | as written | `${env:NAME}` | left out |
+| `${NAME:-default}` | as written | left out | left out |
+
+- If the server's own `env` sets a variable to plain text, a reference to it in the arguments is passed on unchanged to every agent. Programs such as `mcp-remote` fill it in themselves
+- Codex reaches servers by streamable HTTP only, so a server with `--transport sse` is left out of Codex
+- Claude Code reads a few credential variables, such as `ANTHROPIC_API_KEY` and `NPM_TOKEN`, as empty in headers and addresses. Copy the value into a variable with a name of your own
+- A secret written as plain text still works. It is stored in the profile's `mcp/servers.json`, goes to every agent the server is for, and is shown as `***` in every listing
+
+`agents drift --adopt <server>` copies a server from an agent into the profile, with its headers and transport, and turns that agent's way of naming a variable into `${NAME}`. A server with a setting that a profile cannot hold, such as `cwd`, is not copied and stays as it is; the message names the setting.
+
 ## Your Own Files In Agent Folders
 
 `sync` installs skills and commands one by one into the agent's real folder and leaves everything else in it alone.
@@ -178,7 +211,8 @@ Skill settings live in the pack's `skills.json`, apart from the skills, so impor
 - An agent's skills folder that is itself a link to somewhere else is not written to. `sync` names it and goes on with the other agents
 - A synced skill edited in place is saved to `workspace/backups/agent-edits-<timestamp>/<agent>/` before the profile's version returns. Edit the skill in the pack or in its source to keep a change
 - An edited command file is saved beside the original as `<file>.skills-sync-backup-<timestamp>`
-- If your profile and an agent's config define the same MCP server, the profile decides its command, arguments, environment and address. Your other settings for it, such as timeouts, tool lists, approvals and headers, stay as long as both entries start the same command or reach the same address
+- If your profile and an agent's config define the same MCP server, the profile decides its command, arguments, environment, address and headers. Your other settings for it, such as timeouts, tool lists and approvals, and your headers when the profile has none, stay as long as both entries start the same command or reach the same address. `unlink` puts your version back
+- A server of yours that `sync` cannot read in full is never replaced. `sync` and `agents drift` name it
 - An MCP server edited in the agent's config is put back by the next `sync`, which names it. Change it with `profile add-mcp`
 
 ## Checking Skills

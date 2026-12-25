@@ -202,7 +202,7 @@ The `instructions` section maps the pack's optional `instructions/AGENTS.md` to 
 | `mcp.targets.<os>.config` | yes | Real per-OS MCP config location. |
 | `mcp.kind` | yes | MCP config reader/writer kind. Current values: `json-mcpServers`, `claude-json-type`, `json-command-url`, `copilot-json-type`, `toml-managed-block`. |
 | `mcp.supportVersion` | optional | Version for the MCP support matrix shape. Missing values normalize to `1`. |
-| `mcp.hasNonMcpConfig` | yes | If `true`, the target config file contains non-MCP settings, so runtime generation must seed from the local config and replace only the managed MCP section. If `false`, a clean agent-native config can be generated. |
+| `mcp.hasNonMcpConfig` | yes | Whether the target config file also holds settings other than MCP servers. `detect` shows it. The generated runtime config holds the profile's MCP servers only. |
 | `mcp.support.transports.*` | optional | Transport support metadata: `stdio`, `streamableHttp`, `sse`. Missing keys default to `false`. |
 | `mcp.support.auth.*` | optional | Auth/config support metadata: `oauth`, `bearerToken`, `staticHeaders`, `envHeaders`, `providerAuth`. |
 | `mcp.support.capabilities.*` | optional | Exposed server capability metadata: `tools`, `resources`, `prompts`. In authored agent JSON, prefer explicit `true` or `false` values for all three keys. |
@@ -228,6 +228,7 @@ The integration matrices are used in four concrete places:
 - skill projection strips unsupported optional skill content such as `scripts/`, `assets/`, `references/`, `helpers/`, or `SKILL.md` frontmatter
 - command projection emits agent-native command files or skill-backed command directories and records lossy metadata drops
 - hook projection emits agent-native hook config only where the integration says hooks are supported and records unsupported or lossy cases
+- MCP projection leaves a server out of an agent that has no way to fill in a `${NAME}` reference the server needs, and says so
 - MCP projection and doctor validation reject agent projections that require unsupported transport or config features for the current profile MCP manifest and `mcp.kind`
 
 `mcp.support.config.mergeStrategy` defaults to `replace`. Use `managed-block` only when the native config format requires a managed subsection instead of full replacement.

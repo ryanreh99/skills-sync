@@ -24,7 +24,7 @@ async function validateBundleMcp(bundleMcpPath, report) {
         throw new Error(`mcpServers['${name}'] must be an object.`);
       }
       if (typeof server.url === "string" && server.url.trim().length > 0) {
-        projected.servers[name] = { url: server.url.trim() };
+        projected.servers[name] = { url: server.url.trim(), ...(server.headers ? { headers: server.headers } : {}) };
         continue;
       }
       if (typeof server.command !== "string" || server.command.trim().length === 0) {

@@ -1,9 +1,9 @@
 import fs from "fs-extra";
 import path from "node:path";
 import { projectCommandsForAgent } from "../commands.js";
-import { logWarn, readJsonFile } from "../core.js";
+import { readJsonFile } from "../core.js";
 import { projectHooksForAgent } from "../hook-config.js";
-import { buildAgentRuntimeMcpServers } from "../mcp-config.js";
+import { renderRuntimeMcpConfig } from "../mcp-config.js";
 import { projectSkillsForAgent } from "./common.js";
 
 export async function projectClaudeFromBundle(options) {
@@ -14,9 +14,7 @@ export async function projectClaudeFromBundle(options) {
     bundleMcpPath,
     bundleCommandsPath,
     bundleHooksPath,
-    packRoot,
-    localConfigPath = null,
-    hasNonMcpConfig = false
+    packRoot
   } = options;
   const runtimeRoot = path.join(runtimeInternalRoot, ".claude");
   await fs.ensureDir(runtimeRoot);
@@ -32,33 +30,7 @@ export async function projectClaudeFromBundle(options) {
     agent: agent ?? { id: "claude", commandKind: "markdown-files", support: { commands: {} } }
   });
 
-  const canonicalMcp = await readJsonFile(bundleMcpPath);
-  const projectedMcpServers = buildAgentRuntimeMcpServers(canonicalMcp, agent ?? {
-    id: "claude",
-    mcpKind: "claude-json-type"
-  });
-  let projected = {
-    ...canonicalMcp,
-    mcpServers: projectedMcpServers
-  };
-
-  if (hasNonMcpConfig && localConfigPath && (await fs.pathExists(localConfigPath))) {
-    try {
-      const existing = await readJsonFile(localConfigPath);
-      if (!existing || typeof existing !== "object" || Array.isArray(existing)) {
-        throw new Error("expected JSON object root");
-      }
-      projected = {
-        ...existing,
-        mcpServers: projectedMcpServers
-      };
-    } catch (error) {
-      logWarn(`Failed to seed Claude runtime config from local settings: ${error.message}`);
-    }
-  }
-
-  const runtimeConfigPath = path.join(runtimeRoot, "mcp.json");
-  await fs.writeFile(runtimeConfigPath, `${JSON.stringify(projected, null, 2)}\n`, "utf8");
+  await fs.writeFile(path.join(runtimeRoot, "mcp.json"), renderRuntimeMcpConfig(await readJsonFile(bundleMcpPath), agent), "utf8");
   const mcpMethod = "generated";
   const { hooksMethod } = await projectHooksForAgent({
     bundleHooksPath,

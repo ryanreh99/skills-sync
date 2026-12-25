@@ -150,6 +150,12 @@ Within that layout, the main control points remain:
   Normalized command projection, command artifact rendering, and installed-command discovery.
 - `src/infra/internal/hook-config.js`
   Hook projection, managed hook merge/remove behavior, and installed-hook discovery/validation.
+- `src/infra/internal/mcp-config.js`
+  Applies, removes and checks MCP servers in each agent's config file, and keeps the user's own.
+- `src/infra/internal/mcp-agent-format.js`
+  How each agent writes an MCP server, its headers and its environment references, and how an entry reads back.
+- `src/infra/internal/codex-toml.js`
+  The one reader and writer of MCP tables in Codex's `config.toml`.
 - `src/infra/internal/entity-surfaces.js`
   Shared surface metadata used by selective sync, apply, unlink, inventory, and drift filters.
 - `src/infra/internal/adapters/*.js`
@@ -165,7 +171,6 @@ Each adapter is responsible for:
 - projecting normalized commands into the target agent's supported command format
 - projecting normalized hooks into the target agent's documented user-level hook format when available
 - projecting MCP config into the target agent's native config format
-- preserving or merging local unmanaged config where the target contract requires it
 
 Adapters are not responsible for:
 

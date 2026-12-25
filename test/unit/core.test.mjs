@@ -32,12 +32,8 @@ import {
 import { scanSkillDirectory } from "../../src/infra/internal/skill-capabilities.js";
 import { summarizeSkillFeatureSupport } from "../../src/infra/internal/agent-registry.js";
 import { movePathWithFallback } from "../../src/infra/internal/init.js";
-import {
-  assessAgentMcpSupport,
-  buildAgentRuntimeMcpServers,
-  buildToolJsonMcpServers,
-  summarizeRequiredMcpSupport
-} from "../../src/infra/internal/mcp-config.js";
+import { planAgentMcpServers, renderRuntimeMcpConfig } from "../../src/infra/internal/mcp-config.js";
+import { assessAgentMcpSupport, summarizeRequiredMcpSupport } from "../../src/infra/internal/mcp-support.js";
 import {
   advanceGuidedFlowSession,
   buildShellTranscriptLineMap,
@@ -61,7 +57,6 @@ import {
   tokenizeCommandLine
 } from "../../src/presentation/shell/index.js";
 import { hashPathContent } from "../../src/infra/internal/digest.js";
-import { extractCodexMcpTables, renderCodexMcpTables } from "../../src/infra/internal/adapters/codex.js";
 import { fetchRefAndResolveCommit, getCommitObjectType } from "../../src/infra/internal/git-runtime.js";
 import {
   materializeProjectedSkillDirectory,
@@ -933,7 +928,8 @@ test("MCP support selectors read normalized agent matrices", async () => {
   const byId = new Map(registry.map((entry) => [entry.id, entry]));
 
   assert.equal(supportsMcpTransport(byId.get("codex"), "stdio"), true);
-  assert.equal(supportsMcpTransport(byId.get("codex"), "sse"), true);
+  assert.equal(supportsMcpTransport(byId.get("codex"), "sse"), false, "Codex documents stdio and streamable HTTP only.");
+  assert.equal(supportsMcpTransport(byId.get("claude"), "sse"), true);
   assert.equal(supportsMcpAuth(byId.get("gemini"), "providerAuth"), true);
   assert.equal(supportsMcpAuth(byId.get("copilot"), "oauth"), false);
   assert.equal(supportsMcpCapability(byId.get("claude"), "resources"), true);
@@ -945,6 +941,9 @@ test("MCP support selectors read normalized agent matrices", async () => {
   assert.equal(supportsToolFiltering(byId.get("codex")), true);
   assert.equal(supportsToolFiltering(byId.get("claude")), false);
 });
+
+const buildToolJsonMcpServers = (canonicalMcp, tool) =>
+  Object.fromEntries(planAgentMcpServers(canonicalMcp, { id: tool }).entries.map(({ managedName, entry }) => [managedName, entry]));
 
 test("summarizeRequiredMcpSupport derives runtime MCP requirements from canonical servers and config kind", () => {
   const requirements = summarizeRequiredMcpSupport(
@@ -1018,7 +1017,7 @@ test("assessAgentMcpSupport reports unsupported requirement groups from the norm
   );
 });
 
-test("buildAgentRuntimeMcpServers rejects agent MCP projections that require unsupported transports", async () => {
+test("renderRuntimeMcpConfig rejects agent MCP projections that require unsupported transports", async () => {
   const unsupportedAgent = normalizeAgentIntegrationEntry(createAgentIntegrationFixture({
     mcp: {
       support: {
@@ -1033,7 +1032,7 @@ test("buildAgentRuntimeMcpServers rejects agent MCP projections that require uns
 
   assert.throws(
     () =>
-      buildAgentRuntimeMcpServers(
+      renderRuntimeMcpConfig(
         {
           mcpServers: {
             events: {
@@ -1261,10 +1260,6 @@ test("hashPathContent ignores git metadata", async () => {
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
-});
-
-test("codex MCP tables render and extract identically with no servers", () => {
-  assert.equal(renderCodexMcpTables({ mcpServers: {} }), extractCodexMcpTables('model = "gpt"\n'));
 });
 
 test("fetchRefAndResolveCommit falls back from missing main to master only when allowed", async () => {
@@ -2437,9 +2432,10 @@ test("a staged directory replaces its target even when Windows refuses to rename
 });
 
 test("Codex MCP sync replaces only the tables of managed servers and unlink restores them", async () => {
-  const { applyManagedMcpConfig, readInstalledMcpServersForKind, removeManagedMcpConfig } = await import(
+  const { applyManagedMcpConfigForAgent, readInstalledMcpServersForAgent, removeManagedMcpConfig } = await import(
     "../../src/infra/internal/mcp-config.js"
   );
+  const agent = (await loadAgentIntegrations()).find((entry) => entry.id === "codex");
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-codex-toml-"));
   const targetPath = path.join(root, "config.toml");
   const original = [
@@ -2460,12 +2456,11 @@ test("Codex MCP sync replaces only the tables of managed servers and unlink rest
   ].join("\n");
   try {
     await fs.writeFile(targetPath, original, "utf8");
-    const installed = await readInstalledMcpServersForKind({ configKind: "toml-managed-block", configPath: targetPath });
+    const installed = await readInstalledMcpServersForAgent({ agent, configPath: targetPath });
     assert.deepEqual(installed.map((server) => [server.name, server.env]), [["dotted.name", { TOKEN: "t" }], ["other", {}]]);
 
-    const applied = await applyManagedMcpConfig({
-      tool: "codex",
-      configKind: "toml-managed-block",
+    const applied = await applyManagedMcpConfigForAgent({
+      agent,
       targetPath,
       canonicalMcp: { mcpServers: { "dotted.name": { command: "managed", args: [] } } }
     });
