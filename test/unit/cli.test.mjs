@@ -7,6 +7,7 @@ import { COMMAND_HINTS, checkCommandName, findCommand, listCommands, visibleOpti
 import { createProgram } from "../../src/presentation/cli/program.js";
 import { getCompletionSuggestions } from "../../src/presentation/shell/completion.js";
 import { createShellExplorerTree, placeRemainingCommands } from "../../src/presentation/shell/explorer.js";
+import { shouldHandoffShellCommand } from "../../src/presentation/shell/shell-tui.js";
 import { PROFILE_AWARE_COMMANDS, SHELL_SHORTCUTS, findShellExplorerShortcutTargetId } from "../../src/presentation/shell/shell-shared.js";
 
 const srcRoot = fileURLToPath(new URL("../../src/", import.meta.url));
@@ -175,6 +176,12 @@ test("the Explorer offers every command except those it leaves out on purpose", 
     const nodes = flattenNodes(createShellExplorerTree());
     assert.ok(nodes.some(({ id }) => id === target), `'${shortcut}' opens '${target}', which is not in the Explorer.`);
   }
+});
+
+test("the shell hands init --from to the terminal when it is going to ask", () => {
+  assert.equal(shouldHandoffShellCommand(["init", "--from", "owner/setup"]), true);
+  assert.equal(shouldHandoffShellCommand(["init", "--from", "owner/setup", "--yes"]), false);
+  assert.equal(shouldHandoffShellCommand(["init", "--seed"]), false);
 });
 
 test("hints and shell defaults name commands that exist", () => {

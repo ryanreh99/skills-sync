@@ -15,6 +15,7 @@ When TTY features are unavailable, use normal CLI commands directly instead of s
 ## Root Commands
 
 - `init [--seed] [--dry-run] [--profile <name>]`
+- `init --from <repository> [--yes] [--dry-run] [--profile <name>]`
 - `sync [--profile <name>] [--entities <comma-list>] [--agents <comma-list>] [--dry-run]`
 - `unlink [--entities <comma-list>] [--dry-run]`
 - `doctor [--profile <name>] [--format text|json]`
@@ -42,7 +43,7 @@ With `--format json`, a failure also prints `{"error": {"code": "...", "message"
 - `unknown-command` and `unknown-option`
 - `usage`: a value is missing, not allowed, or given together with one it excludes
 - `cancelled`
-- `failed`: everything else, such as a profile that does not exist or a repository that cannot be reached
+- `failed`: everything else, such as a damaged file, a profile that does not exist or a repository that cannot be reached
 
 ## Dry runs
 
@@ -87,8 +88,10 @@ With `--format json`, a failure also prints `{"error": {"code": "...", "message"
 - `profile remove-mcp [name] [server] [--no-sync]`
 - `profile set-skill [name] [skill] [--enable | --disable] [--agents <ids> | --all-agents] [--manual | --auto | --default-invocation] [--no-sync]`
 - `profile set-mcp [name] [server] [--enable | --disable] [--agents <ids> | --all-agents] [--no-sync]`
+- `profile set-include <path> --enable | --disable [--profile <name>] [--no-sync]`
 - `profile export [name] [--output <path>]`
 - `profile import [name] [--input <path>] [--replace] [--no-sync]`
+- `profile import-agent <agent> [--profile <name>] [--skills <names>] [--commands <names>] [--mcp <names>] [--all] [--dry-run]`
 - `profile add-upstream [id] [--source <locator>] [--repo <url>] [--provider auto|git|local-path] [--root <path>] [--default-ref <ref>] [--type git]`
 - `profile remove-upstream [id]`
 
@@ -100,6 +103,8 @@ Notes:
 - `--repo` remains supported as a backward-compatible alias for git sources
 - `profile add-skill` can auto-register an upstream from `--source`
 - `profile remove-skill` prompts for confirmation in TTY mode unless `--yes` is passed
+- `profile import-agent` copies an agent's own skills, commands and MCP servers into the profile and syncs. Names are separated by commas. Without names it asks, and outside a terminal it stops and prints what can be named. `--dry-run` shows the plan and changes nothing. Originals move to `workspace/backups/`, and a failed import or sync puts everything back
+- `profile import-agent` accepts a command file only if it can be written back unchanged: a description, `<name>` and `[name]` arguments and the text. It names any other setting that stands in the way, such as `allowed-tools`
 - `profile add-command` accepts repeated `--arg`, repeated `--tag`, and `--body-file` for longer prompt bodies
 - profile-managed commands and hooks are authored once per profile and then projected to every supported agent automatically
 - `profile add-hook` requires exactly one payload option from `--command`, `--prompt`, or `--url`
@@ -108,7 +113,7 @@ Notes:
 - `profile inspect` reads only the lock, so `Stale Imports` says `not checked` (`null` in JSON). `--check` asks each source, flags skills whose files differ upstream as `stale` and skills it cannot read there as `unavailable`, and changes nothing
 - `profile refresh` reports a skill as `changed` only when its files differ, not when its repository has newer commits. The lock holds one pin for each upstream and ref, so a refresh moves every skill imported from that ref together, including ones `--path` did not name. If one of them is gone upstream or is pinned, the pin stays and the changed skills are reported as `held`. Any `error` row exits 1
 - these commands sync automatically unless `--no-sync` is passed:
-  `profile add-skill`, `profile remove-skill`, `profile add-command`, `profile remove-command`, `profile add-hook`, `profile remove-hook`, `profile add-mcp`, `profile remove-mcp`, `profile set-skill`, `profile set-mcp`, `profile refresh`, `profile import`
+  `profile add-skill`, `profile remove-skill`, `profile add-command`, `profile remove-command`, `profile add-hook`, `profile remove-hook`, `profile add-mcp`, `profile remove-mcp`, `profile set-skill`, `profile set-mcp`, `profile set-include`, `profile refresh`, `profile import`
 
 ## Upstream
 
@@ -123,6 +128,8 @@ Supported native source locators:
 - GitLab tree URLs
 - generic git URLs
 - local filesystem paths
+
+A pasted folder URL may name a branch or tag with slashes (`.../tree/feature/x/skills/foo`). The repository is asked where the name ends, unless the URL starts with `main`, `master` or a full commit id. If it cannot be reached, the first part is taken as the branch: name the branch with `--ref` and the folder with `--root` instead.
 
 ## Agents
 
@@ -144,11 +151,19 @@ Without `--dry-run`, `agents drift` syncs the profile to the agents. It never co
 
 Default manifest path: `workspace/skills-sync.manifest.json`
 
-`workspace export` writes config only (default profile, upstreams, profiles and packs) with sorted keys and identity-sorted lists, so the same config always exports to the same bytes. `--include-lock` adds lock pins (`upstream`, `ref`, `resolvedRevision`, `sourceIdentity`, `sourceDescriptor`); import records, timestamps, content hashes and `materializedAgents` are never exported.
+`workspace export` writes config only (default profile, upstreams, profiles and packs) with sorted keys and identity-sorted lists, so the same config always exports to the same bytes. `--include-lock` adds lock pins (`upstream`, `ref`, `resolvedRevision`, `sourceIdentity`, `sourceDescriptor`); import records, timestamps and content hashes are never exported. It names the MCP servers whose values look like plain secrets, because the file holds them as they are. `profile export` does the same.
+
+`workspace import` and `profile import` check the whole file before they change anything. Without `--replace` they only add: an existing profile, pack folder or source with another address is named and nothing is imported, and the default profile stays. With `--replace`, each pack becomes exactly what the file has.
 
 `workspace import` writes the manifest's lock only when it has one; otherwise the local lock is kept and the next `sync` rebuilds what is missing. It warns for each pinned import with no lock pin, which the next `sync` pins to the ref's current head. A floating import resolves to the current head too, so restoring without `--include-lock` fails if a skill has since been deleted upstream; a manifest with lock pins restores it.
 
 `workspace diff` reports `configChanged` (with `defaultProfileChanged`, `upstreamContentChanged`, `profileContentChanged`) separately from `lockChanged`, and `lockCompared` is false when the manifest has no lock. It exits 1 when config differs and 0 when only lock pins differ. `workspace sync --dry-run` prints the same report and always exits 0.
+
+## Restore From Git
+
+`init --from` takes a git address, `owner/repo` on GitHub, or a folder, and expects the content of a workspace folder in it. It clones the repository into the workspace, so `git pull` works there later, and copies a folder that is not a repository of its own. Private repositories use your own git setup.
+
+It lists every enabled hook and MCP server with the command it runs and asks before it installs anything. `--yes` accepts them, and is required without a terminal. `--dry-run` only prints the list. A workspace that is not empty is never overwritten. `state/`, `backups/` and `manifests/` are left out if the repository has them, because they describe the computer that wrote them.
 
 ## Behavior Notes
 
@@ -161,7 +176,7 @@ Default manifest path: `workspace/skills-sync.manifest.json`
 - `sync`, `detect`, `list agents`, `agents inventory`, and `agents drift` always operate across all managed agents; use `--entities` when you only want a surface-level slice
 - `sync` skips agents that are not installed and says so (`Skipped cursor: not installed (...)`). An agent counts as installed when skills-sync already manages it, or when its home directory (`~/.codex`, `~/.claude`, `~/.cursor`, `~/.copilot`, `~/.gemini`) holds a file the agent wrote. Empty folders, `*.skills-sync-backup-*` files and the empty config shells `unlink` leaves behind do not count. `sync --agents <id>` syncs an agent regardless; after that it is managed and keeps syncing until you run `unlink`. `detect`, `list agents`, `agents inventory` (`installed`, `installReason`) and `agents drift` (`not installed`) use the same rule
 - `sync` builds the new runtime in a folder beside the live one and swaps it in only when it is complete, so a sync that fails, for example because an imported skill was deleted at its source, leaves every agent as it was
-- `workspace/skills-sync.lock.json` is the canonical imported-source lockfile
+- `workspace/skills-sync.lock.json` is the canonical imported-source lockfile. A sync that installs the same content leaves it unchanged, so it can be committed
 - `workspace/skills-sync.manifest.json` is the canonical whole-workspace manifest
 - `--entities` accepts `skills`, `commands`, `hooks`, `mcp`, and `instructions` for partial sync/apply/unlink/drift flows
 - unsupported optional skill capabilities are surfaced as warnings, not fatal import/sync errors

@@ -36,6 +36,8 @@ skills-sync agents drift --dry-run                # confirm each agent matches
 
 `sync` only touches agents you have installed and names the ones it skips; `sync --agents cursor` includes one anyway.
 
+Already set up one agent by hand? `skills-sync profile import-agent claude` copies its skills, commands and MCP servers into your profile, so the others get them too.
+
 Prefer a starting point? `skills-sync init --seed` replaces the local workspace with a starter profile that imports skills from the built-in upstreams and defines a few MCP servers.
 
 ## What it syncs
@@ -61,7 +63,7 @@ Prefer a starting point? `skills-sync init --seed` replaces the local workspace 
 ├── mcp/servers.json         MCP servers
 ├── commands/commands.json   slash commands
 ├── hooks/hooks.json         hooks
-└── instructions/AGENTS.md   global instructions
+└── instructions/*.md        global instructions, AGENTS.md first
         │
         │  skills-sync sync
         ▼
@@ -123,12 +125,16 @@ skills-sync profile set-mcp github --disable
 
 ## Global instructions
 
-Put one file at `packs/<profile>/instructions/AGENTS.md` and `sync` copies it to every agent's global instructions file. The rules are conservative:
+Put your rules in `packs/<profile>/instructions/AGENTS.md` and `sync` copies them to every agent's global instructions file. Other `.md` files in that folder follow it in name order, and a line with only `@style.md` is replaced by that file, so Codex gets them too although it reads one file and follows no includes.
+
+A line that names a file outside the pack, such as `@~/notes/global.md`, stays as it is: Claude Code follows it, the other agents see only the line. `skills-sync profile set-include ~/notes/global.md --enable` sends them the text. The [user guide](docs/user-guide.md#global-instructions) has the details.
+
+The rules are conservative:
 
 - No pack file means nothing is touched.
 - An existing file that skills-sync did not write is backed up before the first managed copy replaces it, and `unlink` restores it.
-- Deleting the pack file releases the managed copies on the next sync.
-- `skills-sync list instructions` shows the source and each agent's target, and `--entities instructions` limits `sync`, `unlink` or `agents drift` to this surface.
+- Deleting the pack files releases the managed copies on the next sync.
+- `skills-sync list instructions` shows the files, their includes, and the size and target for each agent, and `--entities instructions` limits `sync`, `unlink` or `agents drift` to this surface.
 
 ## Commands and hooks
 
@@ -153,6 +159,7 @@ Hooks merge into the `hooks` key of `~/.claude/settings.json`, `~/.codex/hooks.j
 | Compare two profiles | `skills-sync profile diff personal work` |
 | See what a profile contains | `skills-sync profile show`, `skills-sync list skills --detail full` |
 | See what agents have installed | `skills-sync agents inventory`, `skills-sync detect` |
+| Move your setup to another computer | `skills-sync init --from <you>/agent-setup` ([guide](docs/user-guide.md#move-your-setup-to-another-computer)) |
 | Back up or share a whole workspace | `skills-sync workspace export`, `skills-sync workspace diff` (see below) |
 | Remove everything skills-sync installed | `skills-sync unlink` |
 | Check Claude memory against your instructions | `skills-sync doctor --memory` |
@@ -164,7 +171,7 @@ Profile mutations sync automatically. Pass `--no-sync` to batch several changes 
 
 `workspace export` writes the workspace config to one JSON manifest: the default profile, upstreams, and every profile with its pack (sources, MCP servers, commands, hooks, skill files and instructions). Output is deterministic, with sorted keys and identity-sorted lists, so exporting the same config twice gives identical bytes and a backup diff shows only real changes.
 
-The lock (`skills-sync.lock.json`) is machine-local resolution state and is left out by default. Pass `--include-lock` to also export one pin per upstream ref (`upstream`, `ref`, `resolvedRevision`, `sourceIdentity`, `sourceDescriptor`) so pinned imports restore their exact revisions. Timestamps, content hashes and per-agent materialization records are never exported.
+The lock (`skills-sync.lock.json`) is resolution state and is left out by default. Pass `--include-lock` to also export one pin per upstream ref (`upstream`, `ref`, `resolvedRevision`, `sourceIdentity`, `sourceDescriptor`) so pinned imports restore their exact revisions. Timestamps and content hashes are never exported.
 
 ```bash
 skills-sync workspace export --output backup.json                  # config only
@@ -172,6 +179,8 @@ skills-sync workspace export --output backup.json --include-lock   # config and 
 skills-sync workspace diff --input backup.json                     # exit 1 if config differs, 2 if it fails
 skills-sync workspace import --input backup.json --replace && skills-sync sync   # restore
 ```
+
+An import is checked completely before it changes anything. Without `--replace` it only adds, and refuses when a profile or source of the same name exists. An export holds MCP `env` values as they are, and names the servers whose values look like secrets.
 
 A manifest without a lock leaves the local lock untouched, and `sync` rebuilds whatever is missing: floating imports resolve to their ref's current head. `import` warns about each pinned import that has no lock pin, since its exact revision cannot be restored. `workspace diff` reports `Config Changed` and `Lock Changed` separately; a lock-only difference exits 0. Manifests exported with a full lock by older versions still import.
 

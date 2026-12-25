@@ -29,8 +29,10 @@ import { loadEffectiveTargets } from "./config.js";
 import {
   INSTRUCTIONS_BINDING_KIND,
   applyManagedInstructionsFile,
+  describeUnfollowedIncludes,
   readBundleInstructions,
-  removeManagedInstructionsFile
+  removeManagedInstructionsFile,
+  selectInstructionsForAgent
 } from "./instructions.js";
 import { loadImportLock, saveImportLock } from "./import-lock.js";
 import {
@@ -151,6 +153,7 @@ function getInstructionsSpecs(integrations, effectiveTargets, selectedAgents = n
       tool: integration.id,
       kind: INSTRUCTIONS_BINDING_KIND,
       surface: "instructions",
+      agent: integration,
       targetRawPath
     });
   }
@@ -807,17 +810,22 @@ async function installBindings(profileName, options) {
 
     const reboundInstructionTargets = [];
     if (bundleInstructions) {
+      const agentsWithNewText = [];
       for (const spec of instructionsSpecs) {
+        const instructions = selectInstructionsForAgent(bundleInstructions, spec.agent);
         const targetPath = expandTargetPath(spec.targetRawPath, osName);
         const previousBinding =
           previousInstructionBindings.find((binding) => binding.tool === spec.tool && pathsEqual(binding.targetPath, targetPath)) ??
           null;
         const result = await applyManagedInstructionsFile({
-          sourceContent: bundleInstructions.content,
+          sourceContent: instructions.content,
           targetPath,
           previousBinding,
           dryRun
         });
+        if (result.wouldWrite) {
+          agentsWithNewText.push(spec.agent);
+        }
         reboundInstructionTargets.push(targetPath);
         if (result.createdBackupPath) {
           const reason = result.drifted
@@ -829,7 +837,7 @@ async function installBindings(profileName, options) {
         plannedActions.push({
           tool: spec.tool,
           kind: spec.kind,
-          sourcePath: bundleInstructions.sourcePath,
+          sourcePath: instructions.sourcePath,
           targetPath,
           action: result.action,
           ...(result.createdBackupPath ? { backupPath: result.createdBackupPath } : {})
@@ -839,7 +847,7 @@ async function installBindings(profileName, options) {
             tool: spec.tool,
             kind: spec.kind,
             targetPath,
-            sourcePath: bundleInstructions.sourcePath,
+            sourcePath: instructions.sourcePath,
             method: result.method,
             hash: result.hash,
             ...(result.backupPath ? { backupPath: result.backupPath } : {}),
@@ -847,6 +855,10 @@ async function installBindings(profileName, options) {
             managedBy: MANAGED_BY
           });
         }
+      }
+      const unfollowed = describeUnfollowedIncludes(bundleInstructions, agentsWithNewText);
+      if (unfollowed) {
+        info(unfollowed);
       }
     }
 

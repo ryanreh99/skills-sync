@@ -91,6 +91,32 @@ export async function confirmProfileMutation({
   }
 }
 
+/** Asks before `init --from` installs a setup that runs programs or reads files of this computer. */
+export async function confirmSetupInstall() {
+  if (!canPrompt()) {
+    throw new UsageError("Nothing was installed. If you trust what is listed above, run the same command with --yes.");
+  }
+  const isAllowed = await promptForSelect({
+    message: "Install this setup and sync it to your agents?",
+    options: [
+      { value: false, label: "No, change nothing" },
+      { value: true, label: "Yes, allow what is listed" }
+    ]
+  });
+  if (!isAllowed) {
+    throw new CancelledError("Cancelled. Nothing was installed.");
+  }
+}
+
+/** The question `profile import-agent` asks for each kind of item, or null when there is nobody to ask. */
+export async function getImportQuestion() {
+  if (!canPrompt()) {
+    return null;
+  }
+  return ({ title, names, validate }) =>
+    promptForText({ message: `${title} to import (comma separated, 'all', or empty for none)`, placeholder: names, validate });
+}
+
 /** The named profile, or else the default one, or else the answer to a question. Null when there is nobody to ask. */
 async function findProfile(profileName) {
   const known = normalizeOptionalText(profileName) ?? await readDefaultProfile();

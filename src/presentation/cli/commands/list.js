@@ -9,11 +9,12 @@ const {
   cmdListCommands,
   cmdListEverything,
   cmdListHooks,
-  cmdListInstructions,
   cmdListLocalSkills,
   cmdListMcps
 } = lazyFunctions(() => import("../../../infra/internal/inventory.js"));
+const { loadProfileInstructions } = lazyFunctions(() => import("../../../infra/internal/instructions-view.js"));
 const { cmdListUpstreamContent, cmdListUpstreams } = lazyFunctions(() => import("../../../infra/internal/upstreams.js"));
+const { presentInstructions } = lazyFunctions(() => import("../../presenters/instructions-presenter.js"));
 
 export function addListCommands(program) {
   const listCommand = program.command("list").description("List available resources.");
@@ -64,15 +65,12 @@ export function addListCommands(program) {
     });
   listCommand
     .command("instructions")
-    .description("Show the global instructions file (instructions/AGENTS.md) and its per-agent targets.")
+    .description("Show the global instructions (the pack's instructions/*.md), the files they include, and what each agent gets.")
     .option("--profile <name>", "profile name (defaults to active/default profile)")
     .option("--format <format>", "output format: text|json", "text")
-    .action((options) => {
+    .action(async (options) => {
       const format = parseFormatOption(options.format);
-      return cmdListInstructions({
-        profile: options.profile,
-        format
-      });
+      await presentInstructions(await loadProfileInstructions({ profile: options.profile }), { format });
     });
   listCommand
     .command("mcps")

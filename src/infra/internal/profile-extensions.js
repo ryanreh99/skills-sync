@@ -8,8 +8,8 @@ import { buildProfileInventory } from "./inventory.js";
 import { loadEffectiveProfileState } from "./profile-runtime.js";
 import { collectSourcePlanning, loadUpstreamsConfig, setPin } from "./upstreams.js";
 import { compareImportsWithUpstream } from "./upstream-status.js";
-import { LOCAL_OVERRIDES_ROOT, logInfo, writeJsonFile } from "./core.js";
-import { resolvePack, resolveProfile } from "./config.js";
+import { logInfo, writeJsonFile } from "./core.js";
+import { getPackRoot, getProfilePath, resolvePack, resolveProfile } from "./config.js";
 import { getNormalizedSourceDescriptor } from "./source-normalization.js";
 import {
   accent,
@@ -22,6 +22,7 @@ import {
   success,
   warning
 } from "./terminal-ui.js";
+import { assertProfileName } from "../../shared/foreign-input.js";
 
 function normalizeRequiredText(value, label) {
   if (typeof value !== "string" || value.trim().length === 0) {
@@ -542,14 +543,17 @@ export async function cmdProfileDiff({ left, right, format = "text" }) {
 
 export async function cmdProfileClone({ source, target }) {
   const sourceName = normalizeRequiredText(source, "Source profile");
-  const targetName = normalizeRequiredText(target, "Target profile");
+  const targetName = assertProfileName(target);
   const sourceResolved = await resolveProfile(sourceName);
   const sourcePackRoot = await resolvePack(sourceResolved.profile);
-  const targetProfilePath = path.join(LOCAL_OVERRIDES_ROOT, "profiles", `${targetName}.json`);
-  const targetPackRoot = path.join(LOCAL_OVERRIDES_ROOT, "packs", targetName);
+  const targetProfilePath = getProfilePath(targetName);
+  const targetPackRoot = getPackRoot(targetName);
 
   if (await fs.pathExists(targetProfilePath)) {
     throw new Error(`Profile '${targetName}' already exists.`);
+  }
+  if (await fs.pathExists(targetPackRoot)) {
+    throw new Error(`A pack of an earlier profile is still at '${targetPackRoot}'. Move or delete that folder, or use another name.`);
   }
 
   await fs.ensureDir(path.dirname(targetProfilePath));

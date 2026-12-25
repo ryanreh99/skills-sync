@@ -34,7 +34,7 @@ import {
   saveLockfile,
   writeUpstreamsConfig
 } from "./upstreams.js";
-import { normalizeSelectionPath, normalizeSourceInput } from "./source-normalization.js";
+import { normalizeSelectionPath, normalizeSourceInput, suggestLongerRef } from "./source-normalization.js";
 import { UsageError } from "../../shared/errors.js";
 import { cloneStructured, normalizeOptionalText, uniqueSorted } from "../../shared/text.js";
 
@@ -173,7 +173,9 @@ async function resolveRequestedRef({ upstreamDoc, source, provider, root, ref })
   if (requested.provider !== "git" || !requested.defaultRef) {
     return null;
   }
-  await assertRefExists(requested.repo, requested.defaultRef);
+  await assertRefExists(requested.repo, requested.defaultRef, {
+    missingRefHint: suggestLongerRef(source, requested.defaultRef)
+  });
   return requested.defaultRef;
 }
 

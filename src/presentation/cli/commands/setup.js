@@ -1,23 +1,36 @@
 // Commands that create the workspace and carry a profile to the agents and back.
 import { lazyFunctions } from "../lazy.js";
 
+const { runRestoreWorkspaceUseCase } = lazyFunctions(() => import("../../../app/use-cases/setup/restore-workspace-use-case.js"));
 const { cmdUnlink } = lazyFunctions(() => import("../../../infra/internal/bindings.js"));
 const { cmdInit } = lazyFunctions(() => import("../../../infra/internal/init.js"));
+const { presentSetup } = lazyFunctions(() => import("../../presenters/setup-presenter.js"));
+const { confirmSetupInstall } = lazyFunctions(() => import("../prompts.js"));
 const { cmdApplyWithOptionalBuild, cmdBuild, cmdSync } = lazyFunctions(() => import("../shared-actions.js"));
 
 export function addSetupCommands(program) {
   program
     .command("init")
-    .description("Initialize local workspace state (non-destructive). Use --seed to replace with seed content.")
+    .description(
+      "Initialize local workspace state (non-destructive). Use --seed to replace with seed content, or --from to restore a setup from git."
+    )
     .option("--seed", "replace local workspace with bundled seed content")
     .option("--dry-run", "show planned init changes without mutating filesystem")
     .option("--profile <name>", "profile name to scaffold and set as default (default: personal)")
-    .action((options) =>
-      cmdInit({
-        seed: options.seed === true,
-        dryRun: options.dryRun === true,
-        profile: options.profile
-      }));
+    .option("--from <repository>", "restore and sync the workspace that a git repository (url or owner/repo) or a folder holds")
+    .option("--yes", "with --from, accept the hooks and MCP servers of the setup without asking")
+    .action((options) => {
+      const common = { seed: options.seed === true, dryRun: options.dryRun === true, profile: options.profile };
+      return options.from
+        ? runRestoreWorkspaceUseCase({
+            ...common,
+            from: options.from,
+            yes: options.yes === true,
+            showSetup: presentSetup,
+            confirmInstall: confirmSetupInstall
+          })
+        : cmdInit(common);
+    });
 
   program
     .command("sync")

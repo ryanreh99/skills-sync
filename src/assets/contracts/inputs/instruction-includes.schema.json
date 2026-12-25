@@ -1,0 +1,24 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Instruction Includes",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "enabled"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "enabled": {
+      "type": "array",
+      "description": "Files outside the pack whose text goes to agents that do not follow @path lines.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  }
+}

@@ -30,9 +30,13 @@ function maskArgs(args) {
   });
 }
 
+/** Text with the user name and password taken out of every address in it. */
+export function maskUrlCredentials(text) {
+  return String(text).replace(/([a-z][\w+.-]*:\/\/)[^/@\s]+@/gi, `$1${MASK}@`);
+}
+
 function maskUrl(url) {
-  return String(url)
-    .replace(/^([a-z][\w+.-]*:\/\/)[^/@\s]+@/i, `$1${MASK}@`)
+  return maskUrlCredentials(url)
     .replace(/([?&]([^=&#]+)=)([^&#]+)/g, (whole, prefix, name, value) => `${prefix}${maskValue(name, value)}`);
 }
 
@@ -46,4 +50,8 @@ export function maskMcpServerSecrets(server) {
       ? { env: Object.fromEntries(Object.entries(server.env).map(([name, value]) => [name, maskValue(name, value)])) }
       : {})
   };
+}
+
+export function holdsPlainSecret(server) {
+  return JSON.stringify(maskMcpServerSecrets(server)) !== JSON.stringify(server);
 }

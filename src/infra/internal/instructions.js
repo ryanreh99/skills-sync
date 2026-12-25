@@ -1,19 +1,14 @@
-import crypto from "node:crypto";
+// Puts a profile's global instructions into the runtime bundle and into each agent's own file, such as
+// ~/.codex/AGENTS.md or ~/.claude/CLAUDE.md. They are copies, because Windows links need elevation and an
+// agent resolves an `@path` line from the folder of the file it reads.
 import fs from "fs-extra";
 import path from "node:path";
+import { writeFileAtomic } from "./atomic-file.js";
 import { existsOrLink, fileSha256, pathsEqual } from "./core.js";
+import { INSTRUCTIONS_DIR_NAME, INSTRUCTIONS_FILE_NAME, describeContent, readMarkdownLines } from "./instruction-files.js";
 
-/**
- * Global instructions surface.
- *
- * A pack may provide `instructions/AGENTS.md`. When present (and not blank) it is COPIED to each
- * supporting agent's global instruction file (e.g. ~/.codex/AGENTS.md, ~/.claude/CLAUDE.md).
- * Copies (not links) are used because Windows symlinks need elevation and Claude resolves
- * `@imports` relative to the file's own location.
- */
+export { resolveEffectiveInstructions } from "./instruction-files.js";
 
-export const INSTRUCTIONS_DIR_NAME = "instructions";
-export const INSTRUCTIONS_FILE_NAME = "AGENTS.md";
 export const INSTRUCTIONS_BINDING_KIND = "instructions-file";
 export const INSTRUCTIONS_BACKUP_MARKER = ".skills-sync-backup-";
 
@@ -25,67 +20,67 @@ export function getBundleInstructionsPath(runtimeInternalRoot) {
   return path.join(runtimeInternalRoot, "common", INSTRUCTIONS_DIR_NAME, INSTRUCTIONS_FILE_NAME);
 }
 
-function isBlank(content) {
-  return String(content ?? "").trim().length === 0;
+function getExpandedBundlePath(runtimeInternalRoot) {
+  return path.join(runtimeInternalRoot, "common", INSTRUCTIONS_DIR_NAME, "expanded.md");
 }
 
-/**
- * Resolve the effective instructions file for a profile chain. Later packs (children) win.
- * Missing or whitespace-only files are treated as absent, so an empty seed is a no-op.
- *
- * @param {string[]} packRoots ordered base-first
- * @returns {Promise<null | { sourcePath: string, packRoot: string, hash: string, bytes: number }>}
- */
-export async function resolveEffectiveInstructions(packRoots) {
-  const roots = Array.isArray(packRoots) ? packRoots : [packRoots];
-  for (let index = roots.length - 1; index >= 0; index -= 1) {
-    const candidate = getPackInstructionsPath(roots[index]);
-    if (!(await fs.pathExists(candidate))) {
-      continue;
-    }
-    const stats = await fs.stat(candidate);
-    if (!stats.isFile()) {
-      continue;
-    }
-    const content = await fs.readFile(candidate);
-    if (isBlank(content.toString("utf8"))) {
-      continue;
-    }
-    return {
-      sourcePath: candidate,
-      packRoot: roots[index],
-      hash: await fileSha256(candidate),
-      bytes: content.length
-    };
+export function assertInstructionsResolved(instructions) {
+  if (instructions?.problems.length > 0) {
+    throw new Error(`The global instructions have lines that cannot be resolved:\n${instructions.problems.join("\n")}`);
   }
-  return null;
+}
+
+/** The text one agent gets: the kept `@path` lines if it follows them, or the enabled files in their place. */
+export function selectInstructionsForAgent(instructions, agent) {
+  return agent?.instructionsFollowsIncludes ? instructions : instructions.expanded;
 }
 
 /**
- * Copy the effective instructions file into the runtime bundle. Removes any stale bundle copy when
- * the profile has no instructions.
+ * Writes the assembled instructions into the runtime bundle: AGENTS.md for the agents that follow `@path`
+ * lines, and expanded.md for the others when their text differs.
  */
 export async function materializeBundleInstructions(effectiveInstructions, runtimeInternalRoot) {
+  assertInstructionsResolved(effectiveInstructions);
   const bundlePath = getBundleInstructionsPath(runtimeInternalRoot);
+  const expandedPath = getExpandedBundlePath(runtimeInternalRoot);
+  await fs.remove(expandedPath);
   if (!effectiveInstructions) {
     await fs.remove(bundlePath);
     return null;
   }
-  await fs.ensureDir(path.dirname(bundlePath));
-  await fs.copyFile(effectiveInstructions.sourcePath, bundlePath);
+  await fs.outputFile(bundlePath, effectiveInstructions.content);
+  if (effectiveInstructions.expanded.hash !== effectiveInstructions.hash) {
+    await fs.outputFile(expandedPath, effectiveInstructions.expanded.content);
+  }
   return bundlePath;
 }
 
+async function readBundleFile(sourcePath) {
+  if (!(await fs.pathExists(sourcePath))) {
+    return null;
+  }
+  const content = await fs.readFile(sourcePath);
+  return content.toString("utf8").trim() === "" ? null : { sourcePath, ...describeContent(content) };
+}
+
 export async function readBundleInstructions(runtimeInternalRoot) {
-  const bundlePath = getBundleInstructionsPath(runtimeInternalRoot);
-  if (!(await fs.pathExists(bundlePath))) {
+  const kept = await readBundleFile(getBundleInstructionsPath(runtimeInternalRoot));
+  return kept && { ...kept, expanded: (await readBundleFile(getExpandedBundlePath(runtimeInternalRoot))) ?? kept };
+}
+
+/** Tells which agents get an `@path` line that they do not follow, or null when there is none. */
+export function describeUnfollowedIncludes(instructions, agents) {
+  if (instructions.problems?.length > 0) {
+    return null; // The lines at fault are reported on their own.
+  }
+  const others = agents.filter((agent) => !agent.instructionsFollowsIncludes).map((agent) => agent.id);
+  const paths = [...readMarkdownLines(instructions.expanded.content.toString("utf8"))].flatMap(({ include }) => include ?? []);
+  if (others.length === 0 || paths.length === 0) {
     return null;
   }
-  const content = await fs.readFile(bundlePath);
-  if (isBlank(content.toString("utf8"))) {
-    return null;
-  }
-  return { sourcePath: bundlePath, content, hash: await fileSha256(bundlePath) };
+  const lines = [...new Set(paths)].map((item) => `@${item}`).join(", ");
+  return `Not followed by ${others.join(", ")}: ${lines}. They get the line, not the file. ` +
+    "To send them the text, run: skills-sync profile set-include <path> --enable";
 }
 
 function formatBackupTimestamp(date = new Date()) {
@@ -126,13 +121,12 @@ async function readTargetState(targetPath) {
 }
 
 async function writeTargetFile(targetPath, content) {
-  await fs.ensureDir(path.dirname(targetPath));
   // Remove a link first so we never write through a symlink into someone else's file.
   const stats = await fs.lstat(targetPath).catch(() => null);
   if (stats?.isSymbolicLink()) {
     await fs.remove(targetPath);
   }
-  await fs.writeFile(targetPath, content);
+  await writeFileAtomic(targetPath, content);
 }
 
 /**
@@ -164,7 +158,7 @@ export async function applyManagedInstructionsFile({
   now = new Date()
 }) {
   const content = Buffer.isBuffer(sourceContent) ? sourceContent : Buffer.from(String(sourceContent ?? ""), "utf8");
-  const hash = sha256Buffer(content);
+  const { hash } = describeContent(content);
   const target = await readTargetState(targetPath);
   const managed = Boolean(
     previousBinding &&
@@ -228,10 +222,6 @@ export async function applyManagedInstructionsFile({
   return result;
 }
 
-function sha256Buffer(buffer) {
-  return crypto.createHash("sha256").update(buffer).digest("hex");
-}
-
 /**
  * Inspect a managed instructions binding against the filesystem.
  * @returns {Promise<"in-sync" | "missing" | "drifted">}
@@ -260,7 +250,7 @@ export async function removeManagedInstructionsFile(binding, options = {}) {
   if (status === "drifted") {
     throw new Error(
       "Managed instructions file was edited after sync; leaving it in place. " +
-        "Copy your edits into the pack's instructions/AGENTS.md, then re-run sync or remove the file manually."
+        "Copy your edits into the pack's instructions/ folder, then re-run sync or remove the file manually."
     );
   }
 

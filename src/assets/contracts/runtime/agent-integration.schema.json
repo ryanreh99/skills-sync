@@ -276,6 +276,10 @@
             "markdown-file"
           ]
         },
+        "followsIncludes": {
+          "type": "boolean",
+          "description": "The agent reads the file that a line `@/full/path.md` in its global file names, wherever that file is."
+        },
         "supportVersion": {
           "type": "integer",
           "minimum": 1

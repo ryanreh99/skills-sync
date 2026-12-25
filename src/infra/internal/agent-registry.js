@@ -1,4 +1,5 @@
 import { loadAgentIntegrations, normalizeMcpSupport } from "./agent-integrations.js";
+import { UsageError } from "../../shared/errors.js";
 
 function sortBooleanFlags(flags) {
   const normalized = {};
@@ -130,7 +131,7 @@ export async function parseAgentFilterOption(rawAgents) {
   const requested = new Set();
   for (const token of tokens) {
     if (!known.has(token)) {
-      throw new Error(`Unknown agent '${token}'. Valid values: ${registry.map((entry) => entry.id).join(", ")}.`);
+      throw new UsageError(`Unknown agent '${token}'. Valid values: ${registry.map((entry) => entry.id).join(", ")}.`);
     }
     requested.add(token);
   }

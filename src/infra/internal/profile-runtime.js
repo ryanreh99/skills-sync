@@ -1,6 +1,3 @@
-import fs from "fs-extra";
-import path from "node:path";
-import { SCHEMAS, assertJsonFileMatchesSchema } from "./core.js";
 import { loadPackSources, normalizeMcpManifest, resolvePack, resolveProfileChain } from "./config.js";
 import {
   loadCommandsManifest,
@@ -9,6 +6,7 @@ import {
   mergeHooksDocuments
 } from "./profile-entities.js";
 import { resolveEffectiveInstructions } from "./instructions.js";
+import { readPackPart } from "./pack-files.js";
 import { loadSkillSettings, mergeSkillSettings } from "./skill-settings.js";
 
 function uniqueByKey(items, keyFn) {
@@ -63,14 +61,6 @@ function mergeSourcesDocuments(documents) {
   };
 }
 
-async function loadMcpForPack(packRoot) {
-  const mcpPath = path.join(packRoot, "mcp", "servers.json");
-  if (!(await fs.pathExists(mcpPath))) {
-    return { servers: {} };
-  }
-  return assertJsonFileMatchesSchema(mcpPath, SCHEMAS.mcpServers);
-}
-
 function mergeMcpDocuments(documents) {
   const merged = { servers: {} };
   for (const document of documents) {
@@ -99,7 +89,7 @@ export async function loadEffectiveProfileState(profileName) {
     });
     const { sources } = await loadPackSources(packRoot);
     sourcesDocs.push(sources);
-    mcpDocs.push(await loadMcpForPack(packRoot));
+    mcpDocs.push(await readPackPart(packRoot, "mcpServers"));
     commandsDocs.push((await loadCommandsManifest(packRoot)).document);
     hooksDocs.push((await loadHooksManifest(packRoot)).document);
     skillSettingsDocs.push(await loadSkillSettings(packRoot));

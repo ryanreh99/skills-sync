@@ -125,7 +125,7 @@ export async function runStateBindingsCheck(report, state) {
         addDoctorWarning(
           report,
           `Managed instructions file drifted (edited since last sync): ${binding.targetPath}. ` +
-            "Move your edits into the pack's instructions/AGENTS.md; the next sync backs up the edited file before replacing it."
+            "Move your edits into the pack's instructions/ folder; the next sync backs up the edited file before replacing it."
         );
       }
       if (binding.backupPath && !(await existsOrLink(binding.backupPath))) {

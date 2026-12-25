@@ -46,7 +46,8 @@ const PLACED_SECTIONS = [
       run("setup-init-default", "init"),
       run("setup-init-seed", "init --seed"),
       run("setup-init-dry-run", "init --dry-run"),
-      run("setup-init-profile", "init --profile <name>")
+      run("setup-init-profile", "init --profile <name>"),
+      run("setup-init-from", "init --from <repository>")
     ]),
     group("setup-sync", "Sync", [
       run("setup-sync-dry-run", "sync --dry-run"),
@@ -131,7 +132,8 @@ const PLACED_SECTIONS = [
       run("profile-command-add", "profile add-command [name] [command]"),
       run("profile-command-remove", "profile remove-command [name] [command]"),
       run("profile-hook-add", "profile add-hook [name] [hook]"),
-      run("profile-hook-remove", "profile remove-hook [name] [hook]")
+      run("profile-hook-remove", "profile remove-hook [name] [hook]"),
+      run("profile-include-set", "profile set-include <path>")
     ])
   ]),
   section("upstreams", "Upstreams", [
@@ -153,7 +155,8 @@ const PLACED_SECTIONS = [
     group("agents-list", "List", [
       run("explore-agents-list", "list agents"),
       run("explore-agents-detect", "detect"),
-      run("explore-agents-inventory", "agents inventory")
+      run("explore-agents-inventory", "agents inventory"),
+      run("profile-agent-import", "profile import-agent <agent>", { find: "adopt share" })
     ]),
     group("agents-drift", "Drift", [
       run("explore-agents-drift", "agents drift --dry-run"),
