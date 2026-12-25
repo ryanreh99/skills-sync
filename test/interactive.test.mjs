@@ -8,7 +8,7 @@ import {
   createShellExplorerTree,
   flattenShellExplorerTree,
   getShellExplorerDefaultExpandedIds
-} from "../src/infra/internal/shell-shared.js";
+} from "../src/presentation/shell/explorer.js";
 
 const repoRoot = process.cwd();
 const cliPath = path.join(repoRoot, "dist", "index.js");

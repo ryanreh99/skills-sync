@@ -1,4 +1,5 @@
 // `list`: what the profiles, the upstreams and the agents hold.
+import { Option } from "commander";
 import { lazyFunctions } from "../lazy.js";
 import { parseDetailOption, parseFormatOption } from "../options.js";
 
@@ -129,7 +130,7 @@ export function addListCommands(program) {
     .option("--ref <ref>", "ref/branch/tag")
     .option("--profile <name>", "profile name to infer upstream/ref defaults")
     .option("--verbose", "include skill titles (slower; reads SKILL.md contents)")
-    .option("--versbose", "alias for --verbose")
+    .addOption(new Option("--versbose", "accepted misspelling of --verbose").hideHelp())
     .option("--format <format>", "output format: text|json", "text")
     .action((options) => {
       const format = parseFormatOption(options.format);

@@ -2,19 +2,16 @@ import blessed from "neo-blessed";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { readDefaultProfile } from "../../infra/internal/config.js";
+import { applyCompletionSuggestion, getCompletionSuggestions } from "./completion.js";
+import { createShellExplorerTree, flattenShellExplorerTree, getShellExplorerDefaultExpandedIds } from "./explorer.js";
 import {
   advanceGuidedFlowSession,
   createGuidedFlowSession,
   retreatGuidedFlowSession
 } from "./shell-guided.js";
 import {
-  applyCompletionSuggestion,
-  createShellExplorerTree,
   createShellHelpLines,
   findShellExplorerShortcutTargetId,
-  flattenShellExplorerTree,
-  getCompletionSuggestions,
-  getShellExplorerDefaultExpandedIds,
   getShellFooterHints,
   getShellPromptText,
   handleShellAlias,
@@ -395,7 +392,7 @@ function createHelpBlock(profile) {
     kind: "help",
     title: "Shell help",
     tone: "foreground",
-    text: createShellHelpLines(profile).join("\n")
+    text: createShellHelpLines(profile, createShellExplorerTree().map((node) => node.label)).join("\n")
   });
 }
 

@@ -42,6 +42,20 @@ const { resolveImportedRemovalGroups, resolveSelectedSkillPaths } = lazyFunction
 export function addProfileCommands(program) {
   const profileCommand = program.command("profile").description("Inspect and modify profile-level skill/MCP/upstream configuration.");
   profileCommand
+    .command("show [name]")
+    .description("Show skills, commands, hooks, and MCP servers for a profile (defaults to current profile).")
+    .option("--detail <detail>", "detail level: concise|full", "concise")
+    .option("--format <format>", "output format: text|json", "text")
+    .action((name, options) => {
+      const format = parseFormatOption(options.format);
+      const detail = parseDetailOption(options.detail);
+      return cmdShowProfileInventory({
+        profile: name,
+        format,
+        detail
+      });
+    });
+  profileCommand
     .command("inspect [name]")
     .description("Inspect imported skill provenance, freshness, and capability tolerance for a profile.")
     .option("--check", "compare imported skills with their sources and mark the stale ones")
@@ -82,20 +96,6 @@ export function addProfileCommands(program) {
           apply: options.apply === true
         });
       }
-    });
-  profileCommand
-    .command("show [name]")
-    .description("Show skills, commands, hooks, and MCP servers for a profile (defaults to current profile).")
-    .option("--detail <detail>", "detail level: concise|full", "concise")
-    .option("--format <format>", "output format: text|json", "text")
-    .action((name, options) => {
-      const format = parseFormatOption(options.format);
-      const detail = parseDetailOption(options.detail);
-      return cmdShowProfileInventory({
-        profile: name,
-        format,
-        detail
-      });
     });
   profileCommand
     .command("add-skill [name]")

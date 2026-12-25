@@ -55,7 +55,6 @@ import {
   getCompletionSuggestions,
   handleShellAlias,
   injectProfileIfNeeded,
-  resolveShortcutCommands,
   setCommandInput,
   shouldHandoffShellCommand,
   tokenizeCommandLine
@@ -1326,19 +1325,18 @@ test("fetchRefAndResolveCommit falls back from missing main to master only when 
   }
 });
 
-test("profile shell shortcuts route skill mutations through interactive selection", () => {
-  const profileShortcut = resolveShortcutCommands("profile");
-  assert.equal(Boolean(profileShortcut), true, "profile shortcut config should exist.");
+test("the shell explorer routes skill mutations through interactive selection", () => {
+  const { rows } = flattenShellExplorerTree(createShellExplorerTree(), { filter: "-skill" });
 
   assert.equal(
-    profileShortcut.commands.some((item) => item.value === "profile add-skill --interactive"),
+    rows.some((row) => row.command === "profile add-skill --interactive"),
     true,
-    "profile add-skill shortcut should opt into interactive skill selection."
+    "profile add-skill should opt into interactive skill selection."
   );
   assert.equal(
-    profileShortcut.commands.some((item) => item.value === "profile remove-skill "),
+    rows.some((row) => row.command === "profile remove-skill "),
     true,
-    "profile remove-skill shortcut should offer the prefilled removal flow."
+    "profile remove-skill should offer the prefilled removal flow."
   );
 });
 

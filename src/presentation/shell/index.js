@@ -5,26 +5,9 @@ import { cmdShellTui, supportsShellTui } from "./shell-tui.js";
 export const SHELL_TUI_REQUIREMENTS_MESSAGE =
   "Interactive shell requires a TTY terminal of at least 80x18. Use normal CLI commands in non-interactive mode.";
 
-export {
-  applyCompletionSuggestion,
-  createCompleter,
-  createShellExplorerTree,
-  createShellHelpLines,
-  createShellShortcutSections,
-  findShellExplorerShortcutTargetId,
-  flattenShellExplorerTree,
-  flattenShellShortcutSections,
-  getCompletionSuggestions,
-  getShellExplorerDefaultExpandedIds,
-  getShellFooterHints,
-  getShellPromptText,
-  handleShellAlias,
-  injectProfileIfNeeded,
-  isShellShortcut,
-  normalizeRootToken,
-  resolveShortcutCommands,
-  tokenizeCommandLine
-} from "./shell-shared.js";
+export { getCompletionSuggestions } from "./completion.js";
+export { createShellExplorerTree, flattenShellExplorerTree, getShellExplorerDefaultExpandedIds } from "./explorer.js";
+export { handleShellAlias, injectProfileIfNeeded, tokenizeCommandLine } from "./shell-shared.js";
 export {
   buildShellTranscriptLineMap,
   clearShellEntryState,

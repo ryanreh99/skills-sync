@@ -1,4 +1,5 @@
 // `search`: finds skills by words, among installed ones and in the upstreams.
+import { Option } from "commander";
 import { lazyFunctions } from "../lazy.js";
 import { parseFormatOption } from "../options.js";
 
@@ -18,7 +19,7 @@ export function addSearchCommands(program) {
     .option("--profile <name>", "profile name to infer upstream/ref defaults")
     .option("--scope <scope>", "search scope: installed|discoverable|all", "discoverable")
     .option("--verbose", "include title metadata and title matching (slower)")
-    .option("--versbose", "alias for --verbose")
+    .addOption(new Option("--versbose", "accepted misspelling of --verbose").hideHelp())
     .option("--format <format>", "output format: text|json", "text")
     .action((options) => {
       const format = parseFormatOption(options.format);
