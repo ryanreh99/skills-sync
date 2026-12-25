@@ -24,12 +24,11 @@ import { readPackPart } from "./pack-files.js";
 import { warnAboutPlainSecrets } from "./exposed-values.js";
 import { normalizeHooksDocument } from "./profile-entities.js";
 import { loadEffectiveProfileState } from "./profile-runtime.js";
-import { canPrompt, promptForSelect } from "./prompt-adapter.js";
 import { commitStagedDirectory, discardStagedDirectory, prepareStagedDirectory } from "./runtime-swap.js";
 import { findLinkLeaving } from "./skill-capabilities.js";
 import { normalizeSourceInput } from "./source-normalization.js";
-import { renderTable } from "./terminal-ui.js";
 import { loadUpstreamsConfig, parseUpstreamsDocument } from "./upstreams.js";
+import { UsageError } from "../../shared/errors.js";
 import { assertProfileName, printable } from "../../shared/foreign-input.js";
 import { maskMcpServerSecrets, maskUrlCredentials } from "../../shared/mask-mcp-server.js";
 
@@ -44,7 +43,7 @@ async function locateSource(from) {
     return { repo: source.repo };
   }
   if (!(await fs.stat(source.path)).isDirectory()) {
-    throw new Error(`'${source.path}' is a file. To read an exported manifest, run: skills-sync workspace import --input "${source.path}"`);
+    throw new UsageError(`'${source.path}' is a file. To read an exported manifest, run: skills-sync workspace import --input "${source.path}"`);
   }
   const gitFolder = await runGit(["rev-parse", "--git-dir"], { cwd: source.path, allowFailure: true });
   return gitFolder === ".git" || gitFolder === "." ? { repo: source.path } : { folder: source.path };
@@ -131,7 +130,7 @@ async function readSetup(root) {
 
   const profiles = [];
   for (const file of profileFiles) {
-    const name = assertProfileName(file.slice(0, -".json".length));
+    const name = assertProfileName(file.slice(0, -".json".length), Error);
     const document = await assertJsonFileMatchesSchema(getProfilePath(name, root), SCHEMAS.profile);
     const packRoot = getPackRoot(getPackName(document), root);
     if (!(await fs.pathExists(packRoot))) {
@@ -170,65 +169,48 @@ function describeProgram(program) {
   return printable([...settings, command, ...[args].flat().map(quote)].join(" "));
 }
 
-/** Prints what the setup holds. Returns whether it runs a program, connects to a server or reads files outside it. */
-function showSetup(profiles, title) {
+/**
+ * What the user has to know about a setup: how much it holds, and in `runs`, `servers` and `reads` what it starts,
+ * connects to and reads on this computer.
+ */
+function describeSetup(profiles) {
   const total = (key) => profiles.reduce((count, profile) => count + Number(profile[key]), 0);
-  const counted = (count, noun) => `${count} ${noun}${count === 1 ? "" : "s"}`;
-  logInfo(
-    `${title}: ${counted(profiles.length, "profile")}, ${counted(total("skills"), "own skill")}, ` +
-      `${counted(total("importedSkills"), "imported skill")}, ${counted(total("commands"), "command")}, ` +
-      `instructions in ${counted(total("hasInstructions"), "profile")}.`
-  );
-
   const isOn = (entry) => entry.enabled !== false;
-  const hooks = profiles.flatMap(({ name, hooks: entries }) =>
-    entries.filter(isOn).map((hook) => [printable(name), printable(hook.name), printable(hook.event), describeProgram(hook.action.payload)])
-  );
-  const servers = profiles.flatMap(({ name, mcpServers }) =>
-    Object.entries(mcpServers.servers)
-      .filter(([, server]) => isOn(server))
-      .map(([serverName, server]) => [printable(name), printable(serverName), describeProgram(server)])
-  );
-  if (hooks.length > 0) {
-    process.stdout.write(`\nHooks run these commands on this computer:\n${renderTable(["Profile", "Hook", "Event", "Runs"], hooks)}\n`);
-  }
-  if (servers.length > 0) {
-    process.stdout.write(`\nAgents start or connect to these MCP servers:\n${renderTable(["Profile", "Server", "Runs"], servers)}\n`);
-  }
-  const outsideFiles = profiles.flatMap(({ name, outsideFiles: files }) => files.map((file) => [printable(name), printable(file)]));
-  if (outsideFiles.length > 0) {
-    process.stdout.write(`\nAgents read these files of this computer as instructions:\n${renderTable(["Profile", "File"], outsideFiles)}\n`);
-  }
-  const needsConsent = hooks.length + servers.length + outsideFiles.length > 0;
-  if (needsConsent) {
-    process.stdout.write("\n");
-  }
-  return needsConsent;
+  return {
+    counts: {
+      profiles: profiles.length,
+      skills: total("skills"),
+      importedSkills: total("importedSkills"),
+      commands: total("commands"),
+      withInstructions: total("hasInstructions")
+    },
+    runs: profiles.flatMap(({ name, hooks }) =>
+      hooks.filter(isOn).map((hook) => ({
+        profile: printable(name),
+        hook: printable(hook.name),
+        event: printable(hook.event),
+        program: describeProgram(hook.action.payload)
+      }))
+    ),
+    servers: profiles.flatMap(({ name, mcpServers }) =>
+      Object.entries(mcpServers.servers)
+        .filter(([, server]) => isOn(server))
+        .map(([serverName, server]) => ({ profile: printable(name), server: printable(serverName), program: describeProgram(server) }))
+    ),
+    reads: profiles.flatMap(({ name, outsideFiles }) => outsideFiles.map((file) => ({ profile: printable(name), file: printable(file) })))
+  };
 }
 
 function chooseProfile(requested, { config, profiles }) {
   const names = profiles.map((profile) => profile.name);
   const chosen = requested ?? config.defaultProfile?.trim() ?? (names.length === 1 ? names[0] : null);
   if (!names.includes(chosen)) {
-    throw new Error(
+    throw new UsageError(
       `${chosen ? `The setup has no profile '${printable(chosen)}'` : "The setup does not say which profile to use"}. ` +
         `Add --profile with one of: ${names.join(", ")}.`
     );
   }
   return chosen;
-}
-
-async function askToInstall() {
-  if (!canPrompt()) {
-    throw new Error("Nothing was installed. If you trust what is listed above, run the same command with --yes.");
-  }
-  return promptForSelect({
-    message: "Install this setup and sync it to your agents?",
-    options: [
-      { value: false, label: "No, change nothing" },
-      { value: true, label: "Yes, allow what is listed" }
-    ]
-  });
 }
 
 async function assertLocalSourcesExist(profileName) {
@@ -249,8 +231,11 @@ async function assertLocalSourcesExist(profileName) {
   }
 }
 
-/** Returns the profile to sync, or null when nothing was installed. */
-export async function restoreWorkspace({ from, profile = null, yes = false, dryRun = false }) {
+/**
+ * Returns the profile to sync, or null when nothing was installed. `showSetup` prints what describeSetup found, and
+ * `confirmInstall` asks about it and throws when the answer is no.
+ */
+export async function restoreWorkspace({ from, profile = null, yes = false, dryRun = false, showSetup, confirmInstall }) {
   const source = await locateSource(from);
   await assertWorkspaceIsEmpty(source);
   const staged = await prepareStagedDirectory(LOCAL_OVERRIDES_ROOT);
@@ -263,11 +248,15 @@ export async function restoreWorkspace({ from, profile = null, yes = false, dryR
     const setup = await readSetup(staged);
     config = setup.config;
     chosen = chooseProfile(profile === null ? null : assertProfileName(profile), setup);
-    const needsConsent = showSetup(setup.profiles, `Found in ${place}`);
+    const description = describeSetup(setup.profiles);
+    await showSetup(description, place);
     warnAboutPlainSecrets(Object.fromEntries(setup.profiles.map((item) => [item.name, item.mcpServers])), place);
-    if (dryRun || (needsConsent && !yes && !(await askToInstall()))) {
+    if (dryRun) {
       logInfo("Nothing was installed.");
       return null;
+    }
+    if (!yes && description.runs.length + description.servers.length + description.reads.length > 0) {
+      await confirmInstall();
     }
     await commitStagedDirectory(LOCAL_OVERRIDES_ROOT);
   } finally {

@@ -202,16 +202,16 @@ async function planWorkspaceImport({ upstreams, lock, defaultProfile, profiles }
     await assertObjectMatchesSchema(lock, SCHEMAS.upstreamsLock, "workspace manifest, lock");
   }
   if (defaultProfile) {
-    assertProfileName(defaultProfile);
+    assertProfileName(defaultProfile, Error);
   }
 
   const planned = new Map();
   for (const { profile, pack } of profiles) {
-    const name = assertProfileName(profile.name);
+    const name = assertProfileName(profile.name, Error);
     const label = `Profile '${name}'`;
     await assertObjectMatchesSchema(profile, SCHEMAS.profile, label);
     if (profile.extends) {
-      assertProfileName(profile.extends);
+      assertProfileName(profile.extends, Error);
     }
     if (planned.has(collisionKey(name))) {
       throw new Error(`The manifest has two profiles for the file '${name}.json'. Rename one of them.`);

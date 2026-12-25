@@ -43,6 +43,7 @@ import {
   writeUpstreamsConfig
 } from "./upstreams.js";
 import { normalizeSelectionPath, normalizeSourceInput, suggestLongerRef } from "./source-normalization.js";
+import { UsageError } from "../../shared/errors.js";
 import { listPlainSecrets } from "../../shared/mask-mcp-server.js";
 import { cloneStructured, normalizeOptionalText, uniqueSorted } from "../../shared/text.js";
 
@@ -202,7 +203,7 @@ async function discoverPathsIfRequested({ upstreamDoc, ref, all = false, skillPa
     return normalizedPaths;
   }
   if (all !== true) {
-    throw new Error("At least one --path is required unless --all is used.");
+    throw new UsageError("At least one --path is required unless --all is used.");
   }
 
   const provider = getProvider(upstreamDoc.provider);
@@ -402,7 +403,7 @@ export async function cmdProfileRemoveSkill({
   ].map((rawPath) => normalizeSelectionPath(rawPath, "Skill path")));
 
   if (paths.length === 0) {
-    throw new Error("At least one --path is required.");
+    throw new UsageError("At least one --path is required.");
   }
 
   const { profile: profileDoc } = await resolveProfile(profileName);
@@ -518,11 +519,11 @@ function parseMcpHeaders(rawHeaders) {
   for (const text of rawHeaders ?? []) {
     const match = String(text).match(/^\s*([!#$%&'*+.^_`|~0-9A-Za-z-]+)\s*:\s*(.*?)\s*$/);
     if (!match) {
-      throw new Error("A header must be in the form 'Name: value', such as --header 'Authorization: Bearer ${GH_TOKEN}'.");
+      throw new UsageError("A header must be in the form 'Name: value', such as --header 'Authorization: Bearer ${GH_TOKEN}'.");
     }
     const [, name, value] = match;
     if (value.length === 0 || /^(?:Bearer|Basic|Token)$/i.test(value)) {
-      throw new Error(`Header '${name}' has no value. ${QUOTE_HINT}`);
+      throw new UsageError(`Header '${name}' has no value. ${QUOTE_HINT}`);
     }
     headers[name] = value;
   }
@@ -805,10 +806,10 @@ export async function cmdProfileAddMcp({ profile, name, command, url, args, env,
   const serverTransport = normalizeMcpTransport(transport);
 
   if ((serverCommand ? 1 : 0) + (serverUrl ? 1 : 0) !== 1) {
-    throw new Error("Provide exactly one of --command or --url for profile add-mcp.");
+    throw new UsageError("Provide exactly one of --command or --url for profile add-mcp.");
   }
   if (transport && !serverTransport) {
-    throw new Error("Invalid MCP transport. Use stdio, http, or sse.");
+    throw new UsageError("Invalid MCP transport. Use stdio, http, or sse.");
   }
 
   const serverArgs = normalizeMcpArgs(args);
@@ -816,19 +817,19 @@ export async function cmdProfileAddMcp({ profile, name, command, url, args, env,
   const serverHeaders = parseMcpHeaders(headers);
 
   if (serverUrl && serverArgs.length > 0) {
-    throw new Error("--args cannot be used with --url.");
+    throw new UsageError("--args cannot be used with --url.");
   }
   if (serverUrl && Object.keys(serverEnv).length > 0) {
-    throw new Error("--env cannot be used with --url. Use --header 'Name: value' for a server with an address.");
+    throw new UsageError("--env cannot be used with --url. Use --header 'Name: value' for a server with an address.");
   }
   if (serverCommand && Object.keys(serverHeaders).length > 0) {
-    throw new Error("--header cannot be used with --command. Use --env KEY=VALUE for a server that is started.");
+    throw new UsageError("--header cannot be used with --command. Use --env KEY=VALUE for a server that is started.");
   }
   if (serverUrl && serverTransport === "stdio") {
-    throw new Error("--transport stdio cannot be used with --url.");
+    throw new UsageError("--transport stdio cannot be used with --url.");
   }
   if (serverCommand && serverTransport && serverTransport !== "stdio") {
-    throw new Error("--transport http/sse can only be used with --url.");
+    throw new UsageError("--transport http/sse can only be used with --url.");
   }
 
   const { mcpPath, document } = await loadMcpServersForProfile(profileName);

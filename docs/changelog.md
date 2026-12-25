@@ -16,6 +16,8 @@ Features
 - `init --from <repository>` sets up another computer from a workspace that you pushed to git. It lists the commands that hooks and MCP servers run, and the files outside the setup that its instructions name, and asks before it installs them
 - `init` writes a `.gitignore` for the workspace, and `init`, `sync` and exports name MCP servers whose values look like plain secrets before those leave the computer
 - Exports and imports carry every `.md` file below a pack's `instructions/` folder
+- With `--format json`, a failure prints `{"error": {"code", "message"}}` on stdout, and `doctor` prints JSON
+- The interactive shell completes every command and option, and its Explorer offers commands, hooks, `set-skill` and `set-mcp`
 
 Changes
 - `workspace import` and `profile import` without `--replace` only add, and refuse when something of the same name exists. They used to replace the list of sources first
@@ -25,10 +27,11 @@ Changes
 - Skills and commands are installed one by one into the agent's real folder instead of replacing the folder with one link. The first sync converts existing installs and moves skills and commands you created there back as real files
 - `sync` works when an agent already has its own skills or commands. One with the same name as the profile's stays, and is reported
 - `sync` stops, with the file and line, when a line `@file.md` in the instructions names a file the pack does not have. For a file in the agent's own folder write the full path, such as `@~/.claude/extra.md`. Every `.md` file in the `instructions/` folder is used, not only `AGENTS.md`
-- An unknown option is named in the error, a mistyped command gets a suggestion, and an unknown upstream lists the registered ones
 - Agents share one copy of a skill, and get their own only when something in it has to differ. On a profile with one large skill the generated folder went from 403 MB to 28 MB, and a `sync` takes about a third of the time
-- Commands start faster, and `agents drift` no longer copies every skill to compare it
+- Commands start faster, because each one loads only the code it uses, and `agents drift` no longer copies every skill to compare it
 - Agent settings are written in one step, so a running agent never reads half a file
+- Exit code 1 now only means that a command found something, such as drift or a failed check. A command that fails exits 2; it used to exit 1 as well, so a script that tests for 1 to catch failures needs 2
+- An unknown option is named in the error, a mistyped command or option gets a suggestion, and an unknown upstream lists the registered ones
 - `doctor` shows real paths, and fails when a built profile has no record of its installed links
 - Values that look like secrets are masked in `profile show`, `list mcps` and `agents inventory`
 

@@ -43,7 +43,7 @@ export function getPackName(profile) {
         `Move the pack to workspace/packs/<name> and set packPath to that in the profile's file.`
     );
   }
-  return assertProfileName(match[1]);
+  return assertProfileName(match[1], Error);
 }
 
 /** The files of a new profile as `{ path, value }`. */

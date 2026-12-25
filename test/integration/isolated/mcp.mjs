@@ -244,14 +244,14 @@ async function runReferenceChecks() {
 async function runHeaderInputChecks() {
   await withHome("header", async ({ home, cli, profileServers }) => {
     const add = (args, status = 0) => cli(["profile", "add-mcp", "api", ...args, "--no-sync"], status);
-    const lost = add(["--url", GITHUB, "--header", "Authorization: Bearer "], 1);
+    const lost = add(["--url", GITHUB, "--header", "Authorization: Bearer "], 2);
     assert.match(
       lost.stderr,
       /'Authorization' has no value\. .*single quotes/,
       "a reference the shell swallowed should be explained."
     );
-    assert.match(add(["--url", GITHUB, "--header", "Bearer abc"], 1).stderr, /in the form 'Name: value'/);
-    assert.match(add(["--command", "node", "--header", "A: b"], 1).stderr, /Use --env KEY=VALUE/);
+    assert.match(add(["--url", GITHUB, "--header", "Bearer abc"], 2).stderr, /in the form 'Name: value'/);
+    assert.match(add(["--command", "node", "--header", "A: b"], 2).stderr, /Use --env KEY=VALUE/);
     assert.match(add(["--command", "node", "--env", "TOKEN="]).stderr, /TOKEN was stored empty/);
 
     const plain = add(["--url", GITHUB, "--header", "Authorization: Bearer hunter2"]);

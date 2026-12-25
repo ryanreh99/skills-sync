@@ -88,9 +88,9 @@ async function runImportChecks() {
       assert.match(started, hint, "init should end with the hint.");
 
       const before = await snapshot(home);
-      const refused = cli(["profile", "import-agent", "claude"], 1);
+      const refused = cli(["profile", "import-agent", "claude"], 2);
       assert.match(refused.stderr, /--skills "notes" --commands "git:commit" --mcp "github", or with --all/);
-      assert.match(cli(["profile", "import-agent", "claude", "--skills", "nope"], 1).stderr, /skill 'nope' .*It can import: notes\./);
+      assert.match(cli(["profile", "import-agent", "claude", "--skills", "nope"], 2).stderr, /skill 'nope' .*It can import: notes\./);
       const planned = cli(["profile", "import-agent", "claude", "--dry-run"]);
       assert.match(planned.stdout, /1 skill: notes[\s\S]*1 command: git:commit[\s\S]*1 MCP server: github/);
       assert.doesNotMatch(planned.stdout + planned.stderr, /ghp_/, "a secret should be named, not printed.");
@@ -189,7 +189,7 @@ async function runLeftAloneChecks() {
       assert.match(listing, /command 'deploy': it uses allowed-tools/);
       assert.match(listing, /command 'hinted': it has an argument-hint, but no \$ARGUMENTS/);
       assert.match(listing, /command 'My Command': .*my-command\.md\. Rename the file/);
-      const refused = cli(["profile", "import-agent", "claude", "--commands", "deploy"], 1).stderr;
+      const refused = cli(["profile", "import-agent", "claude", "--commands", "deploy"], 2).stderr;
       assert.match(refused, /'deploy' from claude: it uses allowed-tools/);
 
       // A command folder that keeps one file of the user's keeps them all, because sync links whole folders.
@@ -232,7 +232,7 @@ async function runUndoChecks() {
       });
       const before = await look();
 
-      const failed = cli(["profile", "import-agent", "claude", "--all"], 1);
+      const failed = cli(["profile", "import-agent", "claude", "--all"], 2);
       assert.match(failed.stderr, /The import was undone[\s\S]*ERROR: Skill 'first' was not found/);
       assert.deepEqual(await look(), before);
       assert.deepEqual(await fs.readdir(backups), [], "no empty backup folder should be left.");
@@ -294,7 +294,7 @@ async function runBranchAddressChecks() {
     cli(["init"]);
 
     const address = "https://github.com/owner/repo/tree";
-    const wrong = cli(["profile", "add-skill", "--source", `${address}/gone/y/skills/foo`, "--path", "."], 1, served);
+    const wrong = cli(["profile", "add-skill", "--source", `${address}/gone/y/skills/foo`, "--path", "."], 2, served);
     assert.match(wrong.stderr, /Ref 'gone' was not found .*pass the branch with --ref and the folder with --root or --path/);
     cli(["profile", "add-skill", "--source", `${address}/feature/x/skills/foo`, "--all"], 0, served);
     const { upstreams } = await readJson(at(".skills-sync", "workspace", "upstreams.json"));

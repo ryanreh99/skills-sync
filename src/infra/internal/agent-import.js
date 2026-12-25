@@ -5,11 +5,12 @@
 import fs from "fs-extra";
 import path from "node:path";
 import { checkSkill } from "../../domain/doctor/skill-health.js";
+import { UsageError } from "../../shared/errors.js";
 import { normalizeOptionalText } from "../../shared/text.js";
 import { adoptMcpServersIntoProfile } from "./agents.js";
 import { detectInstalledAgents } from "./agent-detection.js";
 import { loadAgentIntegrations } from "./agent-integrations.js";
-import { ITEM_KINDS, findOwnItems, loadManagedBindings } from "./agent-own-items.js";
+import { ITEM_KINDS, findOwnItems, groupByKind, loadManagedBindings } from "./agent-own-items.js";
 import { parseAgentFilterOption } from "./agent-registry.js";
 import { writeFileAtomic } from "./atomic-file.js";
 import { findAgentSyntax } from "./command-files.js";
@@ -28,11 +29,10 @@ import {
 } from "./core.js";
 import { hashPathContent, isGitMetadata } from "./digest.js";
 import { loadCommandsManifest, normalizeCommandsDocument } from "./profile-entities.js";
-import { canPrompt, promptForText } from "./prompt-adapter.js";
 import { isBusyError, withRetries } from "./runtime-swap.js";
 import { SYNC_WARNING_CODES } from "./skill-health-report.js";
 import { isManualOnlyMarkdown } from "./skill-invocation.js";
-import { renderSection, renderSimpleList } from "./terminal-ui.js";
+import { renderSimpleList } from "./terminal-ui.js";
 
 const MOVE_ATTEMPTS = 4; // Windows refuses to move a folder for a moment while an agent reads it.
 
@@ -42,32 +42,8 @@ function countOf(count, noun) {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
-/** Each kind that occurs among the items, with its share of them. */
-function groupByKind(items) {
-  return ITEM_KINDS.map((kind) => ({ ...kind, items: items.filter((item) => item.kind === kind.id) })).filter(
-    (kind) => kind.items.length > 0
-  );
-}
-
 function describeByKind(items) {
   return groupByKind(items).map((kind) => `${countOf(kind.items.length, kind.noun)}: ${listNames(kind.items)}`);
-}
-
-function describeSecrets(item) {
-  return item.secrets?.length > 0 ? ` (holds a plain secret: ${item.secrets.join(", ")})` : "";
-}
-
-function printFound(found, profileName) {
-  const sections = groupByKind(found.items).map((kind) => [kind.title, kind.items.map((item) => `${item.name}${describeSecrets(item)}`)]);
-  if (found.left.length > 0) {
-    const lines = groupByKind(found.left).flatMap((kind) => kind.items.map((item) => `${kind.noun} '${item.name}': ${item.reason}.`));
-    sections.push(["Left alone", lines]);
-  }
-  process.stdout.write(`In ${found.agent.name}, outside profile '${profileName}':\n`);
-  for (const [title, lines] of sections) {
-    process.stdout.write(`\n${renderSection(title, { count: lines.length, stream: process.stdout })}\n${renderSimpleList(lines)}\n`);
-  }
-  process.stdout.write("\n");
 }
 
 // Folder and file names can hold spaces, so only a comma separates them.
@@ -85,21 +61,21 @@ function pickNamed(found, kind, names) {
       return item;
     }
     const reason = found.left.find((left) => left.kind === kind.id && left.name === wanted)?.reason;
-    throw new Error(
+    throw new UsageError(
       `Cannot import ${kind.noun} '${name}' from ${found.agent.id}: ${reason ?? "it has none with that name"}. ` +
         `It can import: ${available.length > 0 ? listNames(available) : "none"}.`
     );
   });
 }
 
-async function promptForItems(found) {
+async function askForItems(found, askForNames) {
   const chosen = [];
   for (const kind of groupByKind(found.items)) {
     const wantsAll = (answer) => String(answer ?? "").trim().toLowerCase() === "all";
     const read = (answer) => (wantsAll(answer) ? kind.items : pickNamed(found, kind, splitNames(answer)));
-    const answer = await promptForText({
-      message: `${kind.title} to import (comma separated, 'all', or empty for none)`,
-      placeholder: listNames(kind.items),
+    const answer = await askForNames({
+      title: kind.title,
+      names: listNames(kind.items),
       validate: (value) => {
         try {
           read(value);
@@ -114,10 +90,10 @@ async function promptForItems(found) {
   return chosen;
 }
 
-async function selectItems(found, { names, all, dryRun }) {
+async function selectItems(found, { names, all, dryRun, askForNames }) {
   const requested = ITEM_KINDS.filter((kind) => names[kind.option]);
   if (all && requested.length > 0) {
-    throw new Error("Use either --all or names, not both.");
+    throw new UsageError("Use either --all or names, not both.");
   }
   if (requested.length > 0) {
     return requested.flatMap((kind) => pickNamed(found, kind, splitNames(names[kind.option])));
@@ -125,11 +101,11 @@ async function selectItems(found, { names, all, dryRun }) {
   if (all || dryRun || found.items.length === 0) {
     return found.items;
   }
-  if (canPrompt()) {
-    return promptForItems(found);
+  if (askForNames) {
+    return askForItems(found, askForNames);
   }
   const flags = groupByKind(found.items).map((kind) => `--${kind.option} "${listNames(kind.items).replaceAll(", ", ",")}"`);
-  throw new Error(`Say what to import, with ${flags.join(" ")}, or with --all for everything.`);
+  throw new UsageError(`Say what to import, with ${flags.join(" ")}, or with --all for everything.`);
 }
 
 /**
@@ -414,12 +390,22 @@ async function resolveImportTarget(profileName) {
 
 /**
  * `names` holds the text of --skills, --commands and --mcp. `sync` sends the profile to every installed agent,
- * or to the ones it is given.
+ * or to the ones it is given. `showFound` prints what the agent has, and `askForNames` asks which of one kind to take;
+ * without a terminal it is null.
  */
-export async function cmdProfileImportAgent({ profile, agent, names = {}, all = false, dryRun = false, sync }) {
+export async function cmdProfileImportAgent({
+  profile,
+  agent,
+  names = {},
+  all = false,
+  dryRun = false,
+  sync,
+  showFound,
+  askForNames = null
+}) {
   const agentIds = await parseAgentFilterOption(agent);
   if (agentIds.length !== 1) {
-    throw new Error(`Name one agent to import from. Valid values: ${agentIds.join(", ")}.`);
+    throw new UsageError(`Name one agent to import from. Valid values: ${agentIds.join(", ")}.`);
   }
   const [agentId] = agentIds;
   const packRoot = await resolveImportTarget(profile);
@@ -427,10 +413,10 @@ export async function cmdProfileImportAgent({ profile, agent, names = {}, all = 
   found.problems.forEach((problem) => logWarn(problem));
   const isNamed = Object.values(names).some(Boolean);
   if (!isNamed && found.items.length + found.left.length > 0) {
-    printFound(found, profile);
+    await showFound(found, profile);
   }
 
-  const items = await selectItems(found, { names, all, dryRun });
+  const items = await selectItems(found, { names, all, dryRun, askForNames });
   if (items.length === 0) {
     logInfo(
       found.items.length === 0

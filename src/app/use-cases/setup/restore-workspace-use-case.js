@@ -1,10 +1,11 @@
 import { restoreWorkspace } from "../../../infra/internal/workspace-restore.js";
+import { UsageError } from "../../../shared/errors.js";
 import { runSyncProfileUseCase } from "../runtime/sync-profile-use-case.js";
 
-/** `init --from`: installs a setup from a repository or folder, then syncs it to the agents of this computer. */
+/** `init --from`: installs a setup from a repository or folder, then syncs it. See restoreWorkspace for the options. */
 export async function runRestoreWorkspaceUseCase({ seed = false, ...options }) {
   if (seed) {
-    throw new Error("Use either --from or --seed, not both.");
+    throw new UsageError("Use either --from or --seed, not both.");
   }
   const profileName = await restoreWorkspace(options);
   if (!profileName) {

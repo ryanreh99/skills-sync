@@ -36,7 +36,7 @@ async function runMemoryDoctor() {
     if (!text.stdout.includes("Memory Parity")) {
       throw new Error(`doctor --memory text output is missing its heading:\n${text.stdout}`);
     }
-    runCli(["doctor", "--memory", "--format", "yaml"], 1);
+    runCli(["doctor", "--memory", "--format", "yaml"], 2);
   } finally {
     for (const [key, value] of [["CLAUDE_CONFIG_DIR", previous.claude], ["CODEX_HOME", previous.codex]]) {
       if (value === undefined) {

@@ -65,9 +65,9 @@ async function runOutsideFileChecks() {
     }
     assert.doesNotMatch(cli(["sync"]).stdout, /Not followed by/, "a sync that changes no file should not repeat it.");
 
-    const unknown = cli(["profile", "set-include", "~/notes/other.md", "--enable", "--no-sync"], 1);
+    const unknown = cli(["profile", "set-include", "~/notes/other.md", "--enable", "--no-sync"], 2);
     assert.match(unknown.stderr, /other\.md.*Lines that name a file outside the pack: .*global\.md/s);
-    assert.match(cli(["profile", "set-include", "~/notes/global.md"], 1).stderr, /--enable or --disable/);
+    assert.match(cli(["profile", "set-include", "~/notes/global.md"], 2).stderr, /--enable or --disable/);
 
     cli(["profile", "set-include", "~/notes/global.md", "--enable"]);
     const withText = authored.replace(line, "Shared memory.");
@@ -92,7 +92,7 @@ async function runOutsideFileChecks() {
 
     cli(["profile", "set-include", "~/notes/global.md", "--disable"]);
     assert.equal(await received("codex"), authored);
-    assert.match(cli(["profile", "set-include", "~/notes/global.md", "--disable"], 1).stderr, /is not enabled/);
+    assert.match(cli(["profile", "set-include", "~/notes/global.md", "--disable"], 2).stderr, /is not enabled/);
   });
 }
 
@@ -125,7 +125,7 @@ async function runBrokenIncludeChecks() {
     cli(["sync"]);
     await writePart("AGENTS.md", "Better.\n@gone.md\n");
     for (const args of [["sync"], ["sync", "--dry-run"], ["agents", "drift", "--dry-run"]]) {
-      const { stderr } = cli(args, 1);
+      const { stderr } = cli(args, 2);
       assert.ok(stderr.includes(`${path.join(folder, "AGENTS.md")}:2: '@gone.md' does not exist`), stderr);
     }
     assert.equal(await received("codex"), "Good.\n", "a sync that stops should leave the agents' files alone.");
@@ -136,7 +136,7 @@ async function runBrokenIncludeChecks() {
     await writePart("AGENTS.md", "Better.\n@a.md\n");
     await writePart("a.md", "@b.md\n");
     await writePart("b.md", "@a.md\n");
-    assert.match(cli(["sync"], 1).stderr, /b\.md:1: '@a\.md' closes a circle: AGENTS\.md > a\.md > b\.md > a\.md/);
+    assert.match(cli(["sync"], 2).stderr, /b\.md:1: '@a\.md' closes a circle: AGENTS\.md > a\.md > b\.md > a\.md/);
   });
 }
 

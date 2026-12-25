@@ -226,7 +226,7 @@ async function runFailedSyncChecks() {
     const geminiConfig = path.join(home, ".gemini", "settings.json");
     const geminiText = await read(geminiConfig);
     await fs.writeFile(geminiConfig, "{ not json", "utf8");
-    const failed = cli(["sync"], 1);
+    const failed = cli(["sync"], 2);
     assert.match(failed.stderr, /settings\.json/, "the file that stopped the sync should be named.");
     assert.equal(await pathExists(path.join(skills(".claude"), "notes", "SKILL.md")), true, "a failed sync should leave skills installed.");
     assert.equal(await pathExists(path.join(home, ".claude", "commands", "greet.md")), true);
@@ -370,8 +370,8 @@ async function runUsageChecks() {
     assert.deepEqual((await readJson(path.join(home, ".claude.json"))).mcpServers, {});
     cli(["doctor"]);
 
-    assert.match(cli(["profile", "set-skill", "nope", "--disable"], 1).stderr, /'nope' is not in this profile/);
-    assert.match(cli(["profile", "set-skill", "plain"], 1).stderr, /Nothing to change/);
+    assert.match(cli(["profile", "set-skill", "nope", "--disable"], 2).stderr, /'nope' is not in this profile/);
+    assert.match(cli(["profile", "set-skill", "plain"], 2).stderr, /Nothing to change/);
   });
 }
 

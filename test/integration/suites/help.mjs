@@ -23,7 +23,7 @@ export async function run() {
 
   // Running without arguments requires the full TTY shell.
   const shellResult = runCliWithInput([], {
-    expectedStatus: 1,
+    expectedStatus: 2,
     input: "exit\n"
   });
   assert.equal(

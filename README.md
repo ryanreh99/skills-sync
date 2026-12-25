@@ -180,7 +180,7 @@ The lock (`skills-sync.lock.json`) is resolution state and is left out by defaul
 ```bash
 skills-sync workspace export --output backup.json                  # config only
 skills-sync workspace export --output backup.json --include-lock   # config and pinned revisions
-skills-sync workspace diff --input backup.json                     # exit 1 if config differs, 0 otherwise
+skills-sync workspace diff --input backup.json                     # exit 1 if config differs, 2 if it fails
 skills-sync workspace import --input backup.json --replace && skills-sync sync   # restore
 ```
 

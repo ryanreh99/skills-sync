@@ -157,7 +157,7 @@ async function runRefusedImportChecks() {
 
     const refuse = async (document, args, message, why) => {
       await write(input, json(document));
-      const result = cli([...args, "--input", input], 1);
+      const result = cli([...args, "--input", input], 2);
       await fs.rm(input);
       assert.match(result.stderr, message, why);
       assert.deepEqual(await snapshot(home), before, `${why} should change nothing.`);
@@ -260,19 +260,19 @@ async function runProfileNameChecks() {
       ["new", "a\\b"],
       ["new", "nul"]
     ]) {
-      assert.match(cli(args, 1).stderr, /Profile name '.+' cannot be used/, args.join(" "));
+      assert.match(cli(args, 2).stderr, /Profile name '.+' cannot be used/, args.join(" "));
     }
     assert.deepEqual(await snapshot(home), before);
 
     await write(path.join(workspace, "config.json"), json({ defaultProfile: bad }));
-    assert.match(cli(["sync"], 1).stderr, /default profile in .*config\.json\. Set another with: use <name>/);
+    assert.match(cli(["sync"], 2).stderr, /default profile in .*config\.json\. Set another with: use <name>/);
     cli(["use", "personal"]);
     await write(path.join(workspace, "profiles", "personal.json"), json({ name: "personal", packPath: home }));
-    assert.match(cli(["sync"], 1).stderr, /set packPath to that/);
+    assert.match(cli(["sync"], 2).stderr, /set packPath to that/);
     await write(path.join(workspace, "profiles", "personal.json"), json({ name: "personal", packPath: "workspace/packs/personal" }));
 
     await write(path.join(workspace, "skills-sync.lock.json"), json({ schemaVersion: 4, pins: [] }));
-    assert.match(cli(["sync"], 1).stderr, /skills-sync\.lock\.json was written by a newer skills-sync\. Upgrade/);
+    assert.match(cli(["sync"], 2).stderr, /skills-sync\.lock\.json was written by a newer skills-sync\. Upgrade/);
     await fs.rm(path.join(workspace, "skills-sync.lock.json"));
   });
 }
@@ -336,7 +336,7 @@ async function runRestoreFromGitChecks() {
     assert.equal(git(first.workspace, "status", "--porcelain"), "", "a sync that changes nothing should leave the repository clean.");
 
     await withHome("restore", async (second) => {
-      const refused = second.cli(["init", "--from", remote], 1);
+      const refused = second.cli(["init", "--from", remote], 2);
       assert.match(refused.stdout, /1 profile, 1 own skill, 1 imported skill, 0 commands, instructions in 1 profile/);
       assert.match(refused.stdout, /personal +guard +beforeTool +node guard\.js \\u\{1b\}\[2K--strict/, "a hook should be shown as it is written.");
       assert.doesNotMatch(refused.stdout, /idle/, "a hook that is off does not run.");
@@ -353,7 +353,7 @@ async function runRestoreFromGitChecks() {
       assert.equal(await read(path.join(second.home, ".claude", "CLAUDE.md")), "# Rules\n\nBe brief.\n");
       assert.equal(await read(path.join(second.workspace, "packs", "personal", "skills", "notes", "run.sh")), "#!/bin/sh\necho hi\n");
       assert.equal(git(second.workspace, "status", "--porcelain"), "", "a restored workspace should have nothing to commit after its first sync.");
-      assert.match(second.cli(["init", "--from", remote, "--yes"], 1).stderr, /already set up from there[\s\S]*git -C ".*" pull/);
+      assert.match(second.cli(["init", "--from", remote, "--yes"], 2).stderr, /already set up from there[\s\S]*git -C ".*" pull/);
 
       await write(path.join(first.workspace, "packs", "personal", "skills", "second", "SKILL.md"), skillText("second"));
       git(first.workspace, "add", ".");
@@ -378,7 +378,7 @@ async function runRestoreRefusalChecks() {
     await withHome("target", async (second) => {
       const parent = path.dirname(second.workspace);
       const refuse = async (args, message) => {
-        const result = second.cli(["init", "--from", ...args], 1);
+        const result = second.cli(["init", "--from", ...args], 2);
         assert.match(result.stderr, message);
         assert.doesNotMatch(`${result.stdout}${result.stderr}`, /hunter2/, "a password in an address must not be printed.");
         assert.deepEqual(await fs.readdir(parent).catch(() => []), [], `${args.join(" ")} should leave nothing behind.`);
@@ -395,14 +395,14 @@ async function runRestoreRefusalChecks() {
       // A folder of a dotfiles repository is copied. Its imports read a folder that is not on this computer.
       const sources = path.join(setup, "packs", "work", "sources.json");
       await write(sources, json({ imports: [{ upstream: "team", paths: ["pdf"] }] }));
-      assert.match(second.cli(["init", "--from", setup, "--yes"], 1).stderr, /in place but not synced.*team \(.*team-skills\)/);
+      assert.match(second.cli(["init", "--from", setup, "--yes"], 2).stderr, /in place but not synced.*team \(.*team-skills\)/);
       assert.deepEqual((await fs.readdir(second.workspace)).filter((name) => ["state", "manifests"].includes(name.toLowerCase())), []);
       assert.equal(await exists(path.join(second.workspace, ".gitignore")), true);
 
       await write(path.join(second.workspace, "packs", "work", "sources.json"), json({ imports: [] }));
       second.cli(["sync"]);
       const before = await snapshot(second.workspace);
-      assert.match(second.cli(["init", "--from", setup, "--yes"], 1).stderr, /already holds a setup[\s\S]*skills-sync unlink[\s\S]*workspace\.old/);
+      assert.match(second.cli(["init", "--from", setup, "--yes"], 2).stderr, /already holds a setup[\s\S]*skills-sync unlink[\s\S]*workspace\.old/);
       assert.deepEqual(await snapshot(second.workspace), before);
     });
 
@@ -435,7 +435,7 @@ async function runOutsideFileChecks() {
     assert.equal(await fs.readFile(copied, "utf8"), "Style.\n", "an included file should travel with the profile.");
 
     await withHome("outside-restore", async (second) => {
-      const refused = second.cli(["init", "--from", first.workspace], 1);
+      const refused = second.cli(["init", "--from", first.workspace], 2);
       assert.match(refused.stdout, /read these files of this computer[\s\S]*personal +~\/private\/notes\.md/);
       assert.match(refused.stderr, /Nothing was installed.*--yes/);
     });

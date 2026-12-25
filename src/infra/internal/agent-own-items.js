@@ -43,6 +43,13 @@ export const ITEM_KINDS = Object.freeze([
   { id: "mcp", option: "mcp", noun: "MCP server", title: "MCP servers", find: findMcpServers }
 ]);
 
+/** Each kind that occurs among the items, with its share of them. */
+export function groupByKind(items) {
+  return ITEM_KINDS.map((kind) => ({ ...kind, items: items.filter((item) => item.kind === kind.id) })).filter(
+    (kind) => kind.items.length > 0
+  );
+}
+
 function describeLink(target, exists) {
   return `it is a link to ${target}${exists ? "" : ", which does not exist"}`;
 }

@@ -1,14 +1,14 @@
-// Shows a profile's global instructions: its files, the files they include, and what each agent receives.
-// Also holds the command that sends the text of an included file outside the pack to more agents.
-import path from "node:path";
+// Describes a profile's global instructions: its files, the files they include, and what each agent receives.
+// Also turns on and off that agents get the text of an included file outside the pack.
 import { loadAgentIntegrations } from "./agent-integrations.js";
 import { parseAgentFilterOption } from "./agent-registry.js";
 import { loadEffectiveTargets, readDefaultProfile, resolvePack, resolveProfile } from "./config.js";
-import { detectOsName, expandTargetPath, logInfo, logWarn, pathsEqual } from "./core.js";
+import { detectOsName, expandTargetPath, pathsEqual } from "./core.js";
 import { resolveIncludePath, saveEnabledInclude, toIncludePath } from "./instruction-files.js";
 import { describeUnfollowedIncludes, selectInstructionsForAgent } from "./instructions.js";
 import { loadEffectiveProfileState } from "./profile-runtime.js";
 import { formatBadge, renderSection, renderSimpleList, renderTable } from "./terminal-ui.js";
+import { UsageError } from "../../shared/errors.js";
 import { normalizeOptionalText } from "../../shared/text.js";
 
 const STATUS_TONES = { managed: "success", inactive: "warning", unsupported: "muted" };
@@ -16,7 +16,7 @@ const STATUS_TONES = { managed: "success", inactive: "warning", unsupported: "mu
 async function requireProfileName(profile) {
   const name = normalizeOptionalText(profile) ?? await readDefaultProfile();
   if (!name) {
-    throw new Error("Profile is required. Set a default first with 'use <name>'.");
+    throw new UsageError("Profile is required. Set a default first with 'use <name>'.");
   }
   return name;
 }
@@ -55,7 +55,7 @@ export async function buildInstructionsInventory(instructions, selectedAgents = 
   };
 }
 
-function renderAgentTable(agents) {
+export function renderAgentTable(agents) {
   return renderTable(
     ["Agent", "Bytes", "Target", "Status"],
     agents.map((agent) => [
@@ -78,53 +78,16 @@ export function formatInstructionsBlock({ instructions }) {
   return lines;
 }
 
-function describeDelivery(include) {
-  if (include.inPack) {
-    return "its text";
-  }
-  return include.enabled ? "its text, or the line if the agent follows it" : "the line";
-}
-
-export async function cmdListInstructions({ profile, format, agents = null }) {
+/** What `list instructions` shows. */
+export async function loadProfileInstructions({ profile, agents = null }) {
   const name = await requireProfileName(profile);
   const selectedAgents = agents ? new Set(await parseAgentFilterOption(agents)) : null;
   const { effectiveInstructions } = await loadEffectiveProfileState(name);
-  const instructions = await buildInstructionsInventory(effectiveInstructions, selectedAgents);
-  if (format === "json") {
-    process.stdout.write(`${JSON.stringify({ profile: name, instructions }, null, 2)}\n`);
-    return;
-  }
-  if (!instructions.present) {
-    process.stdout.write("(no instructions)\n");
-    return;
-  }
-  const tables = [
-    renderTable(
-      ["File", "Bytes", "Path"],
-      instructions.parts.map((part) => [part.name, String(part.bytes), part.path]),
-      { stream: process.stdout }
-    )
-  ];
-  if (instructions.includes.length > 0) {
-    tables.push(
-      renderTable(
-        ["Include", "Line", "Agents get"],
-        instructions.includes.map((item) => [`@${item.path}`, `${path.basename(item.file)}:${item.line}`, describeDelivery(item)]),
-        { stream: process.stdout }
-      )
-    );
-  }
-  tables.push(renderAgentTable(instructions.agents));
-  if (instructions.unfollowed) {
-    tables.push(`  ${instructions.unfollowed}`);
-  }
-  process.stdout.write(`${tables.join("\n\n")}\n`);
-  for (const message of instructions.problems) {
-    logWarn(message);
-  }
+  return { profile: name, instructions: await buildInstructionsInventory(effectiveInstructions, selectedAgents) };
 }
 
-export async function cmdProfileSetInclude({ profile, includePath, enable }) {
+/** Returns the file, the line that names it when there is one, and whether agents now get its text. */
+export async function setInstructionInclude({ profile, includePath, enable }) {
   const profileName = await requireProfileName(profile);
   const { profile: profileDocument } = await resolveProfile(profileName);
   const packRoot = await resolvePack(profileDocument);
@@ -146,9 +109,5 @@ export async function cmdProfileSetInclude({ profile, includePath, enable }) {
       `'${target}' is not enabled in profile '${profileName}'. If a parent profile enables it, name that one with --profile.`
     );
   }
-  logInfo(
-    enable
-      ? `Agents that do not follow '@${include}' get the text of the file. Each sync reads it again.`
-      : `Every agent gets the line that names '${target}', not the text of the file.`
-  );
+  return { target, include, enabled: enable };
 }

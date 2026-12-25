@@ -532,7 +532,7 @@ async function runDryRunChecks() {
 
     // A dry run that fails must be as harmless as one that succeeds.
     await fs.rename(path.join(localSource, "alpha"), path.join(home, "alpha-aside"));
-    await assertUnchangedBy(["sync", "--dry-run"], 1);
+    await assertUnchangedBy(["sync", "--dry-run"], 2);
     await fs.rename(path.join(home, "alpha-aside"), path.join(localSource, "alpha"));
 
     cli(["sync"]);

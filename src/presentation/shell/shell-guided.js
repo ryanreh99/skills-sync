@@ -1,9 +1,9 @@
-import { listAvailableProfiles, readDefaultProfile } from "./config.js";
-import { buildProfileInventory } from "./inventory.js";
-import { parseCommaOrWhitespaceList, parseEnvEntries } from "./prompt-adapter.js";
-import { getProvider } from "./providers/index.js";
+import { listAvailableProfiles, readDefaultProfile } from "../../infra/internal/config.js";
+import { buildProfileInventory } from "../../infra/internal/inventory.js";
+import { parseCommaOrWhitespaceList, parseEnvEntries } from "../prompt-adapter.js";
+import { getProvider } from "../../infra/internal/providers/index.js";
 import { tokenizeCommandLine } from "./shell-shared.js";
-import { createUpstreamFromSourceInput, loadUpstreamsConfig } from "./upstreams.js";
+import { createUpstreamFromSourceInput, loadUpstreamsConfig } from "../../infra/internal/upstreams.js";
 import { normalizeOptionalText } from "../../shared/text.js";
 
 function normalizeRequiredText(value, label) {

@@ -9,7 +9,7 @@
 
 Running `skills-sync` with no command opens interactive shell mode.
 Shell mode is a TTY-only explorer-first full-screen shell UI with `Explorer` and `Transcript` panes plus an on-demand prompt.
-The `Explorer` exposes the main interactive catalog for profiles, skills, MCPs, upstreams, and agents, and parameterized commands open the prompt with a prefilled command line.
+The `Explorer` offers every command except `workspace` and `shell`, and parameterized commands open the prompt with a prefilled command line.
 When TTY features are unavailable, use normal CLI commands directly instead of shell mode.
 
 ## Root Commands
@@ -18,7 +18,7 @@ When TTY features are unavailable, use normal CLI commands directly instead of s
 - `init --from <repository> [--yes] [--dry-run] [--profile <name>]`
 - `sync [--profile <name>] [--entities <comma-list>] [--agents <comma-list>] [--dry-run]`
 - `unlink [--entities <comma-list>] [--dry-run]`
-- `doctor [--profile <name>]`
+- `doctor [--profile <name>] [--format text|json]`
 - `doctor --memory [--format text|json]` (read-only cross-agent memory parity check)
 - `doctor --skills [--format text|json]` (read-only check of the synced skills: descriptions, size, and settings an agent ignores)
 - `detect [--format text|json]`
@@ -29,14 +29,31 @@ When TTY features are unavailable, use normal CLI commands directly instead of s
 - `remove [name]`
 - `shell [--profile <name>]`
 - `help`
+- `--version`, and `--help` after any command
+
+## Exit codes
+
+- `0`: done, and nothing to report
+- `1`: done, and it found something: `agents drift` a missing or changed entry, `doctor` a problem, `workspace diff` a different config, `profile refresh` a skill it could not read
+- `2`: failed. The command line is wrong, or the command could not finish; the error says which
+- `130`: you cancelled a question
+
+With `--format json`, a failure also prints `{"error": {"code": "...", "message": "..."}}` on stdout. `code` is one of:
+
+- `unknown-command` and `unknown-option`
+- `usage`: a value is missing, not allowed, or given together with one it excludes
+- `cancelled`
+- `failed`: everything else, such as a damaged file, a profile that does not exist or a repository that cannot be reached
+
+## Dry runs
 
 `sync --dry-run` builds the preview in a temporary folder. The runtime, the lock file, the active state and every agent file stay as they are; only `upstreams_cache/` can change, when a git import without a lock pin has to be fetched.
 
 ## List
 
 - `list skills [--profile <name>] [--detail concise|full] [--format text|json]`
-- `list commands [--profile <name>] [--format text|json]`
-- `list hooks [--profile <name>] [--format text|json]`
+- `list commands [--profile <name>] [--detail concise|full] [--format text|json]`
+- `list hooks [--profile <name>] [--detail concise|full] [--format text|json]`
 - `list instructions [--profile <name>] [--format text|json]`
 - `list mcps [--profile <name>] [--format text|json]`
 - `list upstreams [--format text|json]`
@@ -67,7 +84,7 @@ When TTY features are unavailable, use normal CLI commands directly instead of s
 - `profile remove-command [name] [command] [--no-sync]`
 - `profile add-hook [name] [hook] [--display-name <name>] [--event <event>] [--type shell|prompt|http|other] [--command <text> | --prompt <text> | --url <url>] [--condition <value> ...] [--timeout-ms <ms>] [--on-failure block|continue] [--retry <count>] [--async] [--agent <id> ...] [--disabled] [--no-sync]`
 - `profile remove-hook [name] [hook] [--no-sync]`
-- `profile add-mcp [name] [server] [--command <command> [--args <arg...> | --arg <arg>...] [--env <KEY=VALUE...>] | --url <url> [--transport http|sse] [--header <Name: value>]...] [--no-sync]`
+- `profile add-mcp [name] [server] [--command <command> [--args <arg...> | --arg <arg>...] [--env <KEY=VALUE...>] | --url <url> [--header <Name: value>]...] [--transport stdio|http|sse] [--no-sync]`
 - `profile remove-mcp [name] [server] [--no-sync]`
 - `profile set-skill [name] [skill] [--enable | --disable] [--agents <ids> | --all-agents] [--manual | --auto | --default-invocation] [--no-sync]`
 - `profile set-mcp [name] [server] [--enable | --disable] [--agents <ids> | --all-agents] [--no-sync]`
@@ -80,7 +97,7 @@ When TTY features are unavailable, use normal CLI commands directly instead of s
 
 Notes:
 
-- `profile add-upstream` and `profile remove-upstream` are aliases of `upstream add/remove`
+- `profile add-upstream` and `profile remove-upstream` are aliases of `upstream add` and `upstream remove`
 - `--ref` takes a branch, tag or full commit id, and wins over a ref in the source URL. `profile add-skill` checks a ref named by `--ref` or by the source URL first, and changes nothing if the repository does not have it
 - Without a ref, an import uses the default ref recorded for its upstream. If that is `main` and the repository has no `main`, its real default branch is used
 - `--repo` remains supported as a backward-compatible alias for git sources
@@ -158,14 +175,14 @@ It lists every enabled hook and MCP server with the command it runs and asks bef
 - `use [name]` and `new [name]` default to `personal`
 - `sync` and `doctor` can omit `--profile` when a default profile is set
 - `sync`, `detect`, `list agents`, `agents inventory`, and `agents drift` always operate across all managed agents; use `--entities` when you only want a surface-level slice
-- `sync` skips agents that are not installed and says so (`Skipped cursor: not installed (...)`). An agent counts as installed when skills-sync already manages it, or when its home directory (`~/.codex`, `~/.claude`, `~/.cursor`, `~/.copilot`, `~/.gemini`) holds a file the agent wrote. Empty folders, `*.skills-sync-backup-*` files and the empty config shells `unlink` leaves behind do not count. `sync --agents <id>` syncs an agent regardless; after that it is managed and keeps syncing until `unlink --agents <id>`. `detect`, `list agents`, `agents inventory` (`installed`, `installReason`) and `agents drift` (`not installed`) use the same rule
+- `sync` skips agents that are not installed and says so (`Skipped cursor: not installed (...)`). An agent counts as installed when skills-sync already manages it, or when its home directory (`~/.codex`, `~/.claude`, `~/.cursor`, `~/.copilot`, `~/.gemini`) holds a file the agent wrote. Empty folders, `*.skills-sync-backup-*` files and the empty config shells `unlink` leaves behind do not count. `sync --agents <id>` syncs an agent regardless; after that it is managed and keeps syncing until you run `unlink`. `detect`, `list agents`, `agents inventory` (`installed`, `installReason`) and `agents drift` (`not installed`) use the same rule
 - `sync` builds the new runtime in a folder beside the live one and swaps it in only when it is complete, so a sync that fails, for example because an imported skill was deleted at its source, leaves every agent as it was
 - `workspace/skills-sync.lock.json` is the canonical imported-source lockfile. A sync that installs the same content leaves it unchanged, so it can be committed
 - `workspace/skills-sync.manifest.json` is the canonical whole-workspace manifest
 - `--entities` accepts `skills`, `commands`, `hooks`, `mcp`, and `instructions` for partial sync/apply/unlink/drift flows
 - unsupported optional skill capabilities are surfaced as warnings, not fatal import/sync errors
 - unsupported or lossy command/hook translations are surfaced in inventory and drift output rather than being silently dropped
-- unknown commands fail with `Unknown command. See: help`
+- an unknown command or option fails with the closest one that exists: `Unknown command. Did you mean 'doctor'? See: help`
 
 ## Interactive Shell Shortcuts
 
@@ -181,7 +198,7 @@ TTY shell notes:
 
 - typed commands still use the normal CLI syntax and quoting rules
 - the shell launches with `Explorer` focused and the command prompt hidden
-- `Explorer` is a nested tree for `Setup`, `Profiles`, `Skills`, `MCPs`, `Upstreams`, and `Agents`
+- `Explorer` is a nested tree for `Setup`, `Profiles`, `Skills`, `MCPs`, `Commands and hooks`, `Upstreams`, and `Agents`
 - `Transcript` keeps the running session output instead of replacing it with only the latest result
 - `Tab` switches between `Explorer` and `Transcript`
 - `:` opens the raw command prompt, `/` filters the `Explorer` or searches the `Transcript`
