@@ -247,7 +247,8 @@ function normalizeSkillsSupport(value) {
     scripts: skills.scripts === true,
     assets: skills.assets === true,
     references: skills.references === true,
-    helpers: skills.helpers === true
+    helpers: skills.helpers === true,
+    manualOnly: ["frontmatter", "openai-yaml"].includes(skills.manualOnly) ? skills.manualOnly : "none"
   };
 }
 
@@ -303,9 +304,6 @@ function normalizeSkillsSection(entry) {
 
   return {
     internalDir: String(section.internalDir ?? internal.dir ?? legacyInternal.skillsDir ?? "").trim(),
-    bindMode: (section.bindMode ?? internal.bindMode ?? legacyInternal.skillsBindMode) === "children"
-      ? "children"
-      : "root",
     targets: Object.fromEntries(
       SUPPORTED_OS_NAMES.map((osName) => [
         osName,
@@ -326,7 +324,6 @@ function normalizeCommandsSection(entry) {
   const kindCandidate = typeof section.kind === "string" ? section.kind.trim() : "";
   return {
     internalDir: String(section.internalDir ?? "").trim(),
-    bindMode: section.bindMode === "children" ? "children" : "root",
     kind: COMMAND_KIND_VALUES.has(kindCandidate) ? kindCandidate : "unsupported",
     targets: Object.fromEntries(
       SUPPORTED_OS_NAMES.map((osName) => [
@@ -447,8 +444,7 @@ export function normalizeAgentIntegrationEntry(entry) {
       skillsDir: authored.skills.internalDir,
       commandsDir: authored.commands.internalDir,
       mcpConfig: authored.mcp.internalConfig,
-      hooksConfig: authored.hooks.internalConfig,
-      skillsBindMode: authored.skills.bindMode
+      hooksConfig: authored.hooks.internalConfig
     },
     targets: Object.fromEntries(
       SUPPORTED_OS_NAMES.map((osName) => [

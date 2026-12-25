@@ -152,6 +152,7 @@ export async function buildBundle({
   normalizedMcp,
   normalizedCommands,
   normalizedHooks,
+  skillSettings,
   runtimeInternalRoot
 }) {
   const localSkillEntries = await collectLocalSkillEntries(packRoots);
@@ -171,6 +172,7 @@ export async function buildBundle({
   await writeJsonFile(bundleMcpPath, normalizedMcp);
   await writeJsonFile(bundleCommandsPath, normalizedCommands);
   await writeJsonFile(bundleHooksPath, normalizedHooks);
+  await writeJsonFile(path.join(bundleRoot, "skill-settings.json"), skillSettings);
 
   const bundleDocument = {
     schemaVersion: 1,

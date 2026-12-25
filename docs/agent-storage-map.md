@@ -57,9 +57,12 @@ If a field is not clearly documented in official docs, it is marked **UNVERIFIED
 - Sub-agents:
   - User: `~/.claude/agents/`
   - Project: `.claude/agents/`
-- `~/.claude/skills` / `.claude/skills` are **UNVERIFIED** in Anthropic docs.
-  - This repo uses `.claude/skills` as a conservative compatibility path.
-  - Because this path is undocumented, `skills-sync` treats skill discovery conservatively as top-level only and projects flat aliases for nested skill namespaces.
+- Skills:
+  - User: `~/.claude/skills/<name>/SKILL.md`
+  - Project: `.claude/skills/<name>/SKILL.md`
+  - `<name>` can be a link to a folder elsewhere. `~/.claude/skills/synced/` is reserved for skills downloaded from claude.ai.
+  - Discovery is top-level only, so `skills-sync` projects flat aliases for nested skill namespaces.
+  - Source: https://code.claude.com/docs/en/skills
 
 ### Precedence and env vars
 - Settings precedence is documented (managed > user/project tiers).

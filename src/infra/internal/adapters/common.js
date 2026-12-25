@@ -1,6 +1,8 @@
 import fs from "fs-extra";
 import path from "node:path";
 import { isGitMetadata } from "../digest.js";
+import { applySkillInvocation } from "../skill-invocation.js";
+import { getSkillSetting, isSkillSentToAgent } from "../skill-settings.js";
 import { createDirectoryBinding, createFileBinding, detectOsName, parseSimpleFrontmatter } from "../core.js";
 import { getAgentRegistryById } from "../agent-registry.js";
 
@@ -71,7 +73,8 @@ function normalizeSkillSupport(skillSupport) {
     scripts: support.scripts !== false,
     assets: support.assets !== false,
     references: support.references !== false,
-    helpers: support.helpers !== false
+    helpers: support.helpers !== false,
+    manualOnly: support.manualOnly ?? "none"
   };
 }
 
@@ -129,7 +132,7 @@ export function renderProjectedSkillMarkdown(markdown, skillSupport) {
   return stripSkillFrontmatter(markdown);
 }
 
-export async function materializeProjectedSkillDirectory(sourceSkillPath, targetSkillPath, skillSupport) {
+export async function materializeProjectedSkillDirectory(sourceSkillPath, targetSkillPath, skillSupport, { invocation = null } = {}) {
   const normalizedSupport = normalizeSkillSupport(skillSupport);
   await fs.remove(targetSkillPath);
   await fs.ensureDir(targetSkillPath);
@@ -153,6 +156,7 @@ export async function materializeProjectedSkillDirectory(sourceSkillPath, target
 
     await fs.copy(sourceEntryPath, targetEntryPath);
   }
+  await applySkillInvocation(targetSkillPath, { manualOnly: normalizedSupport.manualOnly, invocation });
 }
 
 function nextVendorAliasName(relativeSkillPath, usedNames) {
@@ -205,13 +209,21 @@ export async function projectSkillsForAgent(bundleSkillsPath, runtimeSkillsPath,
     skillSupport.nestedDiscovery
   );
 
+  const agentId = typeof agent === "string" ? agent : agent?.id;
+  const settings = await fs.readJson(path.join(path.dirname(bundleSkillsPath), "skill-settings.json")).catch(() => null);
+
   await fs.remove(runtimeSkillsPath);
   await fs.ensureDir(runtimeSkillsPath);
 
   for (const [relativeSkillPath, projectedPaths] of projectionPlan.entries()) {
+    if (!isSkillSentToAgent(settings, relativeSkillPath, agentId)) {
+      continue;
+    }
     const sourceSkillPath = path.join(bundleSkillsPath, relativeSkillPath.split("/").join(path.sep));
     const canonicalTargetPath = path.join(runtimeSkillsPath, relativeSkillPath.split("/").join(path.sep));
-    await materializeProjectedSkillDirectory(sourceSkillPath, canonicalTargetPath, skillSupport);
+    await materializeProjectedSkillDirectory(sourceSkillPath, canonicalTargetPath, skillSupport, {
+      invocation: getSkillSetting(settings, relativeSkillPath).invocation ?? null
+    });
 
     for (const aliasName of projectedPaths.slice(1)) {
       await fs.copy(canonicalTargetPath, path.join(runtimeSkillsPath, aliasName));

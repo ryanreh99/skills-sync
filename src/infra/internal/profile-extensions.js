@@ -381,16 +381,19 @@ export async function cmdProfileRefresh({
   process.stdout.write(`${lines.join("\n")}\n`);
 }
 
+const NEW_SKILL_DESCRIPTION = "TODO: say what this skill does and when to use it.";
+
 export async function cmdProfileNewSkill({
   profile,
   name,
+  description = null,
   skillPath = null,
-  frontmatter = false,
   includeScripts = false,
   includeReferences = false
 }) {
   const profileName = normalizeRequiredText(profile, "Profile name");
   const skillName = normalizeRequiredText(name, "Skill name");
+  const skillDescription = typeof description === "string" && description.trim().length > 0 ? description.trim() : NEW_SKILL_DESCRIPTION;
   const { profile: profileDoc } = await resolveProfile(profileName);
   const packRoot = await resolvePack(profileDoc);
   const targetRoot = skillPath
@@ -411,23 +414,15 @@ export async function cmdProfileNewSkill({
     await fs.writeFile(path.join(targetRoot, "references", ".keep"), "", "utf8");
   }
 
-  const frontmatterBlock = frontmatter
-    ? [
-        "---",
-        `title: ${skillName}`,
-        "summary: Add a concise summary here.",
-        "---",
-        ""
-      ].join("\n")
-    : "";
-
   await fs.writeFile(
     path.join(targetRoot, "SKILL.md"),
     [
-      frontmatterBlock,
-      `# ${skillName}`,
+      "---",
+      `name: ${path.basename(targetRoot)}`,
+      `description: ${JSON.stringify(skillDescription)}`,
+      "---",
       "",
-      "Describe when this skill should be used.",
+      `# ${skillName}`,
       "",
       "## Workflow",
       "",
@@ -439,6 +434,9 @@ export async function cmdProfileNewSkill({
   );
 
   logInfo(`Created skill scaffold at '${targetRoot}'.`);
+  if (skillDescription === NEW_SKILL_DESCRIPTION) {
+    logInfo("Next: write its description. Agents read it to decide when to use the skill.");
+  }
 }
 
 function diffSets(left, right) {

@@ -24,7 +24,6 @@ The authored shape is grouped into five sections:
   },
   "skills": {
     "internalDir": ".cursor/skills",
-    "bindMode": "root",
     "targets": {
       "windows": {
         "dir": "%USERPROFILE%\\\\.cursor\\\\skills"
@@ -40,15 +39,15 @@ The authored shape is grouped into five sections:
       "nestedDiscovery": false,
       "instructions": true,
       "frontmatter": true,
-      "scripts": false,
+      "scripts": true,
       "assets": true,
       "references": true,
-      "helpers": false
+      "helpers": true,
+      "manualOnly": "frontmatter"
     }
   },
   "commands": {
     "internalDir": ".cursor/commands",
-    "bindMode": "root",
     "kind": "markdown-files",
     "supportVersion": 1,
     "targets": {
@@ -190,12 +189,11 @@ The `instructions` section maps the pack's optional `instructions/AGENTS.md` to 
 | `config.projectionVersion` | yes | Bump when the adapter output contract changes and old projections should be treated as stale. |
 | `detection.targets.<os>.homeDir` | optional | The agent's own home directory (for example `$HOME/.codex`). `sync` skips the agent unless skills-sync already manages it or this directory holds a file the agent wrote. Use `$HOME` or `%USERPROFILE%` so test and demo sandboxes can redirect it. Without it the agent is always synced. |
 | `skills.internalDir` | yes | Generated runtime skills path under `~/.skills-sync/internal/`. |
-| `skills.bindMode` | yes | How generated skills are applied to the real agent location. `root` binds the projected root. `children` binds each child directory individually. |
 | `skills.targets.<os>.dir` | optional | Real per-OS skills location. Omit for agents with no managed skills target. |
 | `skills.support.nestedDiscovery` | yes | If `true`, the agent can discover canonical nested skill paths like `vendor/skill`. If `false`, `skills-sync` adds flattened `vendor__...` aliases during projection. |
+| `skills.support.manualOnly` | optional | How the agent is told to run a skill only when the user asks: `frontmatter` (`disable-model-invocation` in `SKILL.md`), `openai-yaml` (`agents/openai.yaml`) or `none`. Missing values normalize to `none`. |
 | `skills.support.*` | yes | Boolean skill feature support map. Unsupported optional features are stripped from agent skill projections, and the same map is used for advisory compatibility warnings. |
 | `commands.internalDir` | yes | Generated runtime command path under `~/.skills-sync/internal/`. |
-| `commands.bindMode` | yes | Command binding mode. v1 uses `root`. |
 | `commands.kind` | yes | Command renderer kind. Current values: `unsupported`, `markdown-files`, `toml-files`, `skills-backed`. |
 | `commands.targets.<os>.dir` | optional | Real per-OS commands location. Omit when the agent does not support managed commands. |
 | `commands.supportVersion` | optional | Version for the command support matrix shape. Missing values normalize to `1`. |
@@ -248,7 +246,7 @@ The integration matrices are used in four concrete places:
 1. Add `src/assets/integrations/agents/<id>.json`.
 2. Add `src/infra/agents/adapters/<id>.js` exporting `projectFromBundle(options)`.
 3. Fill in `config.order`, `config.adapter`, and `config.projectionVersion`.
-4. Fill in `skills.internalDir`, `skills.bindMode`, and `skills.targets`.
+4. Fill in `skills.internalDir` and `skills.targets`.
 5. Fill in `commands.internalDir`, `commands.targets`, `commands.kind`, and `commands.support`.
 6. Fill in `mcp.internalConfig`, `mcp.targets`, `mcp.kind`, and `mcp.hasNonMcpConfig`.
 7. Fill in `hooks.internalConfig`, `hooks.targets`, `hooks.kind`, `hooks.hasNonHookConfig`, and `hooks.support`.

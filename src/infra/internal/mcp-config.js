@@ -17,6 +17,7 @@ import {
   sha256Text
 } from "./core.js";
 import { extractCodexMcpTables, renderCodexMcpTables } from "./adapters/codex.js";
+import { selectMcpServersForAgent } from "./skill-settings.js";
 
 function escapeForRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -268,7 +269,7 @@ function buildProjectedServersFromEntries(canonicalMcp, projectServer, options =
   return projected;
 }
 
-function parseTomlManagedBlock(canonicalMcp, entries = null) {
+function parseTomlManagedBlock(canonicalMcp, entries = null, ownSettings = {}) {
   const lines = [CODEX_MCP_BLOCK_START];
   for (const entry of entries ?? buildManagedServerEntries(canonicalMcp)) {
     lines.push(`[mcp_servers.${tomlTableKey(entry.managedName)}]`);
@@ -282,17 +283,44 @@ function parseTomlManagedBlock(canonicalMcp, entries = null) {
         lines.push(`env = ${tomlInlineTable(entry.server.env)}`);
       }
     }
+    lines.push(...(ownSettings[entry.managedName] ?? []));
     lines.push("");
   }
   lines.push(CODEX_MCP_BLOCK_END);
   return `${lines.join("\n").trimEnd()}\n`;
 }
 
-function stripCodexManagedBlock(content) {
-  const start = escapeForRegExp(CODEX_MCP_BLOCK_START);
-  const end = escapeForRegExp(CODEX_MCP_BLOCK_END);
-  const pattern = new RegExp(`\\n?${start}[\\s\\S]*?${end}\\n?`, "g");
-  return content.replace(pattern, "\n").replace(/\n{3,}/g, "\n\n");
+const CODEX_BLOCK_PATTERN = new RegExp(
+  `\\n?${escapeForRegExp(CODEX_MCP_BLOCK_START)}([\\s\\S]*?)${escapeForRegExp(CODEX_MCP_BLOCK_END)}\\n?`,
+  "g"
+);
+
+/** Codex adds its own tables wherever it likes, also inside the managed block. Those are not ours to remove. */
+function readCodexManagedBlock(content, managedNames = null) {
+  const managed = managedNames ? new Set(managedNames) : null;
+  const foreign = [];
+  const carried = {};
+  for (const [, block] of content.matchAll(CODEX_BLOCK_PATTERN)) {
+    let destination = null;
+    for (const line of block.split("\n")) {
+      if (/^\s*\[/.test(line)) {
+        const name = parseCodexMcpHeader(line)?.[0] ?? null;
+        const isOurs = name !== null && (managed === null || managed.has(name));
+        destination = isOurs ? (carried[name] ??= []) : foreign;
+      }
+      destination?.push(line);
+    }
+  }
+  return {
+    foreignTables: foreign.join("\n").trim(),
+    carriedServers: Object.fromEntries(Object.entries(carried).map(([name, lines]) => [name, lines.join("\n").trimEnd()]))
+  };
+}
+
+function stripCodexManagedBlock(content, managedNames = null) {
+  const { foreignTables } = readCodexManagedBlock(content, managedNames);
+  const stripped = content.replace(CODEX_BLOCK_PATTERN, "\n").replace(/\n{3,}/g, "\n\n");
+  return foreignTables.length > 0 ? `${stripped.trimEnd()}\n\n${foreignTables}\n` : stripped;
 }
 
 /** Splits a TOML dotted key, so `own.env` and `"a.b".env` both name a server and one of its sub-tables. */
@@ -335,6 +363,80 @@ function extractOwnCodexTables(content, names) {
     content: kept.join("\n"),
     shadowedServers: Object.fromEntries(Array.from(taken, ([name, lines]) => [name, lines.join("\n").trimEnd()]))
   };
+}
+
+// What the profile defines about a server. Everything else in an agent's entry (timeouts, approvals,
+// tool lists, headers) is the user's own setting.
+const PROFILE_MCP_KEYS = new Set(["type", "transport", "command", "args", "env", "url", "httpUrl", "serverUrl"]);
+
+/** True when both entries start the same program or reach the same address. Settings such as auth
+ *  headers must not follow a name to a different server. */
+function isSameMcpEndpoint(own, server) {
+  const text = (value) => (typeof value === "string" ? value.trim() : "");
+  const ownUrl = text(own?.url) || text(own?.httpUrl) || text(own?.serverUrl);
+  if (text(server?.url)) {
+    return ownUrl === text(server.url);
+  }
+  return text(server?.command).length > 0 && !ownUrl && text(own?.command) === text(server.command);
+}
+
+/** The settings of the user's own JSON entry that the profile has no say in. */
+function ownJsonMcpSettings(own) {
+  if (!own || typeof own !== "object" || Array.isArray(own)) {
+    return {};
+  }
+  return Object.fromEntries(
+    Object.entries(own).filter(
+      ([key, value]) => !PROFILE_MCP_KEYS.has(key) && !(key === "tools" && JSON.stringify(value) === '["*"]')
+    )
+  );
+}
+
+/** The same for Codex: lines to add to the managed table, then sub-tables such as tool approvals. */
+function ownCodexMcpSettings(ownTables, server) {
+  const settings = [];
+  const subTables = [];
+  const endpoint = {};
+  let section = null;
+  let key = null;
+  let depth = 0;
+  for (const line of String(ownTables ?? "").split("\n")) {
+    if (depth === 0) {
+      const header = parseCodexMcpHeader(line);
+      if (header) {
+        section = header.slice(1);
+        key = null;
+        if (section.length > 0 && section[0] !== "env") {
+          subTables.push("", line);
+        }
+        continue;
+      }
+      const pair = line.match(/^\s*(?:"([^"]+)"|([A-Za-z0-9_-]+))\s*=\s*(.*)$/);
+      if (!pair) {
+        continue;
+      }
+      key = pair[1] ?? pair[2];
+      if (section?.length === 0 && (key === "command" || key === "url")) {
+        const value = pair[3].trim();
+        try {
+          endpoint[key] = value.startsWith("'") ? value.replace(/^'([^']*)'.*$/, "$1") : JSON.parse(value.replace(/^("(?:[^"\\]|\\.)*").*$/, "$1"));
+        } catch {
+          endpoint[key] = null;
+        }
+      }
+    }
+    // An array can span lines; brackets inside strings do not count.
+    const bare = line.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, "").replace(/#.*$/, "");
+    depth = Math.max(0, depth + (bare.match(/\[/g)?.length ?? 0) - (bare.match(/\]/g)?.length ?? 0));
+    if (section?.length === 0) {
+      if (!PROFILE_MCP_KEYS.has(key)) {
+        settings.push(line);
+      }
+    } else if (section && section[0] !== "env") {
+      subTables.push(line);
+    }
+  }
+  return isSameMcpEndpoint(endpoint, server) ? [...settings, ...subTables] : [];
 }
 
 function normalizeJsonMcpServer(name, value) {
@@ -569,7 +671,7 @@ export function jsonDeepEqual(left, right) {
   return JSON.stringify(sortObjectDeep(left ?? null)) === JSON.stringify(sortObjectDeep(right ?? null));
 }
 
-async function applyManagedJsonConfig({ targetPath, canonicalMcp, dryRun = false, kindDefinition }) {
+async function applyManagedJsonConfig({ targetPath, canonicalMcp, dryRun = false, carriedServers = {}, kindDefinition }) {
   let document = {};
   let before = "{}";
   if (await fs.pathExists(targetPath)) {
@@ -610,7 +712,8 @@ async function applyManagedJsonConfig({ targetPath, canonicalMcp, dryRun = false
   }
 
   for (const [name, server] of Object.entries(projectedServers)) {
-    document.mcpServers[name] = server;
+    const own = carriedServers[name] ?? shadowedServers[name];
+    document.mcpServers[name] = isSameMcpEndpoint(own, server) ? { ...server, ...ownJsonMcpSettings(own) } : server;
   }
 
   const after = JSON.stringify(document);
@@ -680,6 +783,7 @@ async function removeManagedJsonConfig({
       retainedManagedNames &&
       !retainedManagedNames.has(name) &&
       removedManaged.has(name) &&
+      Object.keys(ownJsonMcpSettings(server)).length === 0 &&
       jsonDeepEqual(server, removedManaged.get(name))
     ) {
       changed = true;
@@ -693,7 +797,7 @@ async function removeManagedJsonConfig({
   if (changed && !dryRun) {
     await fs.writeFile(targetPath, `${JSON.stringify(document, null, 2)}\n`, "utf8");
   }
-  return { removed: changed };
+  return { removed: changed, carriedServers: Object.fromEntries(removedManaged) };
 }
 
 async function validateManagedJsonTarget({ targetPath, expectedManagedNames }) {
@@ -741,7 +845,7 @@ async function validateProjectedJsonConfig({ projectionPath, canonicalMcp, kindD
   return null;
 }
 
-async function applyManagedTomlConfig({ targetPath, canonicalMcp, dryRun = false, kindDefinition }) {
+async function applyManagedTomlConfig({ targetPath, canonicalMcp, dryRun = false, carriedServers = {}, kindDefinition }) {
   let existing = "";
   if (await fs.pathExists(targetPath)) {
     existing = await fs.readFile(targetPath, "utf8");
@@ -752,7 +856,13 @@ async function applyManagedTomlConfig({ targetPath, canonicalMcp, dryRun = false
     managedEntries.map((entry) => entry.managedName)
   );
   const stripped = content.trimEnd();
-  const managedBlock = parseTomlManagedBlock(canonicalMcp, managedEntries).trimEnd();
+  const ownSettings = Object.fromEntries(
+    managedEntries.map((entry) => [
+      entry.managedName,
+      ownCodexMcpSettings(carriedServers[entry.managedName] ?? shadowedServers[entry.managedName], entry.server)
+    ])
+  );
+  const managedBlock = parseTomlManagedBlock(canonicalMcp, managedEntries, ownSettings).trimEnd();
   const next = `${stripped.length > 0 ? `${stripped}\n\n` : ""}${managedBlock}\n`;
   const wouldWrite = next !== existing;
   if (!dryRun) {
@@ -768,9 +878,10 @@ async function applyManagedTomlConfig({ targetPath, canonicalMcp, dryRun = false
   };
 }
 
-async function removeManagedTomlConfig({ targetPath, dryRun = false, shadowedServers = {} }) {
+async function removeManagedTomlConfig({ targetPath, dryRun = false, expectedManagedNames = null, shadowedServers = {} }) {
   const existing = await fs.readFile(targetPath, "utf8");
-  const stripped = stripCodexManagedBlock(existing).trimEnd();
+  const { carriedServers } = readCodexManagedBlock(existing, expectedManagedNames);
+  const stripped = stripCodexManagedBlock(existing, expectedManagedNames).trimEnd();
   const present = extractOwnCodexTables(stripped, Object.keys(shadowedServers ?? {})).shadowedServers;
   const restored = Object.entries(shadowedServers ?? {})
     .filter(([name, tables]) => typeof tables === "string" && !(name in present))
@@ -781,9 +892,9 @@ async function removeManagedTomlConfig({ targetPath, dryRun = false, shadowedSer
     if (!dryRun) {
       await fs.writeFile(targetPath, next, "utf8");
     }
-    return { removed: true };
+    return { removed: true, carriedServers };
   }
-  return { removed: false };
+  return { removed: false, carriedServers };
 }
 
 async function validateManagedTomlTarget({ targetPath }) {
@@ -1145,7 +1256,8 @@ export function buildToolJsonMcpServers(canonicalMcp, tool, options = {}) {
   });
 }
 
-export function buildAgentJsonMcpServers(canonicalMcp, agent, options = {}) {
+export function buildAgentJsonMcpServers(profileMcp, agent, options = {}) {
+  const canonicalMcp = selectMcpServersForAgent(profileMcp, resolveAgentToolName(agent));
   const definition = getAgentMcpConfigKindDefinition(agent, options.configKind ?? null);
   assertAgentSupportsMcp(agent, {
     canonicalMcp,
@@ -1157,7 +1269,8 @@ export function buildAgentJsonMcpServers(canonicalMcp, agent, options = {}) {
   return definition.buildProjectedServers(canonicalMcp, options);
 }
 
-export function buildAgentRuntimeMcpServers(canonicalMcp, agent, options = {}) {
+export function buildAgentRuntimeMcpServers(profileMcp, agent, options = {}) {
+  const canonicalMcp = selectMcpServersForAgent(profileMcp, resolveAgentToolName(agent));
   const definition = getAgentMcpConfigKindDefinition(agent, options.configKind ?? null);
   assertAgentSupportsMcp(agent, {
     canonicalMcp,
@@ -1169,7 +1282,8 @@ export function buildAgentRuntimeMcpServers(canonicalMcp, agent, options = {}) {
   return definition.buildRuntimeProjectionServers(canonicalMcp);
 }
 
-export function buildAgentManagedServerEntries(canonicalMcp, agent, options = {}) {
+export function buildAgentManagedServerEntries(profileMcp, agent, options = {}) {
+  const canonicalMcp = selectMcpServersForAgent(profileMcp, resolveAgentToolName(agent));
   const definition = getAgentMcpConfigKindDefinition(agent, options.configKind ?? null);
   assertAgentSupportsMcp(agent, {
     canonicalMcp,
@@ -1199,7 +1313,8 @@ export async function validateProjectedMcpConfig({ configKind, projectionPath, c
   });
 }
 
-export async function validateProjectedMcpConfigForAgent({ agent, projectionPath, canonicalMcp, configKind = null }) {
+export async function validateProjectedMcpConfigForAgent({ agent, projectionPath, canonicalMcp: profileMcp, configKind = null }) {
+  const canonicalMcp = selectMcpServersForAgent(profileMcp, resolveAgentToolName(agent));
   const definition = getAgentMcpConfigKindDefinition(agent, configKind);
   const assessment = assessAgentMcpSupport(agent, {
     canonicalMcp,
@@ -1258,20 +1373,36 @@ export async function applyManagedMcpConfig({ tool, targetPath, canonicalMcp, dr
 export async function applyManagedMcpConfigForAgent({
   agent,
   targetPath,
-  canonicalMcp,
+  canonicalMcp: profileMcp,
   dryRun = false,
-  configKind = null
+  configKind = null,
+  carriedServers = {}
 }) {
+  const canonicalMcp = selectMcpServersForAgent(profileMcp, resolveAgentToolName(agent));
   const definition = getAgentMcpConfigKindDefinition(agent, configKind);
   assertAgentSupportsMcp(agent, {
     canonicalMcp,
     configKind: definition.id
   });
-  return definition.applyManagedConfig({
+  const result = await definition.applyManagedConfig({
     targetPath,
     canonicalMcp,
-    dryRun
+    dryRun,
+    carriedServers
   });
+  return dryRun
+    ? result
+    : { ...result, managedHashes: await hashInstalledServers(definition, targetPath, result.managedNames) };
+}
+
+/** Fingerprints of what the profile defines for each server, to notice later edits by hand. */
+async function hashInstalledServers(definition, targetPath, names) {
+  const installed = await definition.readInstalledServers(targetPath).catch(() => []);
+  return Object.fromEntries(
+    installed
+      .filter((server) => names.includes(server.name))
+      .map((server) => [server.name, sha256Text(normalizedMcpServersString(server))])
+  );
 }
 
 /**
@@ -1290,19 +1421,26 @@ export async function removeManagedMcpConfig(binding, options = {}) {
   const methodDefinition = binding.configKind
     ? getMcpBindingMethodDefinition(getMcpConfigKindDefinition(binding.configKind).bindingMethod)
     : getMcpBindingMethodDefinition(binding.method);
-  return methodDefinition.removeManagedConfig({
+  const recorded = binding.managedHashes ?? {};
+  const current = binding.configKind
+    ? await hashInstalledServers(getMcpConfigKindDefinition(binding.configKind), targetPath, Object.keys(recorded))
+    : {};
+  const editedServers = Object.keys(current).filter((name) => current[name] !== recorded[name]);
+  const result = await methodDefinition.removeManagedConfig({
     targetPath,
     dryRun,
     expectedManagedNames: binding.managedNames,
     shadowedServers: binding.shadowedServers,
     retainedManagedNames: resolveRetainedManagedNames(binding, nextCanonicalMcp)
   });
+  return { ...result, editedServers };
 }
 
-function resolveRetainedManagedNames(binding, nextCanonicalMcp) {
-  if (!nextCanonicalMcp || typeof nextCanonicalMcp !== "object") {
+function resolveRetainedManagedNames(binding, profileMcp) {
+  if (!profileMcp || typeof profileMcp !== "object") {
     return null;
   }
+  const nextCanonicalMcp = selectMcpServersForAgent(profileMcp, binding.tool);
   let entries;
   try {
     entries = binding.configKind

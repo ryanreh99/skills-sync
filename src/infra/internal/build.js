@@ -29,6 +29,8 @@ import { importAgentProjector, loadAgentIntegrations } from "./agent-integration
 import { getAgentRegistryById } from "./agent-registry.js";
 import { assertAgentSupportsMcp } from "./mcp-config.js";
 import { getNormalizedSourceDescriptor } from "./source-normalization.js";
+import { announceNewSourceSkills } from "./source-skills-notice.js";
+import { preserveAgentEdits, writeAgentFilesManifest } from "./agent-edits.js";
 import { commitStagedDirectory, discardStagedDirectory, prepareStagedDirectory } from "./runtime-swap.js";
 
 export { collectImportedSkillEntries, collectLocalSkillEntries } from "./bundle.js";
@@ -154,8 +156,14 @@ async function buildStagedProfile(profileName, options) {
     normalizedMcp,
     normalizedCommands,
     normalizedHooks,
+    skillSettings: effectiveState.effectiveSkillSettings,
     runtimeInternalRoot
   });
+  const bundledNames = new Set(bundle.skillEntries.map((entry) => entry.destRelative));
+  const unknownSettings = Object.keys(effectiveState.effectiveSkillSettings.skills).filter((name) => !bundledNames.has(name));
+  if (!quiet && unknownSettings.length > 0) {
+    logWarn(`skills.json has settings for skills this profile does not have: ${unknownSettings.join(", ")}.`);
+  }
 
   await materializeBundleInstructions(
     effectiveState.effectiveInstructions ?? null,
@@ -222,11 +230,15 @@ async function buildStagedProfile(profileName, options) {
   }
 
   removeImportRecords(lockState.lock, (entry) => entry.profile === profile.name);
+  const updatedSkills = [];
   for (const entry of bundle.importedSkillEntries) {
     const previous = previousImports.get([profile.name, entry.upstreamId, entry.selectionPath, entry.destRelative].join("::"));
     const upstream = upstreams.byId.get(entry.upstreamId);
     const didChange =
       (previous?.contentHash ?? null) !== entry.contentHash || (previous?.resolvedRevision ?? null) !== (entry.commit ?? null);
+    if ((previous?.contentHash ?? null) !== entry.contentHash) {
+      updatedSkills.push(entry.destRelative);
+    }
     upsertImportRecord(lockState.lock, {
       profile: profile.name,
       upstream: entry.upstreamId,
@@ -273,6 +285,8 @@ async function buildStagedProfile(profileName, options) {
       }
     });
   }
+  await writeAgentFilesManifest(runtimeInternalRoot);
+  await preserveAgentEdits(RUNTIME_INTERNAL_ROOT, runtimeInternalRoot);
   await commitStagedDirectory(RUNTIME_INTERNAL_ROOT);
   lockState.changed = true;
   if (lockState.changed && lockConfig.allowLockUpdate) {
@@ -282,6 +296,10 @@ async function buildStagedProfile(profileName, options) {
   if (!quiet) {
     logInfo(`Prepared runtime artifacts for profile '${profileName}'.`);
     logInfo(`Lock mode: ${lockMode} | Resolved upstream refs: ${references.length}`);
+    if (bundle.importedSkillEntries.length > 0) {
+      logInfo(updatedSkills.length > 0 ? `New or changed skills: ${updatedSkills.join(", ")}.` : "No imported skill changed.");
+    }
+    await announceNewSourceSkills({ profileName: profile.name, skillImports, upstreamById: upstreams.byId });
     if (suggestNextStep) {
       logInfo("Next step: run sync.");
     }

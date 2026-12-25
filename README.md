@@ -27,7 +27,7 @@ Requires Node.js 20 or later. Works on macOS, Linux and Windows.
 
 ```bash
 skills-sync init                                  # create ~/.skills-sync/workspace
-skills-sync profile new-skill code-review         # scaffold a local skill
+skills-sync profile new-skill code-review --description "Reviews a diff for bugs. Use before committing."
 skills-sync profile add-mcp github --url https://api.githubcopilot.com/mcp/ --transport http
 skills-sync sync --dry-run                        # preview every change
 skills-sync sync                                  # project into every installed agent
@@ -68,7 +68,9 @@ Prefer a starting point? `skills-sync init --seed` replaces the local workspace 
 ~/.codex   ~/.claude   ~/.cursor   ~/.copilot   ~/.gemini
 ```
 
-`sync` builds normalized runtime artifacts, then hands each agent its native shape: skills are linked into the agent's skills directory (symlinks, or junctions on Windows), MCP entries are merged into the agent's config without disturbing your other settings, and instructions are written as real file copies. Imported skills are pinned in a lock file, so `profile inspect` shows where every skill came from and `profile refresh` updates them deliberately.
+`sync` builds normalized runtime artifacts, then hands each agent its native shape: each skill is linked into the agent's skills folder (symlinks, or junctions on Windows), MCP entries are merged into the agent's config without disturbing your other settings, and instructions and command files are written as real copies.
+
+The agent's folders stay yours. Skills and commands you already have there keep working next to the profile's, and win when a name is the same. If you or an agent edit a synced skill in place, the next `sync` saves your version under `~/.skills-sync/workspace/backups/` before it restores the profile's. A sync that fails puts every link and file back. Imported skills are pinned in a lock file, so `profile inspect` shows where every skill came from and `profile refresh` updates them deliberately.
 
 ## Catch drift before it bites
 
@@ -80,6 +82,7 @@ skills-sync records a content hash for everything it writes. A hand edit shows u
 skills-sync agents drift --dry-run      # report only; exits 1 on missing or changed entries
 skills-sync agents drift                # report, then sync the profile to the agents
 skills-sync doctor                      # validate manifests, state, pins and runtime artifacts
+skills-sync doctor --skills             # find skills that will not load, or lose part of their text
 ```
 
 ## Import skills from any repository
@@ -95,6 +98,28 @@ skills-sync profile add-skill --upstream your-org_agent-skills --path skills/rel
 skills-sync profile add-skill --source https://github.com/openai/skills/tree/main/skills/.curated --all
 skills-sync search skills --query pdf --scope discoverable
 ```
+
+## Choose who gets what
+
+```bash
+skills-sync profile set-skill release-notes --agents claude,codex   # only these agents
+skills-sync profile set-skill deploy --manual                       # runs only when you ask for it
+skills-sync profile set-skill old-helper --disable                  # keep it, send it to no agent
+skills-sync profile set-mcp github --disable
+```
+
+"Run only when I ask" is written the way each agent reads it: `disable-model-invocation` in `SKILL.md` for Claude Code, Cursor and Copilot CLI, and `agents/openai.yaml` for Codex. A skill whose author already set `disable-model-invocation` is translated for Codex too. Gemini CLI has no such setting, and `doctor --skills` says so.
+
+## Check your skills
+
+`doctor --skills` reads every synced skill the way agents do and reports:
+
+- a missing or placeholder description, or a header that YAML readers misread
+- a skill too long for Claude Code, which keeps the first 5,000 tokens of each skill when it summarizes a long chat, with the sections that can be lost
+- descriptions over the length agents accept, and how much room the whole skill list takes
+- settings or features that some of its agents ignore
+
+`sync` prints the serious ones. Sizes are estimates, and nothing is rewritten for you.
 
 ## Global instructions
 

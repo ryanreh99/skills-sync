@@ -25,6 +25,8 @@ import {
 } from "./terminal-ui.js";
 import { collectSourcePlanning, loadUpstreamsConfig } from "./upstreams.js";
 import { getStatePath } from "./bindings.js";
+import { getSkillSetting } from "./skill-settings.js";
+import { maskMcpServerSecrets } from "../../shared/mask-mcp-server.js";
 
 function normalizeOptionalText(value) {
   if (typeof value !== "string") {
@@ -195,6 +197,22 @@ function applyProjectionPlans(items, agentRegistryById, selectedAgents = null) {
   return items;
 }
 
+/** Adds how the profile uses each skill, as fields for JSON and as flags for the tables. */
+function applySkillSettings(items, settings) {
+  for (const item of items) {
+    const setting = getSkillSetting(settings, item.name);
+    item.enabled = setting.enabled !== false;
+    item.targets = setting.targets ?? [];
+    item.invocation = setting.invocation ?? (item.capabilities.includes("manualOnly") ? "manual" : "auto");
+    item.flags.push(
+      ...(item.enabled ? [] : ["off"]),
+      ...(item.targets.length > 0 ? [`only:${item.targets.join("+")}`] : []),
+      ...(item.invocation === "manual" ? ["manual"] : [])
+    );
+  }
+  return items;
+}
+
 function formatAgentStatus(agent) {
   const unsupportedCount = Array.isArray(agent.unsupportedFeatures) ? agent.unsupportedFeatures.length : 0;
   const compatibilityLabel = agent.compatibilityStatus === "degraded"
@@ -231,6 +249,7 @@ function toneForFlag(flag) {
     case "floating":
       return "muted";
     case "stale":
+    case "off":
       return "warning";
     default:
       return "muted";
@@ -292,6 +311,11 @@ function formatSkillRows(items, detail, agentRegistryById) {
   });
 
   return { headers, rows };
+}
+
+function formatMcpName(server) {
+  const usage = [...(server.enabled ? [] : ["off"]), ...(server.targets.length > 0 ? [`only ${server.targets.join(", ")}`] : [])];
+  return usage.length > 0 ? `${server.name} ${muted(`(${usage.join(", ")})`, process.stdout)}` : server.name;
 }
 
 function formatMcpTarget(server) {
@@ -491,7 +515,7 @@ function formatMcpBlock(inventory) {
   lines.push(
     renderTable(
       ["Name", "Target"],
-      inventory.mcp.servers.map((server) => [server.name, formatMcpTarget(server)]),
+      inventory.mcp.servers.map((server) => [formatMcpName(server), formatMcpTarget(server)]),
       { stream: process.stdout }
     )
   );
@@ -613,10 +637,13 @@ export async function buildProfileInventory(profileName, { detail = "concise", a
     agentRegistryById,
     selectedAgents
   );
-  const items = applyProjectionPlans(
-    [...localItems, ...importedItems].sort((left, right) => left.name.localeCompare(right.name)),
-    agentRegistryById,
-    selectedAgents
+  const items = applySkillSettings(
+    applyProjectionPlans(
+      [...localItems, ...importedItems].sort((left, right) => left.name.localeCompare(right.name)),
+      agentRegistryById,
+      selectedAgents
+    ),
+    effectiveState.effectiveSkillSettings
   );
   const commands = buildCommandInventoryItems(effectiveState.normalizedCommands, agentRegistryById, selectedAgents);
   const hooks = buildHookInventoryItems(effectiveState.normalizedHooks, agentRegistryById, selectedAgents);
@@ -627,9 +654,14 @@ export async function buildProfileInventory(profileName, { detail = "concise", a
     .sort((left, right) => left.localeCompare(right))
     .map((name) => {
       const server = effectiveState.effectiveMcpDocument.servers[name] ?? {};
+      const usage = {
+        enabled: server.enabled !== false,
+        targets: Array.isArray(server.targets) ? [...server.targets] : []
+      };
       if (typeof server.url === "string" && server.url.trim().length > 0) {
         return {
           name,
+          ...usage,
           url: server.url.trim()
         };
       }
@@ -641,11 +673,13 @@ export async function buildProfileInventory(profileName, { detail = "concise", a
       }
       return {
         name,
+        ...usage,
         command: server.command,
         args: Array.isArray(server.args) ? [...server.args] : [],
         env
       };
-    });
+    })
+    .map(maskMcpServerSecrets);
 
   return {
     profile: {

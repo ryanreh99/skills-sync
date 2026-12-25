@@ -2,6 +2,7 @@ import fs from "fs-extra";
 import path from "node:path";
 import { extractSkillSummary, extractSkillTitleFromMarkdown, isInsidePath, parseSimpleFrontmatter } from "./core.js";
 import { isGitMetadata } from "./digest.js";
+import { isManualOnlyMarkdown } from "./skill-invocation.js";
 
 function uniqueSorted(values) {
   return [...new Set(values)].sort((left, right) => left.localeCompare(right));
@@ -102,6 +103,9 @@ export async function scanSkillDirectory(skillRoot) {
   const capabilities = detectCapabilitiesFromEntries(entries);
   if (Object.keys(frontmatter).length > 0) {
     capabilities.push("frontmatter");
+  }
+  if (isManualOnlyMarkdown(raw)) {
+    capabilities.push("manualOnly");
   }
 
   return {

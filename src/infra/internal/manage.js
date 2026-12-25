@@ -1,3 +1,5 @@
+import { buildProfileInventory } from "./inventory.js";
+import { applyEntrySettings, describeEntrySettings, resolveSkillName, saveSkillSetting } from "./skill-settings.js";
 import fs from "fs-extra";
 import path from "node:path";
 import {
@@ -24,6 +26,7 @@ import {
 } from "./profile-entities.js";
 import { getProvider } from "./providers/index.js";
 import {
+  formatUnknownUpstream,
   collectSourcePlanning,
   createUpstreamFromSourceInput,
   loadLockfile,
@@ -311,7 +314,7 @@ export async function cmdProfileAddSkill({
     const upstreams = await loadUpstreamsConfig();
     upstreamDoc = upstreams.byId.get(normalizeRequiredText(upstream, "Upstream id"));
     if (!upstreamDoc) {
-      throw new Error(`Unknown upstream '${upstream}'.`);
+      throw new Error(formatUnknownUpstream(upstream, upstreams.byId));
     }
     requestedRef = await resolveRequestedRef({ upstreamDoc, ref });
   }
@@ -415,7 +418,7 @@ export async function cmdProfileRemoveSkill({
   const upstreams = await loadUpstreamsConfig();
   const upstreamDoc = upstreams.byId.get(upstreamId);
   if (!upstreamDoc) {
-    throw new Error(`Unknown upstream '${upstreamId}'.`);
+    throw new Error(formatUnknownUpstream(upstreamId, upstreams.byId));
   }
 
   const desiredRef = normalizeOptionalText(ref);
@@ -769,6 +772,10 @@ function normalizeMcpServersDocument(document) {
   const servers = {};
   for (const name of serverNames) {
     const server = document.servers[name] ?? {};
+    const usage = {
+      ...(server.enabled === false ? { enabled: false } : {}),
+      ...(Array.isArray(server.targets) && server.targets.length > 0 ? { targets: [...server.targets].sort() } : {})
+    };
     if (typeof server.url === "string" && server.url.trim().length > 0) {
       const transport = normalizeMcpTransport(server.transport);
       servers[name] = {
@@ -777,6 +784,7 @@ function normalizeMcpServersDocument(document) {
       if (transport === "http" || transport === "sse") {
         servers[name].transport = transport;
       }
+      Object.assign(servers[name], usage);
       continue;
     }
     const normalizedServer = {
@@ -791,7 +799,7 @@ function normalizeMcpServersDocument(document) {
     if (Object.keys(env).length > 0) {
       normalizedServer.env = env;
     }
-    servers[name] = normalizedServer;
+    servers[name] = { ...normalizedServer, ...usage };
   }
   return { servers };
 }
@@ -842,6 +850,7 @@ export async function cmdProfileAddMcp({ profile, name, command, url, args, env,
 
   const { mcpPath, document } = await loadMcpServersForProfile(profileName);
   const existed = Object.prototype.hasOwnProperty.call(document.servers, serverName);
+  const { enabled, targets } = document.servers[serverName] ?? {};
   document.servers[serverName] = serverUrl
     ? {
         url: normalizeKnownRemoteMcpUrl(serverUrl, serverTransport),
@@ -853,11 +862,38 @@ export async function cmdProfileAddMcp({ profile, name, command, url, args, env,
         ...(serverTransport === "stdio" ? { transport: "stdio" } : {}),
         ...(Object.keys(serverEnv).length > 0 ? { env: serverEnv } : {})
       };
+  Object.assign(document.servers[serverName], enabled === false ? { enabled } : {}, targets ? { targets } : {});
 
   const normalized = normalizeMcpServersDocument(document);
   await assertObjectMatchesSchema(normalized, SCHEMAS.mcpServers, mcpPath);
   await writeJsonFile(mcpPath, normalized);
   logInfo(`${existed ? "Updated" : "Added"} MCP server '${serverName}' for profile '${profileName}'.`);
+}
+
+export async function cmdProfileSetMcp({ profile, name, changes }) {
+  const profileName = normalizeRequiredText(profile, "Profile name");
+  const serverName = normalizeRequiredText(name, "MCP server name");
+  const { mcpPath, document } = await loadMcpServersForProfile(profileName);
+  if (!Object.prototype.hasOwnProperty.call(document.servers, serverName)) {
+    throw new Error(`MCP server '${serverName}' not found in profile '${profileName}'.`);
+  }
+  document.servers[serverName] = applyEntrySettings(document.servers[serverName], changes);
+  const normalized = normalizeMcpServersDocument(document);
+  await assertObjectMatchesSchema(normalized, SCHEMAS.mcpServers, mcpPath);
+  await writeJsonFile(mcpPath, normalized);
+  logInfo(`MCP server '${serverName}' in profile '${profileName}': ${describeEntrySettings(normalized.servers[serverName])}.`);
+}
+
+export async function cmdProfileSetSkill({ profile, name, changes }) {
+  const profileName = normalizeRequiredText(profile, "Profile name");
+  const { profile: profileDoc } = await resolveProfile(profileName);
+  const inventory = await buildProfileInventory(profileName);
+  await saveSkillSetting({
+    packRoot: await resolvePack(profileDoc),
+    profileName,
+    skillName: resolveSkillName(normalizeRequiredText(name, "Skill name"), inventory.skills.items.map((item) => item.name)),
+    changes
+  });
 }
 
 export async function cmdProfileRemoveMcp({ profile, name }) {

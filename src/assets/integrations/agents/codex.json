@@ -21,7 +21,6 @@
   },
   "skills": {
     "internalDir": ".codex/skills",
-    "bindMode": "children",
     "targets": {
       "windows": {
         "dir": "%USERPROFILE%\\\\.codex\\\\skills\\\\vendor_imports"
@@ -40,12 +39,12 @@
       "scripts": true,
       "assets": true,
       "references": true,
-      "helpers": false
+      "helpers": true,
+      "manualOnly": "openai-yaml"
     }
   },
   "commands": {
     "internalDir": ".codex/commands",
-    "bindMode": "root",
     "kind": "skills-backed",
     "supportVersion": 1,
     "targets": {

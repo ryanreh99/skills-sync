@@ -40,7 +40,7 @@ The package name is scoped; the installed command is `skills-sync`.
 ```bash
 skills-sync init                                   # create ~/.skills-sync/workspace
 skills-sync detect                                 # which agents are installed
-skills-sync profile new-skill code-review          # scaffold a local skill
+skills-sync profile new-skill code-review --description "Reviews a diff for bugs. Use before committing."
 skills-sync profile add-skill --source anthropics/skills --path skills/frontend-design   # or import one
 skills-sync profile add-mcp github --url https://api.githubcopilot.com/mcp/ --transport http
 skills-sync sync --dry-run                         # preview every change
@@ -52,6 +52,9 @@ skills-sync agents drift --dry-run                 # report drift; exits 1 on mi
 - Commands and hooks: `skills-sync profile add-command <name> --body "<prompt>"` and `skills-sync profile add-hook <name> --event beforeTool --command "<shell command>"`.
 - Profile mutations (`add-skill`, `add-mcp`, `add-command`, `add-hook` and their `remove-` forms) sync automatically unless `--no-sync` is passed.
 - New machine or backup: `skills-sync workspace export` writes the workspace config to `workspace/skills-sync.manifest.json` (deterministic, lock left out; add `--include-lock` to carry pinned revisions); on the other machine, `skills-sync workspace import --input <path> --replace` then `skills-sync sync`. `skills-sync workspace diff --input <path>` exits 1 only when config differs.
+- Choose who gets what: `skills-sync profile set-skill <name> --agents claude,codex`, `--disable`, or `--manual` (runs only when the user asks). `skills-sync profile set-mcp` takes `--agents` and `--disable`.
+- Check skills: `skills-sync doctor --skills` reports skills that will not load, or are so long that Claude Code drops their last sections.
+- Edit a skill in the pack or its source, never in an agent's folder: the next sync replaces it there and saves the edit under `workspace/backups/`.
 - Undo: `skills-sync unlink` removes everything skills-sync installed and restores instruction files it replaced.
 
 Run `skills-sync help` or see the command reference at https://github.com/ryanreh99/skills-sync/blob/main/docs/commands.md for every flag.

@@ -1,6 +1,7 @@
 import fs from "fs-extra";
 import path from "node:path";
 import { getPackInstructionsPath } from "./instructions.js";
+import { getSkillSettingsPath, loadSkillSettings } from "./skill-settings.js";
 import {
   CONFIG_PATH,
   LOCAL_OVERRIDES_ROOT,
@@ -73,6 +74,12 @@ async function collectSkillFiles(rootPath) {
   return files;
 }
 
+// Left out when empty, so a backup of a profile without skill settings compares equal to the profile.
+async function readPackSkillSettings(packRoot) {
+  const skillSettings = await loadSkillSettings(packRoot);
+  return Object.keys(skillSettings.skills).length > 0 ? { skillSettings } : {};
+}
+
 async function readPackInstructionsText(packRoot) {
   const instructionsPath = getPackInstructionsPath(packRoot);
   if (!(await fs.pathExists(instructionsPath))) {
@@ -95,6 +102,7 @@ async function collectWorkspaceProfiles() {
         mcpServers: await readJsonIfExists(path.join(packRoot, "mcp", "servers.json"), { servers: {} }),
         commands: await readJsonIfExists(path.join(packRoot, "commands", "commands.json"), { schemaVersion: 1, commands: [] }),
         hooks: await readJsonIfExists(path.join(packRoot, "hooks", "hooks.json"), { schemaVersion: 1, hooks: [] }),
+        ...(await readPackSkillSettings(packRoot)),
         skillFiles: await collectSkillFiles(path.join(packRoot, "skills")),
         ...(await readPackInstructionsText(packRoot))
       }
@@ -271,6 +279,10 @@ async function writeProfileFromManifest(entry, replace = false) {
   await writeJsonFile(path.join(packRoot, "mcp", "servers.json"), entry.pack?.mcpServers ?? { servers: {} });
   await writeJsonFile(path.join(packRoot, "commands", "commands.json"), entry.pack?.commands ?? { schemaVersion: 1, commands: [] });
   await writeJsonFile(path.join(packRoot, "hooks", "hooks.json"), entry.pack?.hooks ?? { schemaVersion: 1, hooks: [] });
+  if (isPlainObject(entry.pack?.skillSettings)) {
+    await assertObjectMatchesSchema(entry.pack.skillSettings, SCHEMAS.skillSettings, `profile '${profileName}' skill settings`);
+    await writeJsonFile(getSkillSettingsPath(packRoot), entry.pack.skillSettings);
+  }
   if (typeof entry.pack?.instructions === "string") {
     await fs.ensureDir(path.dirname(getPackInstructionsPath(packRoot)));
     await fs.writeFile(getPackInstructionsPath(packRoot), entry.pack.instructions, "utf8");

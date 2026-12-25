@@ -132,6 +132,11 @@ function inferImportedSkillName(upstream, selectionPath) {
   return upstream.id;
 }
 
+export function formatUnknownUpstream(upstreamId, upstreamById) {
+  const known = [...upstreamById.keys()].sort((left, right) => left.localeCompare(right));
+  return `Unknown upstream '${upstreamId}'. ${known.length > 0 ? `Registered: ${known.join(", ")}.` : "None is registered yet; add one with 'upstream add'."}`;
+}
+
 export function getLockKey(upstreamId, ref) {
   return `${upstreamId}::${ref}`;
 }
@@ -338,7 +343,7 @@ async function resolveReferenceCandidatesForSkillLookup({
   } else if (upstreamId) {
     const upstream = upstreams.byId.get(upstreamId);
     if (!upstream) {
-      throw new Error(`Unknown upstream '${upstreamId}'.`);
+      throw new Error(formatUnknownUpstream(upstreamId, upstreams.byId));
     }
     referenceCandidates = upstream.provider === "git"
       ? [{
@@ -404,7 +409,7 @@ async function resolveInspectableUpstreams(filters) {
   } else if (filters.upstreamId) {
     const upstream = upstreams.byId.get(filters.upstreamId);
     if (!upstream) {
-      throw new Error(`Unknown upstream '${filters.upstreamId}'.`);
+      throw new Error(formatUnknownUpstream(filters.upstreamId, upstreams.byId));
     }
     if (upstream.provider === "local-path") {
       candidates.push({

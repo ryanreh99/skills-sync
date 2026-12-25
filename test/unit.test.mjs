@@ -72,6 +72,11 @@ import { createDoctorReport } from "../src/domain/doctor/report.js";
 import { renderDetectText } from "../src/presentation/presenters/detect-presenter.js";
 import { presentDoctorReport } from "../src/presentation/presenters/doctor-presenter.js";
 import { redactPathDetails } from "../src/shared/text.js";
+import { maskMcpServerSecrets } from "../src/shared/mask-mcp-server.js";
+import { closestMatch } from "../src/shared/suggestions.js";
+import { checkSkill } from "../src/domain/doctor/skill-health.js";
+import { isManualOnlyMarkdown, setCodexInvocation, setMarkdownInvocation } from "../src/infra/internal/skill-invocation.js";
+import { mergeSkillSettings, resolveSkillName, selectMcpServersForAgent } from "../src/infra/internal/skill-settings.js";
 
 function createAgentIntegrationFixture(overrides = {}) {
   const {
@@ -93,7 +98,6 @@ function createAgentIntegrationFixture(overrides = {}) {
     },
     skills: {
       internalDir: ".fixture/skills",
-      bindMode: "root",
       targets: {
         windows: {
           dir: "%USERPROFILE%\\\\.fixture\\\\skills"
@@ -121,7 +125,6 @@ function createAgentIntegrationFixture(overrides = {}) {
     },
     commands: {
       internalDir: ".fixture/commands",
-      bindMode: "root",
       kind: "markdown-files",
       supportVersion: 1,
       targets: {
@@ -2495,4 +2498,86 @@ test("onFailure reaches Claude command and http hooks and is reported where it i
   const codex = buildHookProjection({ hooks: hooks.hooks.filter((entry) => entry.id === "cmd") }, { id: "codex", hookKind: "json-hooks" });
   assert.equal("onFailure" in codex.items[0].hooks[0], false);
   assert.match(codex.diagnostics[0].message, /onFailure 'block'/);
+});
+
+test("checkSkill finds headers that agents reject or misread", () => {
+  const codes = (markdown, options = {}) =>
+    checkSkill({ name: "x", markdown, agents: ["claude", "codex"], isManualOnly: false, agentsWithoutManualOnly: ["gemini"], ...options }).issues.map((issue) => issue.code);
+  const withHeader = (header, body = "Body.") => `---\n${header}\n---\n\n${body}\n`;
+  assert.deepEqual(codes(withHeader("name: x\ndescription: Reviews code. Use before committing.")), []);
+  assert.deepEqual(codes(withHeader("name: x\ndescription: >\n  Folded: with a colon,\n  over two lines.")), []);
+  assert.deepEqual(codes(withHeader("name: x\ndescription: \"Quoted: fine # too.\"")), []);
+  assert.deepEqual(codes("# No header\n"), ["missing-header"]);
+  assert.deepEqual(codes(withHeader("name: x")), ["missing-description"]);
+  assert.deepEqual(codes(withHeader("description: No name.")), ["missing-name"]);
+  assert.deepEqual(codes(withHeader("name: x\ndescription: Use for AWS: ECS.")), ["ambiguous-yaml"]);
+  assert.deepEqual(codes(withHeader("name: x\ndescription: Issue tracker #1 helper.")), ["ambiguous-yaml"]);
+  assert.deepEqual(codes(withHeader("name: x\ndescription: \"Never closed.")), ["ambiguous-yaml"]);
+  assert.deepEqual(codes(withHeader(`name: ${"n".repeat(65)}\ndescription: Fine.`)), ["long-name"]);
+  assert.deepEqual(codes(withHeader(`name: x\ndescription: ${"d".repeat(1100)}`)), ["long-description"]);
+  assert.deepEqual(codes(withHeader("name: x\ndescription: Fine.", "Run $ARGUMENTS.")), ["claude-only"]);
+  assert.deepEqual(codes(withHeader("name: x\ndescription: Fine."), { agents: ["gemini"], isManualOnly: true }), ["manual-only-ignored"]);
+
+  const long = withHeader("name: x\ndescription: Fine.", `# Kept\n\n${"word ".repeat(4500)}\n\n\`\`\`\n# not a heading\n\`\`\`\n\n## Lost`);
+  const [issue] = checkSkill({ name: "x", markdown: long, agents: ["claude"], isManualOnly: false, agentsWithoutManualOnly: [] }).issues;
+  assert.equal(issue.code, "long-body");
+  assert.match(issue.message, /can be lost: Lost\./);
+  assert.deepEqual(codes(long, { agents: ["codex"] }), [], "the limit is Claude Code's alone.");
+});
+
+test("skill invocation is written the way each agent reads it", () => {
+  const manual = "---\nname: x\ndisable-model-invocation: true\n---\nBody\n";
+  assert.equal(isManualOnlyMarkdown(manual), true);
+  assert.equal(isManualOnlyMarkdown("---\nmetadata:\n  disable-model-invocation: true\n---\n"), false, "a nested key is not the setting.");
+  assert.equal(isManualOnlyMarkdown("Body\ndisable-model-invocation: true\n"), false);
+  assert.equal(setMarkdownInvocation(manual, "auto"), "---\nname: x\n---\nBody\n");
+  assert.equal(setMarkdownInvocation("---\r\nname: x\r\n---\r\nBody", "manual"), "---\r\nname: x\r\ndisable-model-invocation: true\r\n---\r\nBody");
+
+  assert.equal(setCodexInvocation("", "manual"), "policy:\n  allow_implicit_invocation: false\n");
+  assert.equal(setCodexInvocation("policy:\n    products: [a]\n", "manual"), "policy:\n    allow_implicit_invocation: false\n    products: [a]\n");
+  assert.equal(setCodexInvocation("policy: { products: [a] }\n", "manual"), "policy: { allow_implicit_invocation: false, products: [a] }\n");
+  const explicit = "policy:\n  allow_implicit_invocation: true\n";
+  assert.equal(setCodexInvocation(explicit, "manual"), explicit, "the author's explicit choice stays.");
+  assert.equal(setCodexInvocation(explicit, "manual", { override: true }), "policy:\n  allow_implicit_invocation: false\n");
+});
+
+test("skill settings merge by skill and select servers per agent", () => {
+  assert.deepEqual(
+    mergeSkillSettings([
+      { skills: { a: { enabled: false }, b: { targets: ["codex", "claude", "codex"] } } },
+      { skills: { a: { invocation: "manual" }, c: {} } }
+    ]).skills,
+    { a: { invocation: "manual" }, b: { targets: ["claude", "codex"] } }
+  );
+  const names = ["custom/close", "other/close", "custom/review"];
+  assert.equal(resolveSkillName("review", names), "custom/review");
+  assert.equal(resolveSkillName("vendor__custom__close", names), "custom/close");
+  assert.throws(() => resolveSkillName("close", names), /ambiguous/);
+  assert.deepEqual(
+    selectMcpServersForAgent({ mcpServers: { a: { command: "a", targets: ["codex"] }, b: { command: "b" } } }, "claude"),
+    { mcpServers: { b: { command: "b" } } }
+  );
+});
+
+test("maskMcpServerSecrets hides secrets and leaves the rest readable", () => {
+  assert.deepEqual(
+    maskMcpServerSecrets({
+      name: "s",
+      command: "npx",
+      args: ["-y", "pkg", "--api-key", "abc", "--token=abc", "--port", "8080", "ghp_abcdefghijklmnop"],
+      env: { API_TOKEN: "abc", GITHUB_TOKEN: "${GITHUB_TOKEN}", MODE: "fast", ROOT: "C:/Users/someone/projects/with/a/long/path1" }
+    }),
+    {
+      name: "s",
+      command: "npx",
+      args: ["-y", "pkg", "--api-key", "***", "--token=***", "--port", "8080", "***"],
+      env: { API_TOKEN: "***", GITHUB_TOKEN: "${GITHUB_TOKEN}", MODE: "fast", ROOT: "C:/Users/someone/projects/with/a/long/path1" }
+    }
+  );
+  assert.equal(maskMcpServerSecrets({ url: "https://user:pw@example.com/mcp?token=abc&mode=fast" }).url, "https://***@example.com/mcp?token=***&mode=fast");
+});
+
+test("closestMatch suggests near misses only", () => {
+  assert.equal(closestMatch("doctr", ["doctor", "detect"]), "doctor");
+  assert.equal(closestMatch("frobnicate", ["doctor", "detect"]), null);
 });

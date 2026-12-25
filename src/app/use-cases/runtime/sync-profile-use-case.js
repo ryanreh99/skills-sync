@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { applyBindings, cmdApply } from "../../../infra/internal/bindings.js";
 import { buildProfile, previewProfile } from "../../../infra/internal/build.js";
+import { warnAboutSkillHealth } from "../../../infra/internal/skill-health-report.js";
 import { readDefaultProfile } from "../../../infra/internal/config.js";
 import { RUNTIME_INTERNAL_ROOT } from "../../../infra/internal/core.js";
 import { normalizeOptionalText } from "../../../shared/text.js";
@@ -49,7 +50,8 @@ export async function runSyncProfileUseCase({
       agents
     });
   }
-  return cmdApply(applyProfile, { entities, agents });
+  await cmdApply(applyProfile, { entities, agents });
+  await warnAboutSkillHealth();
 }
 
 export async function runPostMutationSyncUseCase({

@@ -66,6 +66,7 @@ export function bindingSurfaceForKind(kind) {
     case "dir":
       return "skills";
     case "command-dir":
+    case "command-file":
       return "commands";
     case "config":
       return "mcp";

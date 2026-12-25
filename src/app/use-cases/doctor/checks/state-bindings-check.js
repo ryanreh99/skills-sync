@@ -7,9 +7,10 @@ import {
   pathsEqual
 } from "../../../../infra/internal/core.js";
 import { getAgentIntegrationsById } from "../../../../infra/internal/agent-integrations.js";
+import { getUnlinkedMarkerPath } from "../../../../infra/internal/bindings.js";
 import { loadEffectiveTargets } from "../../../../infra/internal/config.js";
 import { validateManagedHookBindingTargetForAgent } from "../../../../infra/internal/hook-config.js";
-import { validateManagedMcpBindingTargetForAgent } from "../../../../infra/internal/mcp-config.js";
+import { buildAgentManagedServerEntries, validateManagedMcpBindingTargetForAgent } from "../../../../infra/internal/mcp-config.js";
 import { INSTRUCTIONS_BINDING_KIND, inspectInstructionsBinding } from "../../../../infra/internal/instructions.js";
 import {
   addDoctorError,
@@ -28,7 +29,7 @@ function getExpectedTargetRaw(binding, targets) {
   if (binding.kind === "dir") {
     return target.skillsDir ?? null;
   }
-  if (binding.kind === "command-dir") {
+  if (binding.kind === "command-dir" || binding.kind === "command-file") {
     return target.commandsDir ?? null;
   }
   if (binding.kind === "config") {
@@ -43,13 +44,20 @@ function getExpectedTargetRaw(binding, targets) {
   return null;
 }
 
-function getManagedServerNames(canonicalMcp) {
-  return Object.keys(canonicalMcp?.mcpServers ?? {}).sort((left, right) => left.localeCompare(right));
+// Agents can rename a server (Claude Code allows no slash in a name), so the projected names count.
+function getManagedServerNames(canonicalMcp, integration) {
+  return canonicalMcp && integration
+    ? buildAgentManagedServerEntries(canonicalMcp, integration).map((entry) => entry.managedName)
+    : [];
 }
 
 export async function runStateBindingsCheck(report, state) {
   if (!state) {
-    addDoctorWarning(report, "No active profile state found.");
+    if ((await runtimePathExists("common", "bundle.json")) && !(await fs.pathExists(getUnlinkedMarkerPath()))) {
+      addDoctorError(report, "A profile was built, but no record of installed links exists, so agents may be missing their skills. Run sync.");
+    } else {
+      addDoctorWarning(report, "No active profile state found.");
+    }
     return;
   }
 
@@ -81,7 +89,15 @@ export async function runStateBindingsCheck(report, state) {
 
   const bundleMcpPath = getRuntimeBundlePath("common", "mcp.json");
   const canonicalMcp = (await runtimePathExists("common", "mcp.json")) ? await fs.readJson(bundleMcpPath) : null;
-  const expectedManagedNames = getManagedServerNames(canonicalMcp);
+
+  for (const item of Array.isArray(state.keptOwn) ? state.keptOwn : []) {
+    if (await existsOrLink(item.targetPath)) {
+      addDoctorWarning(
+        report,
+        `${item.tool} uses your own ${item.targetPath} instead of the profile's version. Rename or remove it, then run sync, to use the profile's.`
+      );
+    }
+  }
 
   for (const binding of Array.isArray(state.bindings) ? state.bindings : []) {
     const expectedRaw = getExpectedTargetRaw(binding, targets);
@@ -92,11 +108,9 @@ export async function runStateBindingsCheck(report, state) {
 
     const expectedTargetPath = expandTargetPath(expectedRaw, state.os);
     const integration = integrationsById.get(binding.tool);
-    const nestedDirBinding =
-      binding.kind === "dir" &&
-      integration?.internal?.skillsBindMode === "children" &&
-      isInsidePath(expectedTargetPath, binding.targetPath);
-    if (!pathsEqual(binding.targetPath, expectedTargetPath) && !nestedDirBinding) {
+    const nestedBinding =
+      ["dir", "command-dir", "command-file"].includes(binding.kind) && isInsidePath(expectedTargetPath, binding.targetPath);
+    if (!pathsEqual(binding.targetPath, expectedTargetPath) && !nestedBinding) {
       addDoctorError(
         report,
         `Binding target mismatch for ${binding.tool}:${binding.kind}. Expected '${expectedTargetPath}', found '${binding.targetPath}'. Re-run sync to migrate the binding.`
@@ -131,7 +145,7 @@ export async function runStateBindingsCheck(report, state) {
         configKind: binding.configKind ?? integration?.mcpKind ?? null,
         bindingMethod: binding.method,
         targetPath: binding.targetPath,
-        expectedManagedNames
+        expectedManagedNames: getManagedServerNames(canonicalMcp, integration)
       });
       if (validationError) {
         addDoctorError(report, validationError);
@@ -171,7 +185,11 @@ export async function runStateBindingsCheck(report, state) {
       continue;
     }
     if (!(await bindingMatches(binding))) {
-      addDoctorError(report, `Binding mismatch: ${binding.targetPath} no longer matches ${binding.sourcePath}.`);
+      if (binding.kind === "command-file") {
+        addDoctorWarning(report, `Managed command was edited since the last sync: ${binding.targetPath}. The next sync saves your version beside it.`);
+      } else {
+        addDoctorError(report, `Binding mismatch: ${binding.targetPath} no longer matches ${binding.sourcePath}.`);
+      }
     }
   }
 }

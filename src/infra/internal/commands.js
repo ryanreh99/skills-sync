@@ -141,11 +141,24 @@ function renderGeminiCommandContent(command, support) {
   return `${lines.join("\n")}\n`;
 }
 
+// Codex refuses a skill without a description, so a command that has none gets one from its own text.
+function describeCommand(command) {
+  const description = normalizeOptionalText(command.description);
+  if (description) {
+    return description;
+  }
+  const firstLine = String(command.body ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^#+\s*/, "").trim())
+    .find((line) => line.length > 0);
+  return `Use when the user asks for /${command.name}.${firstLine ? ` ${firstLine.slice(0, 200)}` : ""}`;
+}
+
 function renderCodexCommandSkill(command) {
   const lines = [
     renderYamlFrontmatter([
-      ["title", command.name],
-      ["summary", command.description ?? null]
+      ["name", command.name],
+      ["description", describeCommand(command)]
     ]).trimEnd(),
     "",
     `# /${command.name}`,
@@ -338,13 +351,21 @@ export async function projectCommandsForAgent({ bundleCommandsPath, runtimeComma
   };
 }
 
+async function isDirectoryEntry(parentPath, entry) {
+  if (!entry.isSymbolicLink()) {
+    return entry.isDirectory();
+  }
+  const stats = await fs.stat(path.join(parentPath, entry.name)).catch(() => null);
+  return stats?.isDirectory() === true;
+}
+
 async function walkFiles(rootPath, matcher, currentRelative = "", entries = []) {
   const absolutePath = currentRelative.length > 0 ? path.join(rootPath, currentRelative) : rootPath;
   const children = await fs.readdir(absolutePath, { withFileTypes: true });
   children.sort((left, right) => left.name.localeCompare(right.name));
   for (const child of children) {
     const nextRelative = currentRelative.length > 0 ? path.join(currentRelative, child.name) : child.name;
-    if (child.isDirectory()) {
+    if (await isDirectoryEntry(absolutePath, child)) {
       await walkFiles(rootPath, matcher, nextRelative, entries);
       continue;
     }
@@ -362,10 +383,13 @@ async function discoverSkillLikeDirectories(rootPath, currentRelative = "", entr
   if (hasSkill && currentRelative.length > 0) {
     entries.push(toPosixPath(currentRelative));
   }
-  const directories = children
-    .filter((child) => child.isDirectory())
-    .map((child) => child.name)
-    .sort((left, right) => left.localeCompare(right));
+  const directories = [];
+  for (const child of children) {
+    if (await isDirectoryEntry(absolutePath, child)) {
+      directories.push(child.name);
+    }
+  }
+  directories.sort((left, right) => left.localeCompare(right));
   for (const directory of directories) {
     const nextRelative = currentRelative.length > 0 ? path.join(currentRelative, directory) : directory;
     await discoverSkillLikeDirectories(rootPath, nextRelative, entries);

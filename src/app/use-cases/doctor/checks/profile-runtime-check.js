@@ -7,6 +7,7 @@ import { validateProjectedHookConfigForAgent } from "../../../../infra/internal/
 import { getBundleInstructionsPath } from "../../../../infra/internal/instructions.js";
 import { fileSha256 } from "../../../../infra/internal/core.js";
 import { validateProjectedMcpConfigForAgent } from "../../../../infra/internal/mcp-config.js";
+import { isSkillSentToAgent } from "../../../../infra/internal/skill-settings.js";
 import { SCHEMAS, assertJsonFileMatchesSchema, toFileSystemRelativePath } from "../../../../infra/internal/core.js";
 import { addDoctorError, addDoctorWarning } from "../../../../domain/doctor/report.js";
 import { getRuntimeBundlePath } from "../../../../infra/repositories/runtime-repository.js";
@@ -28,6 +29,7 @@ async function validateRuntimeArtifacts({
   normalizedCommands,
   normalizedHooks,
   effectiveInstructions = null,
+  skillSettings,
   report
 }) {
   const bundleMetadataPath = getRuntimeBundlePath("common", "bundle.json");
@@ -93,7 +95,7 @@ async function validateRuntimeArtifacts({
   }
 
   for (const integration of integrations) {
-    for (const entry of allEntries) {
+    for (const entry of allEntries.filter((item) => isSkillSentToAgent(skillSettings, item.destRelative, integration.id))) {
       const target = path.join(
         resolveAgentRuntimePath(getRuntimeBundlePath(), integration, "skills"),
         toFileSystemRelativePath(entry.destRelative)
@@ -213,6 +215,7 @@ export async function runProfileRuntimeCheck({
 
     await validateRuntimeArtifacts({
       effectiveInstructions: effectiveState.effectiveInstructions ?? null,
+      skillSettings: effectiveState.effectiveSkillSettings,
       profile,
       packRoot,
       packRoots: effectiveState.packs.map((item) => item.packRoot),

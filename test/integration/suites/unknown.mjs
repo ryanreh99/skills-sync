@@ -21,10 +21,21 @@ export async function run() {
 
   for (const args of removedOrInvalid) {
     const result = runCli(args, 2);
+    const option = args.find((arg) => arg === "--trust-state" || arg === "--no-lock-update");
     assert.equal(
       (result.stderr || "").trim(),
-      "Unknown command. See: help",
+      `${option ? `Unknown option '${option}'.` : "Unknown command."} See: help`,
       `Expected rejection message for: ${args.join(" ")}`
     );
+  }
+
+  for (const [args, hint] of [
+    [["upstream", "list"], "list upstreams"],
+    [["profile", "list"], "ls"],
+    [["export"], "workspace export"],
+    [["doctr"], "doctor"],
+    [["profile", "add-skil"], "profile add-skill"]
+  ]) {
+    assert.equal(runCli(args, 2).stderr.trim(), `Unknown command. Did you mean '${hint}'? See: help`);
   }
 }

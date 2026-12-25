@@ -336,11 +336,7 @@ function runGit(args, cwd) {
   assert.equal(result.status, 0, `git ${args.join(" ")} should succeed.\n${result.stdout ?? ""}\n${result.stderr ?? ""}`);
 }
 
-/**
- * In a Codex home without a vendor_imports folder, the skills binding is one link into the generated
- * runtime and the commands binding lives inside it. Rebuilding the runtime removes that nested
- * binding, so a sync that selects other surfaces or agents has to put it back.
- */
+/** A Codex home without a vendor_imports folder gets a real one, with a link per skill and command inside. */
 async function runFreshCodexHomeChecks() {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-codex-home-"));
   const env = { HOME: home, USERPROFILE: home, SKILLS_SYNC_HOME: path.join(home, ".skills-sync") };
@@ -380,8 +376,10 @@ async function runFreshCodexHomeChecks() {
     );
 
     runCliWithInput(["sync"], { env });
-    assert.equal((await fs.lstat(vendorImports)).isSymbolicLink(), true, "a fresh Codex home should get one skills link.");
-    assert.equal(await pathExists(commandSkill), true, "a full sync should bind Codex commands inside the skills link.");
+    assert.equal((await fs.lstat(vendorImports)).isSymbolicLink(), false, "a fresh Codex home should get a real skills folder.");
+    assert.equal((await fs.lstat(path.join(vendorImports, "custom"))).isSymbolicLink(), true, "skills should be linked one by one.");
+    assert.equal(await pathExists(commandSkill), true, "a full sync should install Codex commands.");
+    assert.match(await fs.readFile(commandSkill, "utf8"), /^---\nname: "nested-command"\ndescription: ".*Summarize the staged changes\."/, "Codex rejects a skill without a description.");
     for (const skillPath of [
       path.join(vendorImports, "custom", "root-skill"),
       path.join(home, ".claude", "skills", "vendor__custom__root-skill")
@@ -472,7 +470,6 @@ async function runDryRunChecks() {
     await fs.mkdir(path.join(home, ".claude"));
     await fs.writeFile(path.join(home, ".claude", "settings.json"), "{\"model\": \"x\"}\n", "utf8");
     await fs.writeFile(path.join(home, ".claude", "CLAUDE.md"), "Own notes.\n", "utf8");
-    // An existing vendor_imports folder makes Codex link each skill on its own.
     await fs.mkdir(path.join(home, ".codex", "skills", "vendor_imports"), { recursive: true });
     await fs.writeFile(path.join(home, ".codex", "config.toml"), "model = \"x\"\n", "utf8");
     await writeSkill(localSource, "alpha", "Version one.");

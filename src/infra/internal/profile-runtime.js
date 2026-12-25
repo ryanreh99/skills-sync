@@ -9,6 +9,7 @@ import {
   mergeHooksDocuments
 } from "./profile-entities.js";
 import { resolveEffectiveInstructions } from "./instructions.js";
+import { loadSkillSettings, mergeSkillSettings } from "./skill-settings.js";
 
 function uniqueByKey(items, keyFn) {
   const map = new Map();
@@ -87,6 +88,7 @@ export async function loadEffectiveProfileState(profileName) {
   const mcpDocs = [];
   const commandsDocs = [];
   const hooksDocs = [];
+  const skillSettingsDocs = [];
 
   for (const item of chain) {
     const packRoot = await resolvePack(item.profile);
@@ -100,6 +102,7 @@ export async function loadEffectiveProfileState(profileName) {
     mcpDocs.push(await loadMcpForPack(packRoot));
     commandsDocs.push((await loadCommandsManifest(packRoot)).document);
     hooksDocs.push((await loadHooksManifest(packRoot)).document);
+    skillSettingsDocs.push(await loadSkillSettings(packRoot));
   }
 
   const effectiveProfile = chain[chain.length - 1].profile;
@@ -110,6 +113,7 @@ export async function loadEffectiveProfileState(profileName) {
     chain,
     packs,
     effectiveInstructions,
+    effectiveSkillSettings: mergeSkillSettings(skillSettingsDocs),
     effectiveProfile,
     effectiveSources: mergeSourcesDocuments(sourcesDocs),
     effectiveMcpDocument: mergeMcpDocuments(mcpDocs),

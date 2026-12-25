@@ -144,6 +144,7 @@ export async function run({ runtimePath, localOverridesPath }) {
       "---",
       "title: agent-drift-skill",
       "summary: Drift classification fixture",
+      "disable-model-invocation: true",
       "---",
       "",
       "# agent-drift-skill",
@@ -174,8 +175,8 @@ export async function run({ runtimePath, localOverridesPath }) {
   assert.equal(Boolean(fixtureImport), true, "agent drift fixture should create a lockfile import row.");
   fixtureImport.projection = fixtureImport.projection ?? {};
   fixtureImport.projection.adapters = fixtureImport.projection.adapters ?? {};
-  fixtureImport.projection.adapters.cursor = fixtureImport.projection.adapters.cursor ?? {};
-  fixtureImport.projection.adapters.cursor.contractVersion = 999;
+  fixtureImport.projection.adapters.gemini = fixtureImport.projection.adapters.gemini ?? {};
+  fixtureImport.projection.adapters.gemini.contractVersion = 999;
   await fs.writeFile(lockPath, `${JSON.stringify(lockDoc, null, 2)}\n`, "utf8");
 
   // The planted projection-mismatch is error-severity drift, so the command exits 1.
@@ -189,9 +190,9 @@ export async function run({ runtimePath, localOverridesPath }) {
     "json"
   ], 1);
   const classifiedDriftPayload = JSON.parse(classifiedDriftJson.stdout.trim());
-  const cursorClassifiedAgent = classifiedDriftPayload.agents.find((agent) => agent.tool === "cursor");
-  assert.equal(Boolean(cursorClassifiedAgent), true, "agents drift should include cursor in classified output.");
-  const classifiedCodes = cursorClassifiedAgent.classes.map((issue) => issue.code);
+  const geminiClassifiedAgent = classifiedDriftPayload.agents.find((agent) => agent.tool === "gemini");
+  assert.equal(Boolean(geminiClassifiedAgent), true, "agents drift should include gemini in classified output.");
+  const classifiedCodes = geminiClassifiedAgent.classes.map((issue) => issue.code);
   assert.equal(
     classifiedCodes.includes("projection-mismatch"),
     true,

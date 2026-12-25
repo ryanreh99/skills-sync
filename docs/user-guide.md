@@ -149,8 +149,46 @@ skills-sync profile diff personal work --format json
 Scaffold a new local skill:
 
 ```bash
-skills-sync profile new-skill review-helper --profile personal --frontmatter --include-scripts
+skills-sync profile new-skill review-helper --profile personal --description "Reviews a diff for bugs. Use before committing." --include-scripts
 ```
+
+The new `SKILL.md` always has a `name` and a `description`, because Codex and Gemini CLI skip a skill without them.
+
+## Choosing Which Agents Get A Skill Or MCP Server
+
+```bash
+skills-sync profile set-skill review-helper --agents claude,codex
+skills-sync profile set-skill deploy --manual
+skills-sync profile set-skill old-helper --disable
+skills-sync profile set-mcp github --agents claude
+```
+
+- `--disable` keeps the entry in the profile and sends it to no agent. `--enable` undoes it
+- `--agents` limits an entry to the named agents. `--all-agents` undoes it
+- `--manual` makes a skill run only when you ask for it, and `--auto` lets agents start it whatever the skill says. `--default-invocation` follows the skill's own setting
+- A skill can be named in full (`custom/close`) or by its last part when only one skill has it
+
+Skill settings live in the pack's `skills.json`, apart from the skills, so imported skills are not modified. Server settings are the `enabled` and `targets` fields in `mcp/servers.json`. A profile that extends another can override either. Exports carry both.
+
+## Your Own Files In Agent Folders
+
+`sync` installs skills and commands one by one into the agent's real folder and leaves everything else in it alone.
+
+- A skill or command of yours with the same name as one in the profile stays, and that agent does not get the profile's. `sync`, `doctor` and `agents drift` say so. Rename yours to get both
+- An agent's skills folder that is itself a link to somewhere else is not written to. `sync` names it and goes on with the other agents
+- A synced skill edited in place is saved to `workspace/backups/agent-edits-<timestamp>/<agent>/` before the profile's version returns. Edit the skill in the pack or in its source to keep a change
+- An edited command file is saved beside the original as `<file>.skills-sync-backup-<timestamp>`
+- If your profile and an agent's config define the same MCP server, the profile decides its command, arguments, environment and address. Your other settings for it, such as timeouts, tool lists, approvals and headers, stay as long as both entries start the same command or reach the same address
+- An MCP server edited in the agent's config is put back by the next `sync`, which names it. Change it with `profile add-mcp`
+
+## Checking Skills
+
+```bash
+skills-sync doctor --skills
+skills-sync doctor --skills --format json
+```
+
+The check covers the profile that was synced last and exits 1 when a skill has a problem that keeps an agent from loading it. Token counts are estimated at four bytes per token. The limits come from each agent's documentation: Claude Code keeps the first 5,000 tokens of a skill after it summarizes a chat, cuts a description at 1,536 characters and gives the skill list 1% of its context. Copilot CLI and the Agent Skills standard allow 1,024 characters per description. Codex CLI 0.176 and later choose skills by name alone unless `omit_skill_descriptions = false` is set under `[features]`.
 
 ## Workspace Manifests
 
@@ -192,6 +230,8 @@ Important workspace files:
 - `workspace/skills-sync.lock.json`: resolved imported-source state, revisions, content digests, projection metadata, refresh metadata, and eval state
 - `workspace/skills-sync.manifest.json`: exported workspace config for restore or reconcile workflows, plus lock pins when exported with `--include-lock`
 - `workspace/state/active-profile.json`: current synced runtime state used by `unlink` and drift checks
+- `workspace/packs/<profile>/skills.json`: which agents get which skill, written by `profile set-skill`
+- `workspace/backups/`: skills and commands that were edited inside an agent's folder, saved before `sync` replaced them
 
 ## Interactive Shell
 

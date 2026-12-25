@@ -233,10 +233,15 @@ export function normalizeMcpManifest(serversManifest) {
   const normalizedServers = {};
   for (const name of sortedNames) {
     const server = servers[name] ?? {};
+    if (server.enabled === false) {
+      continue;
+    }
+    const targets = Array.isArray(server.targets) && server.targets.length > 0 ? { targets: [...server.targets].sort() } : {};
     if (typeof server.url === "string" && server.url.trim().length > 0) {
       const transport = normalizeMcpTransport(server.transport);
       const normalizedServer = {
-        url: normalizeKnownRemoteMcpUrl(server.url.trim(), transport)
+        url: normalizeKnownRemoteMcpUrl(server.url.trim(), transport),
+        ...targets
       };
       if (transport === "http" || transport === "sse") {
         normalizedServer.transport = transport;
@@ -247,7 +252,8 @@ export function normalizeMcpManifest(serversManifest) {
     const normalizedServer = {
       transport: "stdio",
       command: server.command,
-      args: Array.isArray(server.args) ? server.args : []
+      args: Array.isArray(server.args) ? server.args : [],
+      ...targets
     };
     const env = normalizeMcpEnvMap(server.env);
     if (Object.keys(env).length > 0) {

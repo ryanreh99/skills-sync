@@ -55,6 +55,7 @@ export const SCHEMAS = {
   profile: path.join(ASSETS_ROOT, "contracts", "inputs", "profile.schema.json"),
   packManifest: path.join(ASSETS_ROOT, "contracts", "inputs", "pack-manifest.schema.json"),
   mcpServers: path.join(ASSETS_ROOT, "contracts", "inputs", "mcp-servers.schema.json"),
+  skillSettings: path.join(ASSETS_ROOT, "contracts", "inputs", "skill-settings.schema.json"),
   commands: path.join(ASSETS_ROOT, "contracts", "inputs", "commands.schema.json"),
   hooks: path.join(ASSETS_ROOT, "contracts", "inputs", "hooks.schema.json"),
   packSources: path.join(ASSETS_ROOT, "contracts", "inputs", "pack-sources.schema.json"),
@@ -414,7 +415,7 @@ export async function bindingMatches(binding) {
   }
 
   if (binding.method === "copy") {
-    if (binding.kind === "file") {
+    if (binding.kind === "file" || binding.kind === "command-file") {
       if (binding.hash) {
         const targetHash = await fileSha256(binding.targetPath);
         return targetHash === binding.hash;

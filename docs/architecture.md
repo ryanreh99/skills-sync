@@ -78,8 +78,10 @@ The common bundle is the stable internal model. The per-agent folders are genera
 
 `sync` and `apply` materialize the generated projections into agent runtime locations.
 
-- skills are linked where possible
-- commands are linked or copied from generated projections
+- each skill is linked into the agent's own skills folder, which stays a real folder
+- command files are copied, and command folders are linked
+- a skill or command of the user's with the same name stays, and is recorded as `keptOwn` in the state
+- when any step fails, the previous links, files and state are put back
 - hooks are merged into supported agent config files through managed hook sections
 - MCP config is merged into managed sections only
 - unmanaged user config is preserved
@@ -132,6 +134,14 @@ Within that layout, the main control points remain:
   Bundle assembly from local skills, imported skills, command manifests, hook manifests, and MCP state.
 - `src/infra/internal/profile-entities.js`
   Normalization and inheritance merge logic for profile-managed commands and hooks.
+- `src/infra/internal/skill-settings.js`
+  Which agents receive a skill or MCP server, and whether agents may start a skill on their own.
+- `src/infra/internal/skill-invocation.js`
+  Translation of "run only when asked" into each agent's format.
+- `src/infra/internal/agent-edits.js`
+  Finds files changed inside synced agent folders and saves them before the runtime is replaced.
+- `src/domain/doctor/skill-health.js`
+  The skill checks behind `doctor --skills`, without any file access.
 - `src/infra/internal/bindings.js`
   Runtime apply and unlink behavior for managed skills, commands, hooks, and MCP config.
 - `src/infra/internal/inventory.js`

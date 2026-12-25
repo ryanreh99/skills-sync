@@ -21,7 +21,6 @@
   },
   "skills": {
     "internalDir": ".copilot/skills",
-    "bindMode": "root",
     "targets": {
       "windows": {
         "dir": "%USERPROFILE%\\\\.copilot\\\\skills"
@@ -37,15 +36,15 @@
       "nestedDiscovery": false,
       "instructions": true,
       "frontmatter": true,
-      "scripts": false,
+      "scripts": true,
       "assets": true,
       "references": true,
-      "helpers": false
+      "helpers": true,
+      "manualOnly": "frontmatter"
     }
   },
   "commands": {
     "internalDir": ".copilot/commands",
-    "bindMode": "root",
     "kind": "unsupported",
     "supportVersion": 1,
     "targets": {

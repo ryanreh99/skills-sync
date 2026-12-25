@@ -233,12 +233,13 @@ async function runMissingRefChecks() {
     const workspace = path.join(home, ".skills-sync", "workspace");
     const runtime = path.join(home, ".skills-sync", "internal");
     const claudeSkills = path.join(home, ".claude", "skills");
+    const listSkills = () => fs.readdir(claudeSkills).catch(() => []);
     const assertRefused = async (args, ref, source = repo) => {
-      const before = [await readTree(workspace), await readTree(runtime), await fs.readdir(claudeSkills)];
+      const before = [await readTree(workspace), await readTree(runtime), await listSkills()];
       const { stderr } = cli(args, 1);
       assert.equal(stderr.includes(`'${ref}'`), true, `'${args.join(" ")}' should name the ref.\n${stderr}`);
       assert.equal(stderr.includes(source), true, `'${args.join(" ")}' should name the repository.\n${stderr}`);
-      const after = [await readTree(workspace), await readTree(runtime), await fs.readdir(claudeSkills)];
+      const after = [await readTree(workspace), await readTree(runtime), await listSkills()];
       assert.deepEqual(after, before, `'${args.join(" ")}' should change nothing.`);
     };
 
@@ -382,6 +383,7 @@ async function runLinkChecks() {
     const repo = path.join(home, "linked");
     const secrets = path.join(home, "secrets");
     const claudeSkills = path.join(home, ".claude", "skills");
+    const listSkills = () => fs.readdir(claudeSkills).catch(() => []);
     const addSkill = (selection, status = 0) =>
       cli(["profile", "add-skill", "personal", "--upstream", "linked", "--path", selection], status);
     const removeSkill = (selection, upstream = "linked") =>
@@ -415,11 +417,11 @@ async function runLinkChecks() {
         const { stderr } = addSkill(name, 1);
         assert.match(stderr, new RegExp(`'${name}'.*'linked'.*outside`), "the error should name the skill and its upstream.");
         assert.match(stderr, /references\/extra/, "the error should name the link.");
-        assert.deepEqual(await fs.readdir(claudeSkills), [], `the skill with a ${name} link should not be installed.`);
+        assert.deepEqual(await listSkills(), [], `the skill with a ${name} link should not be installed.`);
         removeSkill(name);
       }
       assert.match(addSkill("through/notes", 1).stderr, /'through\/notes'.*outside/, "a path through a link should be refused.");
-      assert.deepEqual(await fs.readdir(claudeSkills), []);
+      assert.deepEqual(await listSkills(), []);
       removeSkill("through/notes");
 
       addSkill("inside");

@@ -56,6 +56,16 @@
             "additionalProperties": {
               "type": "string"
             }
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         }
       }

@@ -21,7 +21,6 @@
   },
   "skills": {
     "internalDir": ".cursor/skills",
-    "bindMode": "root",
     "targets": {
       "windows": {
         "dir": "%USERPROFILE%\\\\.cursor\\\\skills"
@@ -37,15 +36,15 @@
       "nestedDiscovery": false,
       "instructions": true,
       "frontmatter": true,
-      "scripts": false,
+      "scripts": true,
       "assets": true,
       "references": true,
-      "helpers": false
+      "helpers": true,
+      "manualOnly": "frontmatter"
     }
   },
   "commands": {
     "internalDir": ".cursor/commands",
-    "bindMode": "root",
     "kind": "markdown-files",
     "supportVersion": 1,
     "targets": {

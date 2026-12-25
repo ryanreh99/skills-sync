@@ -19,6 +19,7 @@ When TTY features are unavailable, use normal CLI commands directly instead of s
 - `unlink [--entities <comma-list>] [--dry-run]`
 - `doctor [--profile <name>]`
 - `doctor --memory [--format text|json]` (read-only cross-agent memory parity check)
+- `doctor --skills [--format text|json]` (read-only check of the synced skills: descriptions, size, and settings an agent ignores)
 - `detect [--format text|json]`
 - `use [name]`
 - `current`
@@ -58,7 +59,7 @@ When TTY features are unavailable, use normal CLI commands directly instead of s
 - `profile refresh [name] [--upstream <id>] [--path <repoPath> ...] [--all] [--no-sync] [--dry-run] [--format text|json]`
 - `profile diff <left> <right> [--format text|json]`
 - `profile clone <source> <target>`
-- `profile new-skill <skillName> [--profile <name>] [--path <path>] [--frontmatter] [--include-scripts] [--include-references]`
+- `profile new-skill <skillName> [--profile <name>] [--description <text>] [--path <path>] [--include-scripts] [--include-references]`
 - `profile add-skill [name] [--upstream <id>] [--upstream-id <id>] [--source <locator>] [--provider auto|git|local-path] [--root <path>] [--path <repoPath> ...] [--all] [--interactive] [--ref <ref>] [--pin] [--dest-prefix <prefix>] [--no-sync]`
 - `profile remove-skill [name] [--upstream <id>] [--path <repoPath> ...] [--all] [--interactive] [--ref <ref>] [--dest-prefix <prefix>] [--prune-upstream] [--no-sync] [--yes]`
 - `profile add-command [name] [command] [--display-name <name>] [--description <text>] [--body <text> | --body-file <path>] [--arg <name> ...] [--tag <tag> ...] [--disabled] [--no-sync]`
@@ -67,6 +68,8 @@ When TTY features are unavailable, use normal CLI commands directly instead of s
 - `profile remove-hook [name] [hook] [--no-sync]`
 - `profile add-mcp [name] [server] [--command <command> [--args <arg...> | --arg <arg>...] [--env <KEY=VALUE...>] | --url <url>] [--no-sync]`
 - `profile remove-mcp [name] [server] [--no-sync]`
+- `profile set-skill [name] [skill] [--enable | --disable] [--agents <ids> | --all-agents] [--manual | --auto | --default-invocation] [--no-sync]`
+- `profile set-mcp [name] [server] [--enable | --disable] [--agents <ids> | --all-agents] [--no-sync]`
 - `profile export [name] [--output <path>]`
 - `profile import [name] [--input <path>] [--replace] [--no-sync]`
 - `profile add-upstream [id] [--source <locator>] [--repo <url>] [--provider auto|git|local-path] [--root <path>] [--default-ref <ref>] [--type git]`
@@ -88,7 +91,7 @@ Notes:
 - `profile inspect` reads only the lock, so `Stale Imports` says `not checked` (`null` in JSON). `--check` asks each source, flags skills whose files differ upstream as `stale` and skills it cannot read there as `unavailable`, and changes nothing
 - `profile refresh` reports a skill as `changed` only when its files differ, not when its repository has newer commits. The lock holds one pin for each upstream and ref, so a refresh moves every skill imported from that ref together, including ones `--path` did not name. If one of them is gone upstream or is pinned, the pin stays and the changed skills are reported as `held`. Any `error` row exits 1
 - these commands sync automatically unless `--no-sync` is passed:
-  `profile add-skill`, `profile remove-skill`, `profile add-command`, `profile remove-command`, `profile add-hook`, `profile remove-hook`, `profile add-mcp`, `profile remove-mcp`, `profile refresh`, `profile import`
+  `profile add-skill`, `profile remove-skill`, `profile add-command`, `profile remove-command`, `profile add-hook`, `profile remove-hook`, `profile add-mcp`, `profile remove-mcp`, `profile set-skill`, `profile set-mcp`, `profile refresh`, `profile import`
 
 ## Upstream
 
@@ -131,6 +134,9 @@ Default manifest path: `workspace/skills-sync.manifest.json`
 `workspace diff` reports `configChanged` (with `defaultProfileChanged`, `upstreamContentChanged`, `profileContentChanged`) separately from `lockChanged`, and `lockCompared` is false when the manifest has no lock. It exits 1 when config differs and 0 when only lock pins differ. `workspace sync --dry-run` prints the same report and always exits 0.
 
 ## Behavior Notes
+
+- `sync` names the imported skills it changed, and skills that a local source folder gained since the profile first used it but that the profile does not have
+- values that look like secrets are shown as `***` by `profile show`, `list mcps` and `agents inventory`. The profile's `mcp/servers.json` keeps them
 
 - prompts appear only on interactive TTY terminals
 - `use [name]` and `new [name]` default to `personal`

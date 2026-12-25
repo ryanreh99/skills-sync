@@ -14,7 +14,7 @@ function sortBooleanFlags(flags) {
 function normalizeSupportMatrix(support) {
   const normalizedSupport = support && typeof support === "object" && !Array.isArray(support) ? support : {};
   return {
-    skills: sortBooleanFlags(normalizedSupport.skills),
+    skills: { ...sortBooleanFlags(normalizedSupport.skills), manualOnly: normalizedSupport.skills?.manualOnly ?? "none" },
     commands: sortBooleanFlags(normalizedSupport.commands),
     mcp: normalizeMcpSupport(normalizedSupport.mcp),
     hooks: normalizeHookSupport(normalizedSupport.hooks)
@@ -177,7 +177,10 @@ export function assessSkillFeatureSupport(skillFeatures, agentMetadata) {
     }
     results.push({
       feature,
-      supported: supportedSkillFeatures[feature] === true
+      supported:
+        feature === "manualOnly"
+          ? (supportedSkillFeatures.manualOnly ?? "none") !== "none"
+          : supportedSkillFeatures[feature] === true
     });
   }
   return results;

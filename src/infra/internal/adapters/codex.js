@@ -3,6 +3,7 @@ import path from "node:path";
 import { projectCommandsForAgent } from "../commands.js";
 import { projectHooksForAgent } from "../hook-config.js";
 import { CODEX_MCP_BLOCK_END, CODEX_MCP_BLOCK_START, logWarn, readJsonFile } from "../core.js";
+import { selectMcpServersForAgent } from "../skill-settings.js";
 import { discoverBundledSkills, projectSkillsForAgent } from "./common.js";
 
 function tomlString(value) {
@@ -199,7 +200,7 @@ export async function projectCodexFromBundle(options) {
     agent: agent ?? { id: "codex", commandKind: "skills-backed", support: { commands: {} } }
   });
 
-  const canonicalMcp = await readJsonFile(bundleMcpPath);
+  const canonicalMcp = selectMcpServersForAgent(await readJsonFile(bundleMcpPath), "codex");
   let codexToml = null;
 
   if (hasNonMcpConfig && localConfigPath && (await fs.pathExists(localConfigPath))) {

@@ -47,7 +47,6 @@
       "additionalProperties": false,
       "required": [
         "internalDir",
-        "bindMode",
         "targets",
         "support"
       ],
@@ -55,13 +54,6 @@
         "internalDir": {
           "type": "string",
           "minLength": 1
-        },
-        "bindMode": {
-          "type": "string",
-          "enum": [
-            "root",
-            "children"
-          ]
         },
         "targets": {
           "type": "object",
@@ -93,7 +85,6 @@
       "additionalProperties": false,
       "required": [
         "internalDir",
-        "bindMode",
         "kind",
         "targets",
         "support"
@@ -102,13 +93,6 @@
         "internalDir": {
           "type": "string",
           "minLength": 1
-        },
-        "bindMode": {
-          "type": "string",
-          "enum": [
-            "root",
-            "children"
-          ]
         },
         "kind": {
           "type": "string",
@@ -465,6 +449,14 @@
         },
         "helpers": {
           "type": "boolean"
+        },
+        "manualOnly": {
+          "type": "string",
+          "enum": [
+            "frontmatter",
+            "openai-yaml",
+            "none"
+          ]
         }
       }
     },

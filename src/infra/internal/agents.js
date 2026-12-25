@@ -13,6 +13,7 @@ import {
   fileSha256,
   logInfo,
   logWarn,
+  pathsEqual,
   writeJsonFile
 } from "./core.js";
 import { buildHookProjection, readInstalledHooksForAgent } from "./hook-config.js";
@@ -23,6 +24,8 @@ import {
 } from "./mcp-config.js";
 import { applyBindings } from "./bindings.js";
 import { detectInstalledAgents } from "./agent-detection.js";
+import { getSkillSetting, isSkillSentToAgent } from "./skill-settings.js";
+import { maskMcpServerSecrets } from "../../shared/mask-mcp-server.js";
 import { getStatePath } from "./bindings.js";
 import { loadAgentIntegrations } from "./agent-integrations.js";
 import { buildProfile } from "./build.js";
@@ -108,6 +111,20 @@ async function loadStateBindings() {
   }
   const state = await fs.readJson(statePath).catch(() => null);
   return Array.isArray(state?.bindings) ? state.bindings : [];
+}
+
+/** Tells whether the user's own file or folder stands where the profile's entry would go. */
+async function loadKeptOwnMatcher() {
+  const statePath = await getStatePath();
+  const state = (await fs.pathExists(statePath)) ? await fs.readJson(statePath).catch(() => null) : null;
+  const keptOwn = Array.isArray(state?.keptOwn) ? state.keptOwn : [];
+  return (tool, rootPath, relativePath) =>
+    Boolean(rootPath) &&
+    keptOwn.some(
+      (item) =>
+        item.tool === tool &&
+        (pathsEqual(item.targetPath, rootPath) || pathsEqual(item.targetPath, path.join(rootPath, relativePath.split("/")[0])))
+    );
 }
 
 async function loadManagedMcpNamesByTool() {
@@ -691,26 +708,26 @@ function indexSkillDetails(skillDetails) {
   );
 }
 
-async function computeExpectedProjectedSkillHash(sourceSkillPath, integration, projectionHashCache, tempRoot) {
+async function computeExpectedProjectedSkillHash(sourceSkillPath, integration, invocation, projectionHashCache, tempRoot) {
   if (!sourceSkillPath || !integration) {
     return null;
   }
-  const cacheKey = `${integration.id}::${sourceSkillPath}`;
+  const cacheKey = `${integration.id}::${invocation ?? ""}::${sourceSkillPath}`;
   if (projectionHashCache.has(cacheKey)) {
     return projectionHashCache.get(cacheKey);
   }
 
   const targetPath = path.join(tempRoot, String(projectionHashCache.size + 1));
-  await materializeProjectedSkillDirectory(sourceSkillPath, targetPath, integration.support?.skills);
+  await materializeProjectedSkillDirectory(sourceSkillPath, targetPath, integration.support?.skills, { invocation });
   const contentHash = await hashPathContent(targetPath).catch(() => null);
   projectionHashCache.set(cacheKey, contentHash);
   return contentHash;
 }
 
-async function buildExpectedSkillMap(expectedInventory, integration, sourceSkillPathsByDestRelative, projectionHashCache, tempRoot) {
+async function buildExpectedSkillMap(expectedInventory, integration, skillSettings, sourceSkillPathsByDestRelative, projectionHashCache, tempRoot) {
   const tool = integration?.id;
   const expectedByPath = new Map();
-  for (const item of expectedInventory.skills.items) {
+  for (const item of expectedInventory.skills.items.filter((entry) => isSkillSentToAgent(skillSettings, entry.name, tool))) {
     const agentView = item.materializedAgents.find((entry) => entry.id === tool) ?? {
       unsupportedFeatures: [],
       compatibilityStatus: "ok"
@@ -722,6 +739,7 @@ async function buildExpectedSkillMap(expectedInventory, integration, sourceSkill
     const projectedContentHash = await computeExpectedProjectedSkillHash(
       sourceSkillPath,
       integration,
+      getSkillSetting(skillSettings, item.name).invocation ?? null,
       projectionHashCache,
       tempRoot
     );
@@ -1039,7 +1057,7 @@ function toPublicInventoryPayload(payload) {
       hasMcpPath: agent.hasMcpPath,
       hasHooksPath: agent.hasHooksPath,
       hasInstructionsPath: agent.hasInstructionsPath,
-      inventory: agent.inventory,
+      inventory: { ...agent.inventory, mcpServers: agent.inventory.mcpServers.map(maskMcpServerSecrets) },
       notes: agent.notes,
       support: agent.support,
       parseErrors: toPublicParseErrors(agent.parseErrors)
@@ -1323,14 +1341,18 @@ export async function buildAgentDrift({ profile, agents, entities } = {}) {
   const effectiveState = await loadEffectiveProfileState(resolvedProfile);
   const selectedEntities = entities ? new Set(parseEntityFilterOption(entities)) : null;
   const includeEntity = (entityName) => !selectedEntities || selectedEntities.size === 0 || selectedEntities.has(entityName);
-  const expectedSkills = sortStrings(expectedInventory.skills.items.map((item) => item.name));
+  const expectedSkills = sortStrings(
+    expectedInventory.skills.items.filter((item) => item.enabled !== false).map((item) => item.name)
+  );
   const expectedCommands = sortStrings(
     expectedInventory.commands.items.filter((item) => item.enabled !== false).map((item) => item.name)
   );
   const expectedHooks = sortStrings(
     expectedInventory.hooks.items.filter((item) => item.enabled !== false).map((item) => item.name)
   );
-  const expectedMcpServers = normalizeDriftMcpNames(expectedInventory.mcp.servers.map((item) => item.name));
+  const expectedMcpServers = normalizeDriftMcpNames(
+    expectedInventory.mcp.servers.filter((item) => item.enabled !== false).map((item) => item.name)
+  );
   const registry = await loadAgentRegistry();
   const registryById = new Map(registry.map((entry) => [entry.id, entry]));
   const integrations = await loadAgentIntegrations();
@@ -1364,6 +1386,7 @@ export async function buildAgentDrift({ profile, agents, entities } = {}) {
       integration: integrationsById.get(agent.tool)
     }));
     const resolvedDriftAgents = [];
+    const isKeptOwn = await loadKeptOwnMatcher();
     for (const candidate of driftAgents) {
       const { agent, integration } = candidate;
       // sync skips agents that are not installed, so nothing is expected of them.
@@ -1374,6 +1397,7 @@ export async function buildAgentDrift({ profile, agents, entities } = {}) {
       const expectedSkillsByPath = await buildExpectedSkillMap(
         expectedInventory,
         integration,
+        effectiveState.effectiveSkillSettings,
         sourceSkillPathsByDestRelative,
         projectionHashCache,
         projectionHashRoot
@@ -1403,8 +1427,12 @@ export async function buildAgentDrift({ profile, agents, entities } = {}) {
         ? sortStrings((agent.inventory.hooks ?? []).map((item) => item.key))
         : [];
       const actualHooksByKey = buildActualHookMap(agent);
+      const ownSkillPaths = new Set(expectedSkillPaths.filter((item) => isKeptOwn(agent.tool, agent.skillsDir, item)));
+      const ownCommandPaths = new Set(expectedCommandPaths.filter((item) => isKeptOwn(agent.tool, agent.commandsDir, item)));
       const skillsDrift = computeDifference(expectedSkillPaths, actualSkills);
       const commandsDrift = computeDifference(expectedCommandPaths, actualCommands);
+      skillsDrift.missing = skillsDrift.missing.filter((item) => !ownSkillPaths.has(item));
+      commandsDrift.missing = commandsDrift.missing.filter((item) => !ownCommandPaths.has(item));
       const mcpDrift = computeDifference(expectedAgentMcpServers, actualMcp);
       const hooksDrift = computeDifference(expectedHookKeys, actualHookKeys);
       const changedSkills = [];
@@ -1413,6 +1441,17 @@ export async function buildAgentDrift({ profile, agents, entities } = {}) {
       const changedHooks = [];
       const classes = [];
 
+      for (const [entity, ownPaths] of [["skill", ownSkillPaths], ["command", ownCommandPaths]]) {
+        for (const ownPath of ownPaths) {
+          classes.push({
+            code: `kept-own-${entity}`,
+            severity: "warning",
+            agentId: agent.tool,
+            [`${entity}Path`]: ownPath,
+            message: `Agent '${agent.tool}' uses your own ${entity} instead of the profile's '${ownPath}'.`
+          });
+        }
+      }
       for (const skillPath of includeEntity("skills") ? skillsDrift.missing : []) {
         const expectedSkill = expectedSkillsByPath.get(skillPath);
         classes.push({
@@ -1436,7 +1475,7 @@ export async function buildAgentDrift({ profile, agents, entities } = {}) {
       for (const skillPath of includeEntity("skills") ? expectedSkillPaths : []) {
         const expectedSkill = expectedSkillsByPath.get(skillPath);
         const actualSkill = actualSkillDetailsByPath.get(skillPath);
-        if (!expectedSkill || !actualSkill) {
+        if (!expectedSkill || !actualSkill || ownSkillPaths.has(skillPath)) {
           continue;
         }
         if (
@@ -1481,7 +1520,7 @@ export async function buildAgentDrift({ profile, agents, entities } = {}) {
       for (const commandPath of includeEntity("commands") ? expectedCommandPaths : []) {
         const expectedCommand = expectedCommandsByPath.get(commandPath);
         const actualCommand = actualCommandsByPath.get(commandPath);
-        if (!expectedCommand || !actualCommand) {
+        if (!expectedCommand || !actualCommand || ownCommandPaths.has(commandPath)) {
           continue;
         }
         if (
@@ -1602,7 +1641,10 @@ export async function buildAgentDrift({ profile, agents, entities } = {}) {
       }
 
       let featureWarnings = 0;
-      for (const item of includeEntity("skills") ? expectedInventory.skills.items : []) {
+      const sentSkills = expectedInventory.skills.items.filter((item) =>
+        isSkillSentToAgent(effectiveState.effectiveSkillSettings, item.name, agent.tool)
+      );
+      for (const item of includeEntity("skills") ? sentSkills : []) {
         const support = summarizeSkillFeatureSupport(item.capabilities, registryById.get(agent.tool));
         featureWarnings += support.unsupported.length;
         if (support.unsupported.length > 0) {

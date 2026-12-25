@@ -6,7 +6,7 @@ import { buildProfile } from "../../infra/internal/build.js";
 import { cmdUnlink } from "../../infra/internal/bindings.js";
 import { cmdAgentDrift, cmdAgentInventory, cmdListAgents } from "../../infra/internal/agents.js";
 import { cmdDetect } from "./commands/detect-command.js";
-import { cmdDoctor, cmdDoctorMemory } from "./commands/doctor-command.js";
+import { cmdDoctor, cmdDoctorMemory, cmdDoctorSkills } from "./commands/doctor-command.js";
 import { cmdInit } from "../../infra/internal/init.js";
 import {
   cmdCurrentProfile,
@@ -35,6 +35,7 @@ import {
   cmdListMcps,
   cmdShowProfileInventory
 } from "../../infra/internal/inventory.js";
+import { parseAgentFilterOption } from "../../infra/internal/agent-registry.js";
 import { cmdProfileExport, cmdProfileImport } from "../../infra/internal/profile-transfer.js";
 import {
   cmdProfileClone,
@@ -51,6 +52,8 @@ import {
   cmdProfileRemoveCommand,
   cmdProfileRemoveHook,
   cmdProfileRemoveMcp,
+  cmdProfileSetMcp,
+  cmdProfileSetSkill,
   cmdProfileRemoveSkill,
   cmdUpstreamAdd,
   cmdUpstreamRemove
@@ -66,6 +69,7 @@ import { getProvider } from "../../infra/internal/providers/index.js";
 import { danger, renderSection, renderTable, styleHelpOutput } from "../../infra/internal/terminal-ui.js";
 import { cmdWorkspaceDiff, cmdWorkspaceExport, cmdWorkspaceImport, cmdWorkspaceSync } from "../../infra/internal/workspace-manifest.js";
 import { cmdShell } from "../shell/index.js";
+import { closestMatch } from "../../shared/suggestions.js";
 import {
   runPostMutationSyncUseCase,
   runSyncProfileUseCase
@@ -115,14 +119,38 @@ function readPackageVersion() {
   return "0.0.0";
 }
 
-function createUnknownCommandError() {
+// Where people look for a command first, when its name is not simply misspelled.
+const COMMAND_HINTS = {
+  "profile list": "ls",
+  "profile ls": "ls",
+  "profile use": "use <name>",
+  "profile new": "new <name>",
+  "profile remove": "remove <name>",
+  "profile add-instructions": "list instructions",
+  "upstream list": "list upstreams",
+  "upstream ls": "list upstreams",
+  "agents list": "list agents",
+  export: "workspace export",
+  import: "workspace import",
+  drift: "agents drift",
+  inventory: "agents inventory",
+  status: "agents drift --dry-run",
+  refresh: "profile refresh"
+};
+
+function createUnknownCommandError(root, child = null, candidates = []) {
   const error = new Error("Unknown command");
   error.code = UNKNOWN_COMMAND_CODE;
+  const typed = child === null ? root : `${root} ${child}`;
+  const closest = closestMatch(child ?? root, candidates);
+  error.hint = COMMAND_HINTS[typed] ?? (closest ? (child === null ? closest : `${root} ${closest}`) : null);
   return error;
 }
 
-function writeUnknownCommandError() {
-  process.stderr.write("Unknown command. See: help\n");
+function writeUnknownCommandError(error) {
+  const option = error?.code === "commander.unknownOption" ? error.message.match(/'([^']+)'/)?.[1] : null;
+  const subject = option ? `Unknown option '${option}'.` : "Unknown command.";
+  process.stderr.write(`${subject}${error?.hint ? ` Did you mean '${error.hint}'?` : ""} See: help\n`);
 }
 
 function normalizeRootCommand(rawRoot) {
@@ -195,6 +223,8 @@ function preflightUnknownCommandCheck(argv) {
     "remove-hook",
     "add-mcp",
     "remove-mcp",
+    "set-skill",
+    "set-mcp",
     "export",
     "import",
     "add-upstream",
@@ -208,25 +238,25 @@ function preflightUnknownCommandCheck(argv) {
     return;
   }
   if (!KNOWN_ROOT_COMMANDS.has(root)) {
-    throw createUnknownCommandError();
+    throw createUnknownCommandError(root, null, KNOWN_ROOT_COMMANDS);
   }
   if (root === "list" && child && !child.startsWith("-") && !listChildren.has(child)) {
-    throw createUnknownCommandError();
+    throw createUnknownCommandError(root, child, listChildren);
   }
   if (root === "search" && child && !child.startsWith("-") && !searchChildren.has(child)) {
-    throw createUnknownCommandError();
+    throw createUnknownCommandError(root, child, searchChildren);
   }
   if (root === "profile" && child && !child.startsWith("-") && !profileChildren.has(child)) {
-    throw createUnknownCommandError();
+    throw createUnknownCommandError(root, child, profileChildren);
   }
   if (root === "agents" && child && !child.startsWith("-") && !agentChildren.has(child)) {
-    throw createUnknownCommandError();
+    throw createUnknownCommandError(root, child, agentChildren);
   }
   if (root === "upstream" && child && !child.startsWith("-") && !upstreamChildren.has(child)) {
-    throw createUnknownCommandError();
+    throw createUnknownCommandError(root, child, upstreamChildren);
   }
   if (root === "workspace" && child && !child.startsWith("-") && !workspaceChildren.has(child)) {
-    throw createUnknownCommandError();
+    throw createUnknownCommandError(root, child, workspaceChildren);
   }
 }
 
@@ -973,14 +1003,17 @@ function createProgram() {
       "profile name for source/upstream validation (falls back to default profile)"
     )
     .option("--memory", "read-only check that Claude and Codex memories are reflected in shared instruction files")
-    .option("--format <format>", "output format for --memory: text|json", "text")
+    .option("--skills", "check the synced skills: descriptions, size, and settings an agent ignores")
+    .option("--format <format>", "output format for --memory and --skills: text|json", "text")
     .action(async (options) => {
+      if (options.memory === true && options.skills === true) {
+        throw new Error("Use either --memory or --skills, not both.");
+      }
       if (options.memory === true) {
-        const format = (options.format || "text").toLowerCase();
-        if (format !== "text" && format !== "json") {
-          throw new Error("Invalid --format value. Use text or json.");
-        }
-        return cmdDoctorMemory({ format });
+        return cmdDoctorMemory({ format: parseFormatOption(options.format) });
+      }
+      if (options.skills === true) {
+        return cmdDoctorSkills({ format: parseFormatOption(options.format) });
       }
       return cmdDoctor(options.profile ?? await readDefaultProfile());
     });
@@ -1490,7 +1523,8 @@ function createProgram() {
     .description("Scaffold a new skill directory for a profile without re-initializing the workspace.")
     .option("--profile <name>", "profile name (defaults to current profile)")
     .option("--path <path>", "optional explicit target directory")
-    .option("--frontmatter", "include a frontmatter template in SKILL.md")
+    .option("--description <text>", "what the skill does and when to use it; agents read this to choose a skill")
+    .addOption(new Option("--frontmatter", "accepted and ignored: SKILL.md always gets a name and a description").hideHelp())
     .option("--include-scripts", "create a scripts/ placeholder directory")
     .option("--include-references", "create a references/ placeholder directory")
     .action(async (skillName, options) =>
@@ -1498,7 +1532,7 @@ function createProgram() {
         profile: await resolveProfileForProfileMutation(options.profile, "profile new-skill <skillName>"),
         name: skillName,
         skillPath: options.path,
-        frontmatter: options.frontmatter === true,
+        description: options.description,
         includeScripts: options.includeScripts === true,
         includeReferences: options.includeReferences === true
       }));
@@ -1561,6 +1595,67 @@ function createProgram() {
       await runPostMutationSync(resolved.profile, {
         noSync: options.sync === false
       });
+    });
+  const parseUsageOptions = async (options, commandName) => {
+    if (options.enable && options.disable) {
+      throw new Error("Use either --enable or --disable, not both.");
+    }
+    if (options.agents && options.allAgents) {
+      throw new Error("Use either --agents or --all-agents, not both.");
+    }
+    if ([options.manual, options.auto, options.defaultInvocation].filter(Boolean).length > 1) {
+      throw new Error("Use only one of --manual, --auto and --default-invocation.");
+    }
+    const changes = {
+      enabled: options.enable ? true : options.disable ? false : null,
+      agents: options.allAgents ? [] : options.agents ? await parseAgentFilterOption(options.agents) : null,
+      invocation: options.manual ? "manual" : options.auto ? "auto" : options.defaultInvocation ? "default" : null
+    };
+    if (Object.values(changes).every((value) => value === null)) {
+      throw new Error(`Nothing to change. See 'profile ${commandName} --help' for the options.`);
+    }
+    return changes;
+  };
+  profileCommand
+    .command("set-skill [name] [skill]")
+    .description("Turn a skill on or off, choose which agents get it, or stop agents from starting it on their own.")
+    .option("--enable", "send the skill to agents")
+    .option("--disable", "keep the skill in the profile but send it to no agent")
+    .option("--agents <ids>", "send it only to these comma-separated agents")
+    .option("--all-agents", "send it to every agent")
+    .option("--manual", "agents run it only when you ask for it by name")
+    .option("--auto", "agents may start it on their own, whatever the skill says")
+    .option("--default-invocation", "follow the skill's own setting")
+    .option("--no-sync", "skip the automatic sync after the change")
+    .action(async (name, skill, options) => {
+      const changes = await parseUsageOptions(options, "set-skill");
+      const resolved = await resolveProfileAndEntityArgs({
+        profileArg: name,
+        entityArg: skill,
+        commandName: "profile set-skill",
+        entityLabel: "Skill name",
+        placeholder: "code-review"
+      });
+      await cmdProfileSetSkill({ profile: resolved.profile, name: resolved.id, changes });
+      await runPostMutationSync(resolved.profile, { noSync: options.sync === false });
+    });
+  profileCommand
+    .command("set-mcp [name] [server]")
+    .description("Turn an MCP server on or off, or choose which agents get it.")
+    .option("--enable", "send the server to agents")
+    .option("--disable", "keep the server in the profile but send it to no agent")
+    .option("--agents <ids>", "send it only to these comma-separated agents")
+    .option("--all-agents", "send it to every agent")
+    .option("--no-sync", "skip the automatic sync after the change")
+    .action(async (name, server, options) => {
+      const changes = await parseUsageOptions(options, "set-mcp");
+      const resolved = await resolveMcpProfileAndServerArgs({
+        profileArg: name,
+        serverArg: server,
+        commandName: "profile set-mcp"
+      });
+      await cmdProfileSetMcp({ profile: resolved.profile, name: resolved.server, changes });
+      await runPostMutationSync(resolved.profile, { noSync: options.sync === false });
     });
   profileCommand
     .command("diff <left> <right>")
@@ -1819,7 +1914,7 @@ export async function runCli(argv = process.argv.slice(2)) {
       return 0;
     }
     if (error?.code === UNKNOWN_COMMAND_CODE || error?.code === "commander.unknownOption" || error?.code === "commander.unknownCommand") {
-      writeUnknownCommandError();
+      writeUnknownCommandError(error);
       return 2;
     }
     if (isPromptCancelledError(error)) {

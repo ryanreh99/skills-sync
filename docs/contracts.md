@@ -145,7 +145,6 @@ Important fields:
 - `config.adapter`
 - `config.projectionVersion`
 - `skills.internalDir`
-- `skills.bindMode`
 - `skills.targets.<os>.dir`
 - `skills.support.*`
 - `commands.internalDir`

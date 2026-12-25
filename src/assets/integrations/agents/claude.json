@@ -21,7 +21,6 @@
   },
   "skills": {
     "internalDir": ".claude/skills",
-    "bindMode": "root",
     "targets": {
       "windows": {
         "dir": "%USERPROFILE%\\\\.claude\\\\skills"
@@ -40,12 +39,12 @@
       "scripts": true,
       "assets": true,
       "references": true,
-      "helpers": false
+      "helpers": true,
+      "manualOnly": "frontmatter"
     }
   },
   "commands": {
     "internalDir": ".claude/commands",
-    "bindMode": "root",
     "kind": "markdown-files",
     "supportVersion": 1,
     "targets": {

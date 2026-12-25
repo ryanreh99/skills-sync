@@ -1,6 +1,7 @@
 import fs from "fs-extra";
 import path from "node:path";
 import { getPackInstructionsPath } from "./instructions.js";
+import { emptySkillSettings, getSkillSettingsPath, loadSkillSettings } from "./skill-settings.js";
 import {
   LOCAL_OVERRIDES_ROOT,
   SCHEMAS,
@@ -133,6 +134,7 @@ export async function cmdProfileExport({ profile, output } = {}) {
         mcpServers,
         commands,
         hooks,
+        skillSettings: await loadSkillSettings(packRoot),
         skillFiles,
         ...(instructions !== null ? { instructions } : {})
       }
@@ -199,6 +201,7 @@ export async function cmdProfileImport({ profile, input, replace = false } = {})
   const mcpServers = packDoc.mcpServers ?? { servers: {} };
   const commands = packDoc.commands ?? { schemaVersion: 1, commands: [] };
   const hooks = packDoc.hooks ?? { schemaVersion: 1, hooks: [] };
+  const skillSettings = packDoc.skillSettings ?? emptySkillSettings();
   const skillFiles = Array.isArray(packDoc.skillFiles) ? packDoc.skillFiles : [];
 
   await assertObjectMatchesSchema(manifest, SCHEMAS.packManifest, "import.pack.manifest");
@@ -206,6 +209,7 @@ export async function cmdProfileImport({ profile, input, replace = false } = {})
   await assertObjectMatchesSchema(mcpServers, SCHEMAS.mcpServers, "import.pack.mcpServers");
   await assertObjectMatchesSchema(commands, SCHEMAS.commands, "import.pack.commands");
   await assertObjectMatchesSchema(hooks, SCHEMAS.hooks, "import.pack.hooks");
+  await assertObjectMatchesSchema(skillSettings, SCHEMAS.skillSettings, "import.pack.skillSettings");
 
   const profilePath = path.join(LOCAL_OVERRIDES_ROOT, "profiles", `${profileName}.json`);
   const packRoot = path.join(LOCAL_OVERRIDES_ROOT, "packs", profileName);
@@ -235,6 +239,7 @@ export async function cmdProfileImport({ profile, input, replace = false } = {})
   await writeJsonFile(mcpPath, mcpServers);
   await writeJsonFile(commandsPath, commands);
   await writeJsonFile(hooksPath, hooks);
+  await writeJsonFile(getSkillSettingsPath(packRoot), skillSettings);
 
   if (replace) {
     await fs.remove(skillsRoot);

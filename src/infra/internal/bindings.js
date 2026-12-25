@@ -1,6 +1,7 @@
 import fs from "fs-extra";
 import path from "node:path";
 import { detectInstalledAgents } from "./agent-detection.js";
+import { describeAgentEdits, findAgentEdits, restoreOwnAgentFiles, setAsideEditedFile } from "./agent-edits.js";
 import {
   LOCAL_OVERRIDES_ROOT,
   MANAGED_BY,
@@ -10,6 +11,7 @@ import {
   detectOsName,
   existsOrLink,
   expandTargetPath,
+  fileSha256,
   isInsidePath,
   logInfo,
   logWarn,
@@ -36,16 +38,13 @@ import {
   resolveAgentMcpConfigKind
 } from "./mcp-config.js";
 
-function redactPathDetails(message) {
-  return String(message ?? "")
-    .replace(/[A-Za-z]:\\[^\s'"]+/g, "<path>")
-    .replace(/~\/[^\s'"]+/g, "<path>")
-    .replace(/\/(?:[^/\s]+\/)+[^/\s]+/g, "<path>")
-    .replace(/\b[\w.-]+\.(json|toml|md)\b/g, "<file>");
-}
-
 export async function getStatePath() {
   return path.join(LOCAL_OVERRIDES_ROOT, "state", "active-profile.json");
+}
+
+/** Left behind by a full unlink, so doctor can tell that from links that went missing. */
+export function getUnlinkedMarkerPath() {
+  return path.join(LOCAL_OVERRIDES_ROOT, "state", "unlinked");
 }
 
 function getDirectoryBindingSpecs(
@@ -67,8 +66,7 @@ function getDirectoryBindingSpecs(
         kind: "dir",
         surface: "skills",
         sourcePath: resolveAgentRuntimePath(runtimeInternalRoot, integration, "skills"),
-        targetRawPath: target.skillsDir,
-        bindMode: integration.internal.skillsBindMode
+        targetRawPath: target.skillsDir
       });
     }
     if (
@@ -81,8 +79,7 @@ function getDirectoryBindingSpecs(
         kind: "command-dir",
         surface: "commands",
         sourcePath: resolveAgentRuntimePath(runtimeInternalRoot, integration, "commands"),
-        targetRawPath: target.commandsDir,
-        bindMode: "root"
+        targetRawPath: target.commandsDir
       });
     }
   }
@@ -221,110 +218,115 @@ async function updateImportMaterialization(profileName, selectedAgents, modeByAg
   }
 }
 
-function formatUnmanagedPathError(targetPath, profileName) {
-  void targetPath;
-  return (
-    "Refusing to replace an unmanaged existing target.\n" +
-    "Remediation:\n" +
-    " - Move or remove the existing target manually.\n" +
-    ` - Re-run sync for profile '${profileName}'.`
-  );
-}
-
-async function isAdoptableDirectoryBinding(sourcePath, targetPath) {
+async function pointsTo(targetPath, sourcePath) {
   const linkTarget = await resolveLinkTarget(targetPath);
   return Boolean(linkTarget) && pathsEqual(linkTarget, sourcePath);
 }
 
-async function bindNestedDirectoryEntries({
-  tool,
-  bindingKind,
+/**
+ * Installs a generated skills or commands folder entry by entry, so the agent's folder stays a real one
+ * that the user and the agent can add to. Folders are linked. Files are copied, because Windows needs
+ * elevation to link a file. Anything already there under the same name belongs to the user: it stays,
+ * and is reported in keptOwn.
+ */
+async function bindDirectoryEntries({
+  spec,
   sourcePath,
   contentPath,
   targetPath,
   osName,
-  profileName,
+  dryRun,
   bindings,
   createdTargets,
-  dryRun = false,
-  plannedActions = null
+  createdDirectories,
+  keptOwn,
+  plannedActions
 }) {
-  if (!dryRun) {
-    await fs.ensureDir(targetPath);
+  const entries = (await fs.readdir(contentPath, { withFileTypes: true }))
+    .filter((entry) => entry.isDirectory() || (spec.surface === "commands" && entry.isFile()))
+    .sort((left, right) => left.name.localeCompare(right.name));
+  if (entries.length === 0) {
+    return;
   }
-  const entries = await fs.readdir(contentPath, { withFileTypes: true });
-  const directories = entries.filter((entry) => entry.isDirectory()).sort((left, right) => left.name.localeCompare(right.name));
 
-  for (const directory of directories) {
-    const sourceChildPath = path.join(sourcePath, directory.name);
-    const targetChildPath = path.join(targetPath, directory.name);
+  let targetExists = await existsOrLink(targetPath);
+  if (targetExists) {
+    const linkTarget = await resolveLinkTarget(targetPath);
+    if (linkTarget && pathsEqual(linkTarget, sourcePath)) {
+      if (!dryRun) {
+        await fs.remove(targetPath);
+      }
+      targetExists = false;
+    } else if (linkTarget || !(await fs.stat(targetPath)).isDirectory()) {
+      logWarn(
+        `${spec.tool} did not receive the profile's ${spec.surface}: ${targetPath} is ` +
+          `${linkTarget ? `your own link to ${linkTarget}` : "a file"}. Replace it with a folder, then run sync.`
+      );
+      keptOwn.push({ tool: spec.tool, surface: spec.surface, targetPath });
+      return;
+    }
+  }
+  if (!targetExists && !dryRun) {
+    await fs.ensureDir(targetPath);
+    createdDirectories.push(targetPath);
+  }
 
-    if (await existsOrLink(targetChildPath)) {
-      const adopted = dryRun
-        ? await isAdoptableDirectoryBinding(sourceChildPath, targetChildPath)
-        : await adoptExistingDirectoryBinding({
-            tool,
-            bindingKind,
-            sourcePath: sourceChildPath,
-            targetPath: targetChildPath,
-            osName,
-            bindings
-          });
-      if (!adopted) {
-        throw new Error(formatUnmanagedPathError(targetChildPath, profileName));
+  for (const entry of entries) {
+    const sourceEntryPath = path.join(sourcePath, entry.name);
+    const targetEntryPath = path.join(targetPath, entry.name);
+    const isFile = entry.isFile();
+    const kind = isFile ? "command-file" : spec.kind;
+    let action = "create-binding";
+    let method = null;
+
+    if (targetExists && (await existsOrLink(targetEntryPath))) {
+      if (isFile || !(await pointsTo(targetEntryPath, sourceEntryPath))) {
+        const identical =
+          isFile &&
+          (await fs.stat(targetEntryPath)).isFile() &&
+          (await fileSha256(targetEntryPath)) === (await fileSha256(path.join(contentPath, entry.name)));
+        if (!identical) {
+          logWarn(
+            `${dryRun ? "Would keep" : "Kept"} your own ${targetEntryPath}. The profile has a ` +
+              `${spec.surface === "commands" ? "command" : "skill"} with the same name, which ${spec.tool} did not receive.`
+          );
+          keptOwn.push({ tool: spec.tool, surface: spec.surface, targetPath: targetEntryPath });
+        }
+        plannedActions.push({ tool: spec.tool, kind, sourcePath: sourceEntryPath, targetPath: targetEntryPath, action: "keep-existing" });
+        continue;
       }
-      if (plannedActions) {
-        plannedActions.push({
-          tool,
-          kind: bindingKind,
-          targetPath: targetChildPath,
-          sourcePath: sourceChildPath,
-          action: "adopt-existing"
-        });
-      }
-      continue;
+      action = "adopt-existing";
+      method = osName === "windows" ? "junction" : "symlink";
     }
 
-      if (!dryRun) {
-        const method = await createDirectoryBinding(sourceChildPath, targetChildPath, osName);
-        createdTargets.push(targetChildPath);
+    if (!dryRun) {
+      if (!method && isFile) {
+        await fs.copy(path.join(contentPath, entry.name), targetEntryPath);
+        method = "copy";
+        createdTargets.push(targetEntryPath);
+      } else if (!method) {
+        method = await createDirectoryBinding(sourceEntryPath, targetEntryPath, osName);
+        createdTargets.push(targetEntryPath);
+      }
       bindings.push({
-        tool,
-        kind: bindingKind,
-        targetPath: targetChildPath,
-        sourcePath: sourceChildPath,
+        tool: spec.tool,
+        kind,
+        targetPath: targetEntryPath,
+        sourcePath: sourceEntryPath,
         method,
-        hash: null,
+        hash: isFile ? await fileSha256(targetEntryPath) : null,
         managedBy: MANAGED_BY
       });
     }
-    if (plannedActions) {
-      plannedActions.push({
-        tool,
-        kind: bindingKind,
-        targetPath: targetChildPath,
-        sourcePath: sourceChildPath,
-        action: "create-binding"
-      });
-    }
+    plannedActions.push({ tool: spec.tool, kind, sourcePath: sourceEntryPath, targetPath: targetEntryPath, action });
   }
 }
 
-async function adoptExistingDirectoryBinding({ tool, bindingKind, sourcePath, targetPath, osName, bindings }) {
-  if (!(await isAdoptableDirectoryBinding(sourcePath, targetPath))) {
-    return false;
+async function removeEmptyDirectories(directories) {
+  // Deepest first, so a nested folder does not keep its parent.
+  for (const directory of [...directories].sort((left, right) => right.length - left.length)) {
+    await fs.rmdir(directory).catch(() => {});
   }
-
-  bindings.push({
-    tool,
-    kind: bindingKind,
-    targetPath,
-    sourcePath,
-    method: osName === "windows" ? "junction" : "symlink",
-    hash: null,
-    managedBy: MANAGED_BY
-  });
-  return true;
 }
 
 /**
@@ -358,7 +360,8 @@ export async function unlinkInternal(options = {}) {
     entities = null,
     deferKinds = null,
     quiet = false,
-    nextCanonicalMcp = null
+    nextCanonicalMcp = null,
+    removeCreatedDirectories = false
   } = options;
   const statePath = await getStatePath();
   if (!(await fs.pathExists(statePath))) {
@@ -377,6 +380,7 @@ export async function unlinkInternal(options = {}) {
   let skipped = 0;
   const remainingBindings = [...filtered.untouched];
   const deferredBindings = [];
+  const carriedServers = {};
 
   for (const binding of filtered.targeted) {
     if (deferKinds && deferKinds.has(binding.kind)) {
@@ -406,9 +410,16 @@ export async function unlinkInternal(options = {}) {
         if (result.removed) {
           removed += 1;
         }
+        carriedServers[binding.tool] = result.carriedServers ?? {};
+        if (nextCanonicalMcp && (result.editedServers ?? []).length > 0) {
+          logWarn(
+            `MCP server ${result.editedServers.map((name) => `'${name}'`).join(", ")} was edited in ${binding.targetPath}. ` +
+              "Sync puts the profile's version back. To keep the edit, make it in the profile with 'profile add-mcp'."
+          );
+        }
       } catch (error) {
         skipped += 1;
-        logWarn(`Skipping a config binding because managed MCP removal failed: ${redactPathDetails(error.message)}`);
+        logWarn(`Skipping a config binding because managed MCP removal failed: ${error.message}`);
         remainingBindings.push(binding);
       }
       continue;
@@ -421,7 +432,7 @@ export async function unlinkInternal(options = {}) {
         }
       } catch (error) {
         skipped += 1;
-        logWarn(`Skipping a hook config binding because managed hook removal failed: ${redactPathDetails(error.message)}`);
+        logWarn(`Skipping a hook config binding because managed hook removal failed: ${error.message}`);
         remainingBindings.push(binding);
       }
       continue;
@@ -432,8 +443,12 @@ export async function unlinkInternal(options = {}) {
     }
     if (!(await bindingMatches(binding))) {
       skipped += 1;
-      logWarn("Skipping a binding because it no longer matches managed metadata.");
-      remainingBindings.push(binding);
+      if (binding.kind === "command-file") {
+        const backupPath = dryRun ? null : await setAsideEditedFile(binding.targetPath);
+        logWarn(`${binding.targetPath} was edited since the last sync. ${backupPath ? `Saved your version to ${backupPath}` : "Sync would save your version beside it"}.`);
+      } else {
+        logWarn(`Leaving ${binding.targetPath} in place: it was replaced since the last sync, so it is yours now.`);
+      }
       continue;
     }
     if (!dryRun) {
@@ -443,7 +458,10 @@ export async function unlinkInternal(options = {}) {
   }
 
   if (dryRun) {
-    return { removed, skipped, remainingBindings, deferredBindings };
+    return { removed, skipped, remainingBindings, deferredBindings, carriedServers };
+  }
+  if (removeCreatedDirectories) {
+    await removeEmptyDirectories(Array.isArray(state.createdDirectories) ? state.createdDirectories : []);
   }
 
   const removedSkillAgents = new Set(
@@ -465,10 +483,69 @@ export async function unlinkInternal(options = {}) {
   } else {
     await fs.remove(statePath);
   }
-  return { removed, skipped, remainingBindings, deferredBindings };
+  return { removed, skipped, remainingBindings, deferredBindings, carriedServers };
+}
+
+/**
+ * Remembers every installed link and managed file, and returns a function that puts them back. Sync
+ * removes the old bindings before it writes the new ones, so a failure in between would otherwise
+ * leave agents without skills, commands and MCP servers.
+ */
+async function rememberInstalledBindings() {
+  const statePath = await getStatePath();
+  const stateText = await fs.readFile(statePath, "utf8").catch(() => null);
+  if (stateText === null) {
+    return async () => {};
+  }
+  let bindings;
+  try {
+    bindings = JSON.parse(stateText).bindings ?? [];
+  } catch {
+    return async () => {};
+  }
+  const files = new Map();
+  for (const binding of bindings) {
+    if (["config", "hook-config", "command-file"].includes(binding.kind)) {
+      files.set(binding.targetPath, await fs.readFile(binding.targetPath).catch(() => null));
+    }
+  }
+  return async () => {
+    let restored = 0;
+    for (const binding of bindings) {
+      const isLink = binding.kind === "dir" || binding.kind === "command-dir";
+      if (isLink && !(await existsOrLink(binding.targetPath)) && (await fs.pathExists(binding.sourcePath))) {
+        binding.method = await createDirectoryBinding(binding.sourcePath, binding.targetPath, detectOsName());
+        restored += 1;
+      }
+    }
+    for (const [filePath, content] of files) {
+      const current = await fs.readFile(filePath).catch(() => null);
+      if (content !== null && (current === null || !current.equals(content))) {
+        await fs.outputFile(filePath, content);
+        restored += 1;
+      }
+    }
+    await fs.outputFile(statePath, stateText);
+    if (restored > 0) {
+      logWarn(`Sync did not finish, so ${restored} link(s) and file(s) it had already removed or changed were put back.`);
+    }
+  };
 }
 
 export async function applyBindings(profileName, options = {}) {
+  if (options.dryRun === true) {
+    return installBindings(profileName, options);
+  }
+  const putBack = await rememberInstalledBindings();
+  try {
+    return await installBindings(profileName, options);
+  } catch (error) {
+    await putBack().catch((restoreError) => logWarn(`Could not put the previous links back: ${restoreError.message}`));
+    throw error;
+  }
+}
+
+async function installBindings(profileName, options) {
   const { dryRun = false, previewRoot = null, quiet = false, agents = null, entities = null } = options;
   const info = (message) => {
     if (!quiet) {
@@ -543,8 +620,13 @@ export async function applyBindings(profileName, options = {}) {
   }
 
   let previousInstructionBindings = [];
+  let previousCreatedDirectories = [];
+  let previousKeptOwn = [];
+  let carriedServers = {};
   if (await fs.pathExists(statePath)) {
     const existingState = await fs.readJson(statePath).catch(() => null);
+    previousCreatedDirectories = Array.isArray(existingState?.createdDirectories) ? existingState.createdDirectories : [];
+    previousKeptOwn = Array.isArray(existingState?.keptOwn) ? existingState.keptOwn : [];
     previousInstructionBindings = filterBindings(
       Array.isArray(existingState?.bindings) ? existingState.bindings : [],
       selectedAgents,
@@ -570,6 +652,7 @@ export async function applyBindings(profileName, options = {}) {
           quiet,
           nextCanonicalMcp: canonicalMcp
         });
+        carriedServers = unlinkResult.carriedServers ?? {};
       if (unlinkResult.remainingBindings.length > 0) {
         const remainingOutsideSelection = unlinkResult.remainingBindings.every(
           (binding) => {
@@ -606,7 +689,16 @@ export async function applyBindings(profileName, options = {}) {
   const bundleInstructions = instructionsSpecs.length > 0 ? await readBundleInstructions(contentRoot) : null;
   const bindings = [];
   const createdTargets = [];
+  const createdDirectories = [];
+  const keptOwn = [];
   const plannedActions = [];
+
+  if (dryRun) {
+    const edits = describeAgentEdits(await findAgentEdits(runtimeInternalRoot));
+    if (edits.length > 0) {
+      logWarn(`Sync would save these files, changed or added inside synced agent folders, before replacing them:\n${edits.map((line) => `  ${line}`).join("\n")}`);
+    }
+  }
 
   try {
     for (const spec of directorySpecs) {
@@ -619,78 +711,18 @@ export async function applyBindings(profileName, options = {}) {
         );
       }
 
-      const targetPath = expandTargetPath(spec.targetRawPath, osName);
-      if (!dryRun) {
-        await fs.ensureDir(path.dirname(targetPath));
-      }
-      if (await existsOrLink(targetPath)) {
-        const adopted = dryRun
-          ? await isAdoptableDirectoryBinding(sourcePath, targetPath)
-          : await adoptExistingDirectoryBinding({
-              tool: spec.tool,
-              bindingKind: spec.kind,
-              sourcePath,
-              targetPath,
-              osName,
-              bindings
-            });
-        if (adopted) {
-          plannedActions.push({
-            tool: spec.tool,
-            kind: spec.kind,
-            sourcePath,
-            targetPath,
-            action: "adopt-existing"
-          });
-          continue;
-        }
-
-        if (spec.bindMode === "children") {
-          const targetLstat = await fs.lstat(targetPath);
-          if (targetLstat.isSymbolicLink()) {
-            throw new Error(formatUnmanagedPathError(targetPath, effectiveProfile));
-          }
-          const targetStats = await fs.stat(targetPath);
-          if (!targetStats.isDirectory()) {
-            throw new Error(formatUnmanagedPathError(targetPath, effectiveProfile));
-          }
-          await bindNestedDirectoryEntries({
-            tool: spec.tool,
-            bindingKind: spec.kind,
-            sourcePath,
-            contentPath: toContentPath(sourcePath),
-            targetPath,
-            osName,
-            profileName: effectiveProfile,
-            bindings,
-            createdTargets,
-            dryRun,
-            plannedActions
-          });
-          continue;
-        }
-        throw new Error(formatUnmanagedPathError(targetPath, effectiveProfile));
-      }
-
-      if (!dryRun) {
-        const method = await createDirectoryBinding(sourcePath, targetPath, osName);
-        createdTargets.push(targetPath);
-        bindings.push({
-          tool: spec.tool,
-          kind: spec.kind,
-          targetPath,
-          sourcePath,
-          method,
-          hash: null,
-          managedBy: MANAGED_BY
-        });
-      }
-      plannedActions.push({
-        tool: spec.tool,
-        kind: spec.kind,
+      await bindDirectoryEntries({
+        spec,
         sourcePath,
-        targetPath,
-        action: "create-binding"
+        contentPath: toContentPath(sourcePath),
+        targetPath: expandTargetPath(spec.targetRawPath, osName),
+        osName,
+        dryRun,
+        bindings,
+        createdTargets,
+        createdDirectories,
+        keptOwn,
+        plannedActions
       });
     }
 
@@ -711,7 +743,8 @@ export async function applyBindings(profileName, options = {}) {
             targetPath,
             canonicalMcp,
             dryRun,
-            configKind: spec.configKind
+            configKind: spec.configKind,
+            carriedServers: carriedServers[spec.tool] ?? {}
           })
         : await applyManagedHookConfigForAgent({
             agent: spec.agent,
@@ -738,6 +771,7 @@ export async function applyBindings(profileName, options = {}) {
           hash: result.hash,
           ...(spec.kind === "config" ? { configKind: spec.configKind } : {}),
           ...(result.managedNames ? { managedNames: result.managedNames } : {}),
+          ...(result.managedHashes ? { managedHashes: result.managedHashes } : {}),
           ...(result.managedKeys ? { managedKeys: result.managedKeys } : {}),
           ...(result.shadowedServers && Object.keys(result.shadowedServers).length > 0
             ? { shadowedServers: result.shadowedServers }
@@ -827,6 +861,7 @@ export async function applyBindings(profileName, options = {}) {
           await fs.remove(createdTarget);
         }
       }
+      await removeEmptyDirectories(createdDirectories);
     }
     throw error;
   }
@@ -853,8 +888,18 @@ export async function applyBindings(profileName, options = {}) {
     profile: effectiveProfile,
     os: osName,
     appliedAt: new Date().toISOString(),
+    createdDirectories: [...new Set([...previousCreatedDirectories, ...createdDirectories])],
+    keptOwn: [
+      ...previousKeptOwn.filter(
+        (item) =>
+          (selectedAgents && selectedAgents.size > 0 && !selectedAgents.has(item.tool)) ||
+          !entitySelectionIncludes(selectedEntities, item.surface)
+      ),
+      ...keptOwn
+    ],
     bindings
   };
+  await restoreOwnAgentFiles(effectiveTargets);
   let existingState = null;
   if (await fs.pathExists(statePath)) {
     existingState = await fs.readJson(statePath).catch(() => null);
@@ -869,6 +914,7 @@ export async function applyBindings(profileName, options = {}) {
     await restoreNestedDirectoryBindings(untouched, stateDocument.bindings, osName);
   }
   await writeJsonFile(statePath, stateDocument);
+  await fs.remove(getUnlinkedMarkerPath());
 
   const modeByAgent = new Map();
   for (const binding of bindings) {
@@ -889,13 +935,15 @@ export async function applyBindings(profileName, options = {}) {
 
 export async function unlinkBindings(options = {}) {
   const { dryRun = false, agents = null, entities = null } = options;
-  const { removed, skipped, remainingBindings } = await unlinkInternal({ dryRun, agents, entities });
+  const { removed, skipped, remainingBindings } = await unlinkInternal({ dryRun, agents, entities, removeCreatedDirectories: true });
   if (dryRun) {
     logInfo(`Dry-run unlink complete. Would remove ${removed} binding(s), skip ${skipped} binding(s).`);
     return { dryRun: true, removed, skipped, remainingBindings };
   }
   logInfo(`Unlink complete. Removed ${removed} binding(s), skipped ${skipped} binding(s).`);
-  if (remainingBindings.length > 0) {
+  if (remainingBindings.length === 0) {
+    await fs.outputFile(getUnlinkedMarkerPath(), `${new Date().toISOString()}\n`);
+  } else {
     logWarn("State file still contains unresolved bindings. Run doctor for remediation steps.");
   }
   return { dryRun: false, removed, skipped, remainingBindings };

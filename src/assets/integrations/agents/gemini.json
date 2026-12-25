@@ -21,7 +21,6 @@
   },
   "skills": {
     "internalDir": ".gemini/skills",
-    "bindMode": "root",
     "targets": {
       "windows": {
         "dir": "%USERPROFILE%\\\\.gemini\\\\skills"
@@ -37,15 +36,15 @@
       "nestedDiscovery": false,
       "instructions": true,
       "frontmatter": true,
-      "scripts": false,
+      "scripts": true,
       "assets": true,
       "references": true,
-      "helpers": false
+      "helpers": true,
+      "manualOnly": "none"
     }
   },
   "commands": {
     "internalDir": ".gemini/commands",
-    "bindMode": "root",
     "kind": "toml-files",
     "supportVersion": 1,
     "targets": {
