@@ -2,8 +2,7 @@
 // comparison serves them all. What an agent does not get by design is a warning, never drift.
 import path from "node:path";
 import { normalizeOptionalText, sortStrings } from "../../shared/text.js";
-import { hashProjectedSkill, isUnchangedProjection } from "./adapters/common.js";
-import { collectAgentInventories, formatHookName, hashSkillContent, loadInstalledState } from "./agent-inventory.js";
+import { collectAgentInventories, formatHookName, loadInstalledState } from "./agent-inventory.js";
 import { summarizeSkillFeatureSupport } from "./agent-registry.js";
 import { collectImportedSkillEntries, collectLocalSkillEntries } from "./bundle.js";
 import { buildCommandProjection } from "./commands.js";
@@ -16,7 +15,8 @@ import { buildProfileInventory } from "./inventory.js";
 import { matchesProfile } from "./mcp-agent-format.js";
 import { planAgentMcpServers, toCanonicalManagedName } from "./mcp-config.js";
 import { loadEffectiveProfileState } from "./profile-runtime.js";
-import { getSkillSetting, isSkillSentToAgent } from "./skill-settings.js";
+import { createSkillHasher } from "./skill-projection.js";
+import { isSkillSentToAgent } from "./skill-settings.js";
 import { collectSourcePlanning, loadLockfile, loadUpstreamsConfig, resolveReferences } from "./upstreams.js";
 
 const namesOf = (items) => sortStrings(items.filter((item) => item.enabled !== false).map((item) => item.name));
@@ -202,33 +202,16 @@ const SORT_FIELDS = ["severity", "code", ...DRIFT_ENTITIES.flatMap((entity) => e
 
 /* Skills */
 
-async function listExpectedSkills(context) {
-  const { inventory, state, integration } = context;
+async function listExpectedSkills({ inventory, state, integration, sourcePaths, hashSkill }) {
   const expected = new Map();
   for (const item of inventory.skills.items.filter(({ name }) => isSkillSentToAgent(state.effectiveSkillSettings, name, integration.id))) {
-    const hash = await hashExpectedSkill(item.name, context);
+    const sourcePath = sourcePaths.get(item.name);
+    const hash = sourcePath ? await hashSkill(item.name, sourcePath, integration) : null;
     for (const skillPath of item.projectedPathsByAgent?.[integration.id] ?? [item.name]) {
       expected.set(skillPath, { name: item.name, hash });
     }
   }
   return expected;
-}
-
-async function hashExpectedSkill(name, { state, integration, sourcePaths, sourceHashes }) {
-  const sourcePath = sourcePaths.get(name);
-  if (!sourcePath) {
-    return null;
-  }
-  const options = { invocation: getSkillSetting(state.effectiveSkillSettings, name).invocation ?? null };
-  const support = integration.support.skills;
-  // Most agents take a skill as it is, so one hash of the source answers for all of them.
-  const [key, computeHash] = (await isUnchangedProjection(sourcePath, support, options))
-    ? [sourcePath, () => hashSkillContent(sourcePath)]
-    : [`${integration.id}::${sourcePath}`, () => hashProjectedSkill(sourcePath, support, options)];
-  if (!sourceHashes.has(key)) {
-    sourceHashes.set(key, await computeHash());
-  }
-  return sourceHashes.get(key);
 }
 
 function listDegradedSkills({ inventory, state, integration }) {
@@ -421,7 +404,7 @@ export async function buildAgentDrift({ profile, entities } = {}) {
     inventory,
     state,
     sourcePaths: await locateSkillSources(state),
-    sourceHashes: new Map(),
+    hashSkill: createSkillHasher(state.effectiveSkillSettings),
     isKeptOwn: await loadKeptOwnMatcher()
   };
 

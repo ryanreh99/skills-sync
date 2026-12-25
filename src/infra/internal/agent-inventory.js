@@ -2,14 +2,14 @@
 // instructions. Something that cannot be read ends up in `parseErrors` and does not hide the rest.
 import fs from "fs-extra";
 import path from "node:path";
-import { normalizeOptionalText, sortStrings, toPosixPath } from "../../shared/text.js";
+import { normalizeOptionalText, toPosixPath } from "../../shared/text.js";
 import { detectInstalledAgents } from "./agent-detection.js";
 import { loadAgentIntegrations } from "./agent-integrations.js";
 import { getStatePath } from "./bindings.js";
 import { discoverInstalledCommandsForAgent } from "./commands.js";
 import { loadEffectiveTargets } from "./config.js";
 import { MCP_MANAGED_PREFIX, detectOsName, expandTargetPath, fileSha256, readJsonFile } from "./core.js";
-import { hashPathContent } from "./digest.js";
+import { hashSkillFolder, listSkillFolders } from "./folder-scan.js";
 import { readInstalledHooksForAgent } from "./hook-config.js";
 import { readInstalledMcpServersForAgent, resolveAgentMcpConfigKind, toCanonicalManagedName } from "./mcp-config.js";
 
@@ -35,57 +35,14 @@ export async function loadInstalledState() {
   return (await fs.pathExists(statePath)) ? readJsonFile(statePath) : {};
 }
 
-async function isDirectoryEntry(parentPath, entry) {
-  if (!entry.isSymbolicLink()) {
-    return entry.isDirectory();
-  }
-  try {
-    return (await fs.stat(path.join(parentPath, entry.name))).isDirectory();
-  } catch (error) {
-    // A link that leads nowhere, or in a circle, is no folder.
-    if (["ENOENT", "ELOOP"].includes(error.code)) {
-      return false;
-    }
-    throw error;
-  }
-}
-
-async function findSkillFolders(rootPath, relativePath = "", ancestors = []) {
-  const absolutePath = path.join(rootPath, relativePath);
-  const realPath = await fs.realpath(absolutePath);
-  if (ancestors.includes(realPath)) {
-    return [];
-  }
-  const children = await fs.readdir(absolutePath, { withFileTypes: true });
-  const found = relativePath && children.some((child) => child.isFile() && child.name === "SKILL.md") ? [toPosixPath(relativePath)] : [];
-  for (const child of children) {
-    if (await isDirectoryEntry(absolutePath, child)) {
-      found.push(...(await findSkillFolders(rootPath, path.join(relativePath, child.name), [...ancestors, realPath])));
-    }
-  }
-  return found;
-}
-
-/** Null when a link inside the skill leads nowhere: the skill counts as installed, but has no content to compare. */
-export async function hashSkillContent(skillPath) {
-  try {
-    return await hashPathContent(skillPath);
-  } catch (error) {
-    if (error.code === "ENOENT") {
-      return null;
-    }
-    throw error;
-  }
-}
-
 async function readSkills({ paths }) {
   // Codex takes commands as skills, inside its skills folder. Those are commands here.
   const commandsPrefix = paths.commands ? toPosixPath(path.relative(paths.skills, paths.commands)) : null;
   const isCommand = (skillPath) => skillPath === commandsPrefix || skillPath.startsWith(`${commandsPrefix}/`);
-  const skills = sortStrings(await findSkillFolders(paths.skills)).filter((skillPath) => !isCommand(skillPath));
+  const skills = (await listSkillFolders(paths.skills, { followLinks: true })).filter((skillPath) => !isCommand(skillPath));
   const skillDetails = [];
   for (const skillPath of skills) {
-    skillDetails.push({ path: skillPath, contentHash: await hashSkillContent(path.join(paths.skills, ...skillPath.split("/"))) });
+    skillDetails.push({ path: skillPath, contentHash: await hashSkillFolder(path.join(paths.skills, skillPath)) });
   }
   return { skills, skillDetails };
 }

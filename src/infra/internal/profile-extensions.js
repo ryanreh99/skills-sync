@@ -3,7 +3,7 @@ import path from "node:path";
 import { buildProfile } from "./build.js";
 import { cmdApply } from "./bindings.js";
 import { loadImportLock, saveImportLock, upsertImportRecord } from "./import-lock.js";
-import { getAgentRegistryById } from "./agent-registry.js";
+import { getAgentIntegrationsById } from "./agent-integrations.js";
 import { buildProfileInventory } from "./inventory.js";
 import { loadEffectiveProfileState } from "./profile-runtime.js";
 import { collectSourcePlanning, loadUpstreamsConfig, setPin } from "./upstreams.js";
@@ -180,7 +180,7 @@ async function markStaleImports(profileName, imported) {
 export async function cmdProfileInspect({ profile, check = false, format = "text" }) {
   const profileName = normalizeRequiredText(profile, "Profile name");
   const inventory = await buildProfileInventory(profileName, { detail: "full" });
-  const agentRegistryById = await getAgentRegistryById();
+  const agentRegistryById = await getAgentIntegrationsById();
   const imported = inventory.skills.items.filter((item) => item.sourceType === "imported");
   if (check) {
     await markStaleImports(profileName, imported);

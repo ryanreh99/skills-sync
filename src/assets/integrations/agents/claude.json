@@ -3,7 +3,6 @@
   "name": "Claude Code",
   "config": {
     "order": 20,
-    "adapter": "claude",
     "projectionVersion": 1
   },
   "detection": {
@@ -46,7 +45,6 @@
   "commands": {
     "internalDir": ".claude/commands",
     "kind": "markdown-files",
-    "supportVersion": 1,
     "targets": {
       "windows": {
         "dir": "%USERPROFILE%\\\\.claude\\\\commands"
@@ -68,7 +66,6 @@
   "mcp": {
     "internalConfig": ".claude/mcp.json",
     "kind": "claude-json-type",
-    "supportVersion": 1,
     "hasNonMcpConfig": true,
     "targets": {
       "windows": {
@@ -91,26 +88,41 @@
         "oauth": true,
         "bearerToken": true,
         "staticHeaders": true,
-        "envHeaders": true
+        "envHeaders": true,
+        "providerAuth": false
       },
       "capabilities": {
         "tools": true,
         "resources": true,
         "prompts": true
       },
+      "advanced": {
+        "sampling": false,
+        "roots": false,
+        "elicitation": false
+      },
       "config": {
         "command": true,
         "args": true,
         "env": true,
+        "cwd": false,
         "url": true,
-        "scopes": true
+        "envFile": false,
+        "enabled": false,
+        "required": false,
+        "startupTimeout": false,
+        "toolTimeout": false,
+        "enabledTools": false,
+        "disabledTools": false,
+        "scopes": true,
+        "managedBlock": false,
+        "mergeStrategy": "replace"
       }
     }
   },
   "hooks": {
     "internalConfig": ".claude/hooks.json",
     "kind": "json-hooks",
-    "supportVersion": 1,
     "hasNonHookConfig": true,
     "targets": {
       "windows": {
@@ -149,7 +161,6 @@
   },
   "instructions": {
     "kind": "markdown-file",
-    "supportVersion": 1,
     "followsIncludes": true,
     "targets": {
       "windows": {

@@ -1,6 +1,6 @@
 import { DRIFT_ENTITIES, hasErrorDrift } from "../../infra/internal/agent-drift.js";
 import { logInfo, logWarn } from "../../infra/internal/core.js";
-import { SURFACE_ENTITY_NAMES } from "../../infra/internal/entity-surfaces.js";
+import { ENTITY_NAMES } from "../../infra/internal/entity-surfaces.js";
 import { listExtraMcpServers } from "../../infra/internal/mcp-adoption.js";
 import {
   accent,
@@ -42,7 +42,7 @@ function formatCount(count) {
 }
 
 function listBadges({ drift }) {
-  return SURFACE_ENTITY_NAMES.flatMap((name) => {
+  return ENTITY_NAMES.flatMap((name) => {
     const { key } = DRIFT_ENTITIES.find((entity) => entity.name === name);
     return Object.entries(drift[key])
       .filter(([, ids]) => ids.length > 0)

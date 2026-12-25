@@ -6,16 +6,12 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { buildTargetsDocument, loadAgentIntegrations, normalizeAgentIntegrationEntry } from "../../src/infra/internal/agent-integrations.js";
 import {
-  getMcpMergeStrategy,
-  loadAgentRegistry,
-  supportsMcpAuth,
-  supportsMcpCapability,
-  supportsMcpConfigField,
-  supportsMcpTransport,
-  supportsToolFiltering
-} from "../../src/infra/internal/agent-registry.js";
+  buildTargetsDocument,
+  getAgentIntegrationsById,
+  loadAgentIntegrations,
+  resolveAgentRuntimePath
+} from "../../src/infra/internal/agent-integrations.js";
 import { createEmptyImportLock } from "../../src/infra/internal/import-lock.js";
 import { normalizeMcpManifest } from "../../src/infra/internal/config.js";
 import { createSourceIdentity, normalizeSourceInput, inferUpstreamIdFromSourceDescriptor } from "../../src/infra/internal/source-normalization.js";
@@ -57,11 +53,7 @@ import {
 } from "../../src/presentation/shell/index.js";
 import { hashPathContent } from "../../src/infra/internal/digest.js";
 import { fetchRefAndResolveCommit, getCommitObjectType } from "../../src/infra/internal/git-runtime.js";
-import {
-  materializeProjectedSkillDirectory,
-  projectSkillsForAgent,
-  renderProjectedSkillMarkdown
-} from "../../src/infra/internal/adapters/common.js";
+import { planBundledSkillProjection, projectSkillsForAgent } from "../../src/infra/internal/skill-projection.js";
 import { createDoctorReport } from "../../src/domain/doctor/report.js";
 import { renderDetectText } from "../../src/presentation/presenters/detect-presenter.js";
 import { presentDoctorReport } from "../../src/presentation/presenters/doctor-presenter.js";
@@ -71,173 +63,6 @@ import { closestMatch } from "../../src/shared/suggestions.js";
 import { checkSkill } from "../../src/domain/doctor/skill-health.js";
 import { isManualOnlyMarkdown, setCodexInvocation, setMarkdownInvocation } from "../../src/infra/internal/skill-invocation.js";
 import { mergeSkillSettings, resolveSkillName, selectMcpServersForAgent } from "../../src/infra/internal/skill-settings.js";
-
-function createAgentIntegrationFixture(overrides = {}) {
-  const {
-    config: configOverrides = null,
-    skills: skillsOverrides = null,
-    commands: commandsOverrides = null,
-    mcp: mcpOverrides = null,
-    hooks: hooksOverrides = null,
-    ...entryOverrides
-  } = overrides;
-  return {
-    id: "fixture",
-    name: "Fixture",
-    config: {
-      order: 99,
-      adapter: "fixture",
-      projectionVersion: 1,
-      ...(configOverrides ?? {})
-    },
-    skills: {
-      internalDir: ".fixture/skills",
-      targets: {
-        windows: {
-          dir: "%USERPROFILE%\\\\.fixture\\\\skills"
-        },
-        macos: {
-          dir: "$HOME/.fixture/skills"
-        },
-        linux: {
-          dir: "$HOME/.fixture/skills"
-        }
-      },
-      support: {
-        nestedDiscovery: true,
-        instructions: true,
-        frontmatter: false,
-        scripts: false,
-        assets: false,
-        references: false,
-        helpers: false,
-        ...((skillsOverrides?.support ?? null) ?? {})
-      },
-      ...Object.fromEntries(
-        Object.entries(skillsOverrides ?? {}).filter(([key]) => key !== "support")
-      )
-    },
-    commands: {
-      internalDir: ".fixture/commands",
-      kind: "markdown-files",
-      supportVersion: 1,
-      targets: {
-        windows: {
-          dir: "%USERPROFILE%\\\\.fixture\\\\commands"
-        },
-        macos: {
-          dir: "$HOME/.fixture/commands"
-        },
-        linux: {
-          dir: "$HOME/.fixture/commands"
-        }
-      },
-      support: {
-        description: true,
-        args: true,
-        tags: false,
-        frontmatter: true,
-        ...((commandsOverrides?.support ?? null) ?? {})
-      },
-      ...Object.fromEntries(
-        Object.entries(commandsOverrides ?? {}).filter(([key]) => key !== "support")
-      )
-    },
-    mcp: {
-      internalConfig: ".fixture/mcp.json",
-      kind: "json-mcpServers",
-      supportVersion: 1,
-      hasNonMcpConfig: false,
-      targets: {
-        windows: {
-          config: "%USERPROFILE%\\\\.fixture\\\\mcp.json"
-        },
-        macos: {
-          config: "$HOME/.fixture/mcp.json"
-        },
-        linux: {
-          config: "$HOME/.fixture/mcp.json"
-        }
-      },
-      support: {
-        ...((mcpOverrides?.support ?? null) ?? {})
-      },
-      ...Object.fromEntries(
-        Object.entries(mcpOverrides ?? {}).filter(([key]) => key !== "support")
-      )
-    },
-    hooks: {
-      internalConfig: ".fixture/hooks.json",
-      kind: "json-hooks",
-      supportVersion: 1,
-      hasNonHookConfig: false,
-      targets: {
-        windows: {
-          config: "%USERPROFILE%\\\\.fixture\\\\hooks.json"
-        },
-        macos: {
-          config: "$HOME/.fixture/hooks.json"
-        },
-        linux: {
-          config: "$HOME/.fixture/hooks.json"
-        }
-      },
-      support: {
-        actions: {
-          shell: true,
-          prompt: true,
-          http: false,
-          other: false
-        },
-        events: {
-          sessionStart: true,
-          beforeAgent: true,
-          afterAgent: true,
-          beforeTool: true,
-          afterTool: true,
-          notification: true
-        },
-        config: {
-          conditions: true,
-          timeoutMs: true,
-          retry: false,
-          async: true
-        },
-        ...((hooksOverrides?.support ?? null) ?? {})
-      },
-      ...Object.fromEntries(
-        Object.entries(hooksOverrides ?? {}).filter(([key]) => key !== "support")
-      )
-    },
-    ...entryOverrides
-  };
-}
-
-function createLegacyAgentIntegrationFixture(overrides = {}) {
-  const normalized = normalizeAgentIntegrationEntry(createAgentIntegrationFixture(overrides));
-  return {
-    id: normalized.id,
-    name: normalized.name,
-    order: normalized.order,
-    adapter: normalized.adapter,
-    internal: { ...normalized.internal },
-    targets: Object.fromEntries(
-      Object.entries(normalized.targets).map(([osName, target]) => [osName, {
-        ...(target.skillsDir ? { skillsDir: target.skillsDir } : {}),
-        mcpConfig: target.mcpConfig
-      }])
-    ),
-    hasNonMcpConfig: normalized.hasNonMcpConfig,
-    projectionVersion: normalized.projectionVersion,
-    mcpSupportVersion: normalized.mcpSupportVersion,
-    mcpKind: normalized.mcpKind,
-    support: {
-      skills: { ...normalized.support.skills },
-      mcp: { ...normalized.support.mcp }
-    },
-    notes: [...normalized.notes]
-  };
-}
 
 test("normalizeSourceInput handles GitHub shorthand", async () => {
   const descriptor = await normalizeSourceInput("openai/skills");
@@ -321,129 +146,38 @@ test("scanSkillDirectory records optional capabilities without dropping instruct
   }
 });
 
-test("renderProjectedSkillMarkdown strips YAML frontmatter when unsupported", () => {
-  const rendered = renderProjectedSkillMarkdown(
-    [
-      "---",
-      "title: projection-demo",
-      "summary: Projection test",
-      "---",
-      "",
-      "# projection-demo",
-      "",
-      "Body text."
-    ].join("\n"),
-    {
-      frontmatter: false
+test("projectSkillsForAgent writes flattened aliases without the parts an agent does not support", async () => {
+  const bundleRoot = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-bundle-"));
+  const bundleSkills = path.join(bundleRoot, "skills");
+  const runtimeSkills = path.join(bundleRoot, "runtime", "skills");
+  const sourceSkillPath = path.join(bundleSkills, "anthropic", "demo-skill");
+
+  try {
+    for (const folder of ["scripts", "references", "assets", "helpers"]) {
+      await fs.mkdir(path.join(sourceSkillPath, folder), { recursive: true });
+      await fs.writeFile(path.join(sourceSkillPath, folder, "note.txt"), "note\n", "utf8");
     }
-  );
-
-  assert.equal(rendered.startsWith("---"), false);
-  assert.equal(rendered.includes("# projection-demo"), true);
-  assert.equal(rendered.includes("Body text."), true);
-});
-
-test("materializeProjectedSkillDirectory removes unsupported optional skill entries", async () => {
-  const skillRoot = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-projected-skill-source-"));
-  const targetRoot = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-projected-skill-target-"));
-  const sourceSkillPath = path.join(skillRoot, "demo-skill");
-  const targetSkillPath = path.join(targetRoot, "demo-skill");
-
-  try {
-    await fs.mkdir(path.join(sourceSkillPath, "scripts"), { recursive: true });
-    await fs.mkdir(path.join(sourceSkillPath, "references"), { recursive: true });
-    await fs.mkdir(path.join(sourceSkillPath, "assets"), { recursive: true });
-    await fs.mkdir(path.join(sourceSkillPath, "helpers"), { recursive: true });
     await fs.writeFile(
       path.join(sourceSkillPath, "SKILL.md"),
-      [
-        "---",
-        "title: demo-skill",
-        "---",
-        "",
-        "# demo-skill",
-        "",
-        "Projected skill fixture."
-      ].join("\n"),
+      ["---", "title: demo-skill", "summary: Projection test", "---", "", "# demo-skill", "", "Body text."].join("\n"),
       "utf8"
     );
-    await fs.writeFile(path.join(sourceSkillPath, "scripts", "run.txt"), "echo hi\n", "utf8");
-    await fs.writeFile(path.join(sourceSkillPath, "references", "note.txt"), "ref\n", "utf8");
-    await fs.writeFile(path.join(sourceSkillPath, "assets", "note.txt"), "asset\n", "utf8");
-    await fs.writeFile(path.join(sourceSkillPath, "helpers", "note.txt"), "helper\n", "utf8");
     await fs.writeFile(path.join(sourceSkillPath, "README.txt"), "keep\n", "utf8");
+    await fs.writeFile(path.join(bundleRoot, "skill-settings.json"), '{"schemaVersion": 1, "skills": {}}\n', "utf8");
 
-    await materializeProjectedSkillDirectory(sourceSkillPath, targetSkillPath, {
-      frontmatter: false,
-      scripts: false,
-      references: false,
-      assets: false,
-      helpers: false
-    });
-
-    const projectedMarkdown = await fs.readFile(path.join(targetSkillPath, "SKILL.md"), "utf8");
-    assert.equal(projectedMarkdown.startsWith("---"), false);
-    assert.equal(await fsExtra.pathExists(path.join(targetSkillPath, "scripts")), false);
-    assert.equal(await fsExtra.pathExists(path.join(targetSkillPath, "references")), false);
-    assert.equal(await fsExtra.pathExists(path.join(targetSkillPath, "assets")), false);
-    assert.equal(await fsExtra.pathExists(path.join(targetSkillPath, "helpers")), false);
-    assert.equal(await fsExtra.pathExists(path.join(targetSkillPath, "README.txt")), true);
-  } finally {
-    await fs.rm(skillRoot, { recursive: true, force: true });
-    await fs.rm(targetRoot, { recursive: true, force: true });
-  }
-});
-
-test("projectSkillsForAgent creates flattened aliases and filtered skill trees when nested discovery is unsupported", async () => {
-  const bundleRoot = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-bundle-skills-"));
-  const runtimeRoot = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-runtime-skills-"));
-  const sourceSkillPath = path.join(bundleRoot, "anthropic", "demo-skill");
-
-  try {
-    await fs.mkdir(path.join(sourceSkillPath, "scripts"), { recursive: true });
-    await fs.writeFile(
-      path.join(sourceSkillPath, "SKILL.md"),
-      [
-        "---",
-        "title: demo-skill",
-        "---",
-        "",
-        "# demo-skill",
-        "",
-        "Projection fixture."
-      ].join("\n"),
-      "utf8"
-    );
-    await fs.writeFile(path.join(sourceSkillPath, "scripts", "run.txt"), "echo hi\n", "utf8");
-
-    const projection = await projectSkillsForAgent(bundleRoot, path.join(runtimeRoot, "skills"), {
+    const agent = {
       id: "fixture",
-      support: {
-        skills: {
-          nestedDiscovery: false,
-          frontmatter: false,
-          scripts: false,
-          assets: true,
-          references: true,
-          helpers: false
-        }
-      }
-    });
+      support: { skills: { nestedDiscovery: false, frontmatter: false, scripts: false, assets: true, references: false, helpers: false } }
+    };
+    assert.deepEqual((await planBundledSkillProjection(bundleSkills, agent)).get("anthropic/demo-skill"), ["vendor__anthropic__demo-skill"]);
+    assert.equal(await projectSkillsForAgent(bundleSkills, runtimeSkills, agent), "generated-copy");
 
-    assert.deepEqual(
-      projection.projectionPlan.get("anthropic/demo-skill"),
-      ["vendor__anthropic__demo-skill"]
-    );
-    assert.equal(await fsExtra.pathExists(path.join(runtimeRoot, "skills", "anthropic")), false, "a folder the agent never looks into should not be copied.");
-    assert.equal(await fsExtra.pathExists(path.join(runtimeRoot, "skills", "vendor__anthropic__demo-skill", "scripts")), false);
-    const aliasMarkdown = await fs.readFile(
-      path.join(runtimeRoot, "skills", "vendor__anthropic__demo-skill", "SKILL.md"),
-      "utf8"
-    );
-    assert.equal(aliasMarkdown.startsWith("---"), false);
+    const alias = path.join(runtimeSkills, "vendor__anthropic__demo-skill");
+    assert.deepEqual(await fs.readdir(runtimeSkills), ["vendor__anthropic__demo-skill"], "a folder the agent never looks into should not be copied.");
+    assert.deepEqual((await fs.readdir(alias)).sort(), ["README.txt", "SKILL.md", "assets"]);
+    assert.equal(await fs.readFile(path.join(alias, "SKILL.md"), "utf8"), "# demo-skill\n\nBody text.\n");
   } finally {
     await fs.rm(bundleRoot, { recursive: true, force: true });
-    await fs.rm(runtimeRoot, { recursive: true, force: true });
   }
 });
 
@@ -518,19 +252,7 @@ test("loadImportLock initializes the canonical v3 lockfile when none exists", as
   }
 });
 
-test("loadAgentRegistry exposes formal compatibility matrix metadata", async () => {
-  const registry = await loadAgentRegistry();
-  const cursor = registry.find((entry) => entry.id === "cursor");
-  assert.equal(typeof cursor?.projectionVersion, "number");
-  assert.equal(typeof cursor?.mcpSupportVersion, "number");
-  assert.equal(typeof cursor?.support?.skills?.nestedDiscovery, "boolean");
-  assert.equal(typeof cursor?.support?.mcp?.transports?.stdio, "boolean");
-  assert.equal(typeof cursor?.support?.mcp?.config?.mergeStrategy, "string");
-  assert.equal(typeof cursor?.mcpKind, "string");
-  assert.equal(Array.isArray(cursor?.notes), true);
-});
-
-test("loadAgentIntegrations derives registry and targets from per-agent integration files", async () => {
+test("loadAgentIntegrations derives formats and targets from per-agent integration files", async () => {
   const integrations = await loadAgentIntegrations();
   const ids = integrations.map((entry) => entry.id);
   assert.deepEqual(ids, ["codex", "claude", "cursor", "copilot", "gemini"]);
@@ -543,10 +265,10 @@ test("loadAgentIntegrations derives registry and targets from per-agent integrat
   assert.equal(typeof windowsTargets.gemini?.hooksConfig, "string");
   assert.equal(typeof integrations[0]?.hasNonMcpConfig, "boolean");
   assert.equal(typeof windowsTargets.codex?.hasNonMcpConfig, "boolean");
-  assert.equal(typeof integrations[0]?.internal?.skillsDir, "string");
-  assert.equal(typeof integrations[0]?.internal?.commandsDir, "string");
-  assert.equal(typeof integrations[0]?.internal?.hooksConfig, "string");
-  assert.equal(typeof integrations[0]?.adapter, "string");
+  assert.equal(typeof integrations[0]?.projectionVersion, "number");
+  for (const [kind, relativePath] of [["skills", "skills"], ["commands", "commands"], ["config", "mcp.json"], ["hooks", "hooks.json"]]) {
+    assert.equal(resolveAgentRuntimePath("runtime", claude, kind), path.join("runtime", ".claude", relativePath));
+  }
   assert.equal(typeof claude?.commandKind, "string");
   assert.equal(typeof claude?.hookKind, "string");
   assert.equal(claude?.mcpKind, "claude-json-type");
@@ -555,68 +277,6 @@ test("loadAgentIntegrations derives registry and targets from per-agent integrat
   assert.equal(claude?.hasNonMcpConfig, true);
   assert.equal(claude?.hasNonHookConfig, true);
   assert.equal(windowsTargets.claude?.mcpConfig, "%USERPROFILE%\\\\.claude.json");
-});
-
-test("normalizeAgentIntegrationEntry defaults missing MCP support and version conservatively", () => {
-  const normalized = normalizeAgentIntegrationEntry(createAgentIntegrationFixture({
-    mcp: {
-      supportVersion: undefined,
-      support: undefined
-    }
-  }));
-
-  assert.equal(normalized.mcpSupportVersion, 1);
-  assert.equal(normalized.support.mcp.transports.stdio, false);
-  assert.equal(normalized.support.mcp.auth.oauth, false);
-  assert.equal(normalized.support.mcp.capabilities.tools, false);
-  assert.equal(normalized.support.mcp.config.mergeStrategy, "replace");
-});
-
-test("normalizeAgentIntegrationEntry preserves authored mcp.hasNonMcpConfig and emits it into derived targets", () => {
-  const normalized = normalizeAgentIntegrationEntry(createAgentIntegrationFixture({
-    mcp: {
-      hasNonMcpConfig: true
-    }
-  }));
-  const windowsTargets = buildTargetsDocument([normalized], "windows");
-
-  assert.equal(normalized.hasNonMcpConfig, true);
-  assert.equal(windowsTargets.fixture.hasNonMcpConfig, true);
-});
-
-test("normalizeAgentIntegrationEntry migrates legacy nested hasNonMcpConfig values", () => {
-  const fixture = createLegacyAgentIntegrationFixture();
-  delete fixture.hasNonMcpConfig;
-  fixture.targets.windows.hasNonMcpConfig = true;
-  fixture.targets.macos.hasNonMcpConfig = true;
-  fixture.targets.linux.hasNonMcpConfig = true;
-
-  const normalized = normalizeAgentIntegrationEntry(fixture);
-
-  assert.equal(normalized.hasNonMcpConfig, true);
-  assert.equal("hasNonMcpConfig" in normalized.targets.windows, false);
-});
-
-test("normalizeAgentIntegrationEntry deep-merges partial MCP support overrides", () => {
-  const normalized = normalizeAgentIntegrationEntry(createAgentIntegrationFixture({
-    mcp: {
-      support: {
-        transports: {
-          stdio: true
-        },
-        config: {
-          url: true,
-          mergeStrategy: "managed-block"
-        }
-      }
-    }
-  }));
-
-  assert.equal(normalized.support.mcp.transports.stdio, true);
-  assert.equal(normalized.support.mcp.transports.sse, false);
-  assert.equal(normalized.support.mcp.config.url, true);
-  assert.equal(normalized.support.mcp.config.command, false);
-  assert.equal(normalized.support.mcp.config.mergeStrategy, "managed-block");
 });
 
 test("normalizeCommandsDocument and normalizeHooksDocument keep deterministic profile entity state", () => {
@@ -718,7 +378,8 @@ test("normalizeCommandsDocument and normalizeHooksDocument keep deterministic pr
   ]);
 });
 
-test("buildCommandProjection renders command artifacts and lossy diagnostics per agent", () => {
+test("buildCommandProjection renders command artifacts and lossy diagnostics per agent", async () => {
+  const agents = await getAgentIntegrationsById();
   const commands = normalizeCommandsDocument({
     commands: [
       {
@@ -732,19 +393,7 @@ test("buildCommandProjection renders command artifacts and lossy diagnostics per
     ]
   });
 
-  const claudeAgent = normalizeAgentIntegrationEntry(createAgentIntegrationFixture({
-    id: "claude",
-    commands: {
-      kind: "markdown-files",
-      support: {
-        description: true,
-        args: true,
-        tags: false,
-        frontmatter: true
-      }
-    }
-  }));
-  const claudeProjection = buildCommandProjection(commands, claudeAgent);
+  const claudeProjection = buildCommandProjection(commands, agents.get("claude"));
   assert.equal(claudeProjection.commands.length, 1);
   assert.equal(claudeProjection.commands[0].relativePath, "review-pr.md");
   assert.equal(claudeProjection.commands[0].content.includes('argument-hint: "[scope]"'), true);
@@ -754,19 +403,7 @@ test("buildCommandProjection renders command artifacts and lossy diagnostics per
     [{ code: "lossy-command-translation", fields: ["tags"] }]
   );
 
-  const codexAgent = normalizeAgentIntegrationEntry(createAgentIntegrationFixture({
-    id: "codex",
-    commands: {
-      kind: "skills-backed",
-      support: {
-        description: true,
-        args: false,
-        tags: false,
-        frontmatter: true
-      }
-    }
-  }));
-  const codexProjection = buildCommandProjection(commands, codexAgent);
+  const codexProjection = buildCommandProjection(commands, agents.get("codex"));
   assert.equal(codexProjection.commands.length, 1);
   assert.equal(codexProjection.commands[0].type, "dir");
   assert.equal(codexProjection.commands[0].relativePath, "review-pr");
@@ -778,7 +415,8 @@ test("buildCommandProjection renders command artifacts and lossy diagnostics per
   );
 });
 
-test("buildHookProjection maps supported hook events and reports unsupported translations honestly", () => {
+test("buildHookProjection maps supported hook events and reports unsupported translations honestly", async () => {
+  const agents = await getAgentIntegrationsById();
   const hooks = normalizeHooksDocument({
     hooks: [
       {
@@ -804,35 +442,7 @@ test("buildHookProjection maps supported hook events and reports unsupported tra
     ]
   });
 
-  const claudeAgent = normalizeAgentIntegrationEntry(createAgentIntegrationFixture({
-    id: "claude",
-    hooks: {
-      kind: "json-hooks",
-      support: {
-        actions: {
-          shell: true,
-          prompt: true,
-          http: true,
-          other: false
-        },
-        events: {
-          sessionStart: true,
-          beforeAgent: true,
-          afterAgent: true,
-          beforeTool: true,
-          afterTool: true,
-          notification: true
-        },
-        config: {
-          conditions: true,
-          timeoutMs: true,
-          retry: false,
-          async: true
-        }
-      }
-    }
-  }));
-  const claudeProjection = buildHookProjection(hooks, claudeAgent);
+  const claudeProjection = buildHookProjection(hooks, agents.get("claude"));
   assert.deepEqual(claudeProjection.projectedDocument, {
     hooks: {
       PreToolUse: [
@@ -863,35 +473,7 @@ test("buildHookProjection maps supported hook events and reports unsupported tra
     "beforeTool maps one-to-one to PreToolUse, so it is not a lossy translation."
   );
 
-  const geminiAgent = normalizeAgentIntegrationEntry(createAgentIntegrationFixture({
-    id: "gemini",
-    hooks: {
-      kind: "json-hooks",
-      support: {
-        actions: {
-          shell: true,
-          prompt: false,
-          http: false,
-          other: false
-        },
-        events: {
-          sessionStart: true,
-          beforeAgent: true,
-          afterAgent: true,
-          beforeTool: true,
-          afterTool: true,
-          notification: true
-        },
-        config: {
-          conditions: true,
-          timeoutMs: true,
-          retry: false,
-          async: false
-        }
-      }
-    }
-  }));
-  const geminiProjection = buildHookProjection(hooks, geminiAgent);
+  const geminiProjection = buildHookProjection(hooks, agents.get("gemini"));
   assert.deepEqual(geminiProjection.skipped, [
     {
       id: "prompt-only",
@@ -922,23 +504,22 @@ test("buildHookProjection maps supported hook events and reports unsupported tra
   });
 });
 
-test("MCP support selectors read normalized agent matrices", async () => {
-  const registry = await loadAgentRegistry();
-  const byId = new Map(registry.map((entry) => [entry.id, entry]));
+test("the integration files state which MCP features each agent supports", async () => {
+  const byId = await getAgentIntegrationsById();
+  const mcp = (id) => byId.get(id).support.mcp;
 
-  assert.equal(supportsMcpTransport(byId.get("codex"), "stdio"), true);
-  assert.equal(supportsMcpTransport(byId.get("codex"), "sse"), false, "Codex documents stdio and streamable HTTP only.");
-  assert.equal(supportsMcpTransport(byId.get("claude"), "sse"), true);
-  assert.equal(supportsMcpAuth(byId.get("gemini"), "providerAuth"), true);
-  assert.equal(supportsMcpAuth(byId.get("copilot"), "oauth"), false);
-  assert.equal(supportsMcpCapability(byId.get("claude"), "resources"), true);
-  assert.equal(supportsMcpCapability(byId.get("cursor"), "resources"), false);
-  assert.equal(supportsMcpConfigField(byId.get("cursor"), "envFile"), true);
-  assert.equal(supportsMcpConfigField(byId.get("claude"), "enabledTools"), false);
-  assert.equal(getMcpMergeStrategy(byId.get("codex")), "managed-block");
-  assert.equal(getMcpMergeStrategy(byId.get("cursor")), "replace");
-  assert.equal(supportsToolFiltering(byId.get("codex")), true);
-  assert.equal(supportsToolFiltering(byId.get("claude")), false);
+  assert.equal(mcp("codex").transports.stdio, true);
+  assert.equal(mcp("codex").transports.sse, false, "Codex documents stdio and streamable HTTP only.");
+  assert.equal(mcp("claude").transports.sse, true);
+  assert.equal(mcp("gemini").auth.providerAuth, true);
+  assert.equal(mcp("copilot").auth.oauth, false);
+  assert.equal(mcp("claude").capabilities.resources, true);
+  assert.equal(mcp("cursor").capabilities.resources, false);
+  assert.equal(mcp("cursor").config.envFile, true);
+  assert.equal(mcp("claude").config.enabledTools, false);
+  assert.equal(mcp("codex").config.enabledTools, true);
+  assert.equal(mcp("codex").config.mergeStrategy, "managed-block");
+  assert.equal(mcp("cursor").config.mergeStrategy, "replace");
 });
 
 const buildToolJsonMcpServers = (canonicalMcp, tool) =>
@@ -982,8 +563,7 @@ test("summarizeRequiredMcpSupport derives runtime MCP requirements from canonica
 });
 
 test("assessAgentMcpSupport reports unsupported requirement groups from the normalized support matrix", async () => {
-  const registry = await loadAgentRegistry();
-  const byId = new Map(registry.map((entry) => [entry.id, entry]));
+  const byId = await getAgentIntegrationsById();
   const assessment = assessAgentMcpSupport(byId.get("copilot"), {
     requirements: {
       auth: {
@@ -1017,17 +597,9 @@ test("assessAgentMcpSupport reports unsupported requirement groups from the norm
 });
 
 test("renderRuntimeMcpConfig rejects agent MCP projections that require unsupported transports", async () => {
-  const unsupportedAgent = normalizeAgentIntegrationEntry(createAgentIntegrationFixture({
-    mcp: {
-      support: {
-        transports: {
-          stdio: true,
-          streamableHttp: true,
-          sse: false
-        }
-      }
-    }
-  }));
+  const cursor = (await getAgentIntegrationsById()).get("cursor");
+  const mcp = { ...cursor.support.mcp, transports: { stdio: true, streamableHttp: true, sse: false } };
+  const unsupportedAgent = { ...cursor, support: { ...cursor.support, mcp } };
 
   assert.throws(
     () =>
@@ -1765,17 +1337,13 @@ test("instructions surface: agent integrations expose global instruction targets
   assert.equal(linuxTargets.claude.mcpConfig, "$HOME/.claude.json");
   const windowsTargets = buildTargetsDocument(integrations, "windows");
   assert.match(windowsTargets.claude.hooksConfig, /\.claude\\+settings\.json$/);
-
-  const registry = await loadAgentRegistry();
-  assert.equal(registry.find((entry) => entry.id === "claude")?.instructionsKind, "markdown-file");
 });
 
 test("instructions surface: entity filter accepts instructions and maps the binding kind", async () => {
-  const { parseEntityFilterOption, bindingSurfaceForKind, bindingMatchesSelectedEntities } = await import(
+  const { parseEntityFilterOption, bindingMatchesSelectedEntities } = await import(
     "../../src/infra/internal/entity-surfaces.js"
   );
   assert.deepEqual(parseEntityFilterOption("instructions,hooks"), ["hooks", "instructions"]);
-  assert.equal(bindingSurfaceForKind("instructions-file"), "instructions");
   assert.equal(bindingMatchesSelectedEntities({ kind: "instructions-file" }, new Set(["instructions"])), true);
   assert.equal(bindingMatchesSelectedEntities({ kind: "instructions-file" }, new Set(["hooks"])), false);
 });

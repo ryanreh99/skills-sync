@@ -1,0 +1,26 @@
+// Writes one agent's part of the generated runtime from the bundle: its skills, commands, MCP servers and hooks, each in the
+// place and format that the agent's integration file names.
+import fs from "fs-extra";
+import { resolveAgentRuntimePath } from "./agent-integrations.js";
+import { projectCommandsForAgent } from "./commands.js";
+import { readJsonFile } from "./core.js";
+import { projectHooksForAgent } from "./hook-config.js";
+import { renderRuntimeMcpConfig } from "./mcp-config.js";
+import { projectSkillsForAgent } from "./skill-projection.js";
+
+/** Returns how each part got there, for the record in bundle.json. */
+export async function projectForAgent({ agent, runtimeInternalRoot, bundleSkillsPath, bundleMcpPath, bundleCommandsPath, bundleHooksPath }) {
+  const pathOf = (kind) => resolveAgentRuntimePath(runtimeInternalRoot, agent, kind);
+  const skillsMethod = await projectSkillsForAgent(bundleSkillsPath, pathOf("skills"), agent);
+  await fs.outputFile(pathOf("config"), renderRuntimeMcpConfig(await readJsonFile(bundleMcpPath), agent), "utf8");
+  if (agent.commandKind !== "unsupported") {
+    await projectCommandsForAgent({ bundleCommandsPath, runtimeCommandsPath: pathOf("commands"), agent });
+  }
+  if (agent.hookKind !== "unsupported") {
+    await projectHooksForAgent({ bundleHooksPath, runtimeHooksPath: pathOf("hooks"), agent });
+  }
+  const methodOf = (kind) => (kind === "unsupported" ? "unsupported" : "generated");
+  return { skillsMethod, commandsMethod: methodOf(agent.commandKind), mcpMethod: "generated", hooksMethod: methodOf(agent.hookKind) };
+}
+
+export const importAgentProjector = async () => projectForAgent;

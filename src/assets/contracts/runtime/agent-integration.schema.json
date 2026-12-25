@@ -7,8 +7,13 @@
     "id",
     "name",
     "config",
+    "detection",
     "skills",
-    "mcp"
+    "commands",
+    "mcp",
+    "hooks",
+    "instructions",
+    "notes"
   ],
   "properties": {
     "id": {
@@ -24,17 +29,12 @@
       "additionalProperties": false,
       "required": [
         "order",
-        "adapter",
         "projectionVersion"
       ],
       "properties": {
         "order": {
           "type": "integer",
           "minimum": 0
-        },
-        "adapter": {
-          "type": "string",
-          "minLength": 1
         },
         "projectionVersion": {
           "type": "integer",
@@ -102,10 +102,6 @@
             "toml-files",
             "skills-backed"
           ]
-        },
-        "supportVersion": {
-          "type": "integer",
-          "minimum": 1
         },
         "targets": {
           "type": "object",
@@ -177,10 +173,6 @@
             "toml-managed-block"
           ]
         },
-        "supportVersion": {
-          "type": "integer",
-          "minimum": 1
-        },
         "hasNonMcpConfig": {
           "type": "boolean"
         },
@@ -203,7 +195,14 @@
             "config": {
               "$ref": "#/definitions/mcpConfigSupport"
             }
-          }
+          },
+          "required": [
+            "transports",
+            "auth",
+            "capabilities",
+            "advanced",
+            "config"
+          ]
         }
       }
     },
@@ -228,10 +227,6 @@
             "unsupported",
             "json-hooks"
           ]
-        },
-        "supportVersion": {
-          "type": "integer",
-          "minimum": 1
         },
         "hasNonHookConfig": {
           "type": "boolean"
@@ -266,6 +261,7 @@
       "additionalProperties": false,
       "required": [
         "kind",
+        "followsIncludes",
         "targets"
       ],
       "properties": {
@@ -279,10 +275,6 @@
         "followsIncludes": {
           "type": "boolean",
           "description": "The agent reads the file that a line `@/full/path.md` in its global file names, wherever that file is."
-        },
-        "supportVersion": {
-          "type": "integer",
-          "minimum": 1
         },
         "targets": {
           "type": "object",
@@ -430,7 +422,8 @@
         "scripts",
         "assets",
         "references",
-        "helpers"
+        "helpers",
+        "manualOnly"
       ],
       "properties": {
         "nestedDiscovery": {
@@ -501,7 +494,12 @@
         "sse": {
           "type": "boolean"
         }
-      }
+      },
+      "required": [
+        "stdio",
+        "streamableHttp",
+        "sse"
+      ]
     },
     "mcpAuthSupport": {
       "type": "object",
@@ -522,7 +520,14 @@
         "providerAuth": {
           "type": "boolean"
         }
-      }
+      },
+      "required": [
+        "oauth",
+        "bearerToken",
+        "staticHeaders",
+        "envHeaders",
+        "providerAuth"
+      ]
     },
     "mcpCapabilitySupport": {
       "type": "object",
@@ -537,7 +542,12 @@
         "prompts": {
           "type": "boolean"
         }
-      }
+      },
+      "required": [
+        "tools",
+        "resources",
+        "prompts"
+      ]
     },
     "mcpAdvancedSupport": {
       "type": "object",
@@ -552,7 +562,12 @@
         "elicitation": {
           "type": "boolean"
         }
-      }
+      },
+      "required": [
+        "sampling",
+        "roots",
+        "elicitation"
+      ]
     },
     "mcpConfigSupport": {
       "type": "object",
@@ -609,7 +624,24 @@
             "cli-managed"
           ]
         }
-      }
+      },
+      "required": [
+        "command",
+        "args",
+        "env",
+        "cwd",
+        "url",
+        "envFile",
+        "enabled",
+        "required",
+        "startupTimeout",
+        "toolTimeout",
+        "enabledTools",
+        "disabledTools",
+        "scopes",
+        "managedBlock",
+        "mergeStrategy"
+      ]
     },
     "hookSupport": {
       "type": "object",
@@ -624,7 +656,12 @@
         "config": {
           "$ref": "#/definitions/hookConfigSupport"
         }
-      }
+      },
+      "required": [
+        "actions",
+        "events",
+        "config"
+      ]
     },
     "hookActionSupport": {
       "type": "object",
@@ -642,7 +679,13 @@
         "other": {
           "type": "boolean"
         }
-      }
+      },
+      "required": [
+        "shell",
+        "prompt",
+        "http",
+        "other"
+      ]
     },
     "hookEventSupport": {
       "type": "object",
@@ -666,7 +709,15 @@
         "notification": {
           "type": "boolean"
         }
-      }
+      },
+      "required": [
+        "sessionStart",
+        "beforeAgent",
+        "afterAgent",
+        "beforeTool",
+        "afterTool",
+        "notification"
+      ]
     },
     "hookConfigSupport": {
       "type": "object",
@@ -687,7 +738,14 @@
         "async": {
           "type": "boolean"
         }
-      }
+      },
+      "required": [
+        "conditions",
+        "timeoutMs",
+        "retry",
+        "onFailure",
+        "async"
+      ]
     },
     "instructionsTargetEntry": {
       "type": "object",

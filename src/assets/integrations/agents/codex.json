@@ -3,7 +3,6 @@
   "name": "Codex",
   "config": {
     "order": 10,
-    "adapter": "codex",
     "projectionVersion": 1
   },
   "detection": {
@@ -46,7 +45,6 @@
   "commands": {
     "internalDir": ".codex/commands",
     "kind": "skills-backed",
-    "supportVersion": 1,
     "targets": {
       "windows": {
         "dir": "%USERPROFILE%\\\\.codex\\\\skills\\\\vendor_imports\\\\commands"
@@ -68,7 +66,6 @@
   "mcp": {
     "internalConfig": ".codex/config.toml",
     "kind": "toml-managed-block",
-    "supportVersion": 1,
     "hasNonMcpConfig": true,
     "targets": {
       "windows": {
@@ -91,12 +88,18 @@
         "oauth": true,
         "bearerToken": true,
         "staticHeaders": true,
-        "envHeaders": true
+        "envHeaders": true,
+        "providerAuth": false
       },
       "capabilities": {
         "tools": true,
         "resources": false,
         "prompts": false
+      },
+      "advanced": {
+        "sampling": false,
+        "roots": false,
+        "elicitation": false
       },
       "config": {
         "command": true,
@@ -104,12 +107,14 @@
         "env": true,
         "cwd": true,
         "url": true,
+        "envFile": false,
         "enabled": true,
         "required": true,
         "startupTimeout": true,
         "toolTimeout": true,
         "enabledTools": true,
         "disabledTools": true,
+        "scopes": false,
         "managedBlock": true,
         "mergeStrategy": "managed-block"
       }
@@ -118,7 +123,6 @@
   "hooks": {
     "internalConfig": ".codex/hooks.json",
     "kind": "json-hooks",
-    "supportVersion": 1,
     "hasNonHookConfig": true,
     "targets": {
       "windows": {
@@ -157,7 +161,7 @@
   },
   "instructions": {
     "kind": "markdown-file",
-    "supportVersion": 1,
+    "followsIncludes": false,
     "targets": {
       "windows": {
         "file": "%USERPROFILE%\\.codex\\AGENTS.md"

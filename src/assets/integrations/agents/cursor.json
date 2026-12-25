@@ -3,7 +3,6 @@
   "name": "Cursor",
   "config": {
     "order": 30,
-    "adapter": "cursor",
     "projectionVersion": 1
   },
   "detection": {
@@ -46,7 +45,6 @@
   "commands": {
     "internalDir": ".cursor/commands",
     "kind": "markdown-files",
-    "supportVersion": 1,
     "targets": {
       "windows": {
         "dir": "%USERPROFILE%\\\\.cursor\\\\commands"
@@ -68,7 +66,6 @@
   "mcp": {
     "internalConfig": ".cursor/mcp.json",
     "kind": "json-mcpServers",
-    "supportVersion": 1,
     "hasNonMcpConfig": false,
     "targets": {
       "windows": {
@@ -91,26 +88,41 @@
         "oauth": true,
         "bearerToken": true,
         "staticHeaders": true,
-        "envHeaders": true
+        "envHeaders": true,
+        "providerAuth": false
       },
       "capabilities": {
         "tools": true,
         "resources": false,
         "prompts": false
       },
+      "advanced": {
+        "sampling": false,
+        "roots": false,
+        "elicitation": false
+      },
       "config": {
         "command": true,
         "args": true,
         "env": true,
+        "cwd": false,
         "url": true,
-        "envFile": true
+        "envFile": true,
+        "enabled": false,
+        "required": false,
+        "startupTimeout": false,
+        "toolTimeout": false,
+        "enabledTools": false,
+        "disabledTools": false,
+        "scopes": false,
+        "managedBlock": false,
+        "mergeStrategy": "replace"
       }
     }
   },
   "hooks": {
     "internalConfig": ".cursor/hooks.json",
     "kind": "unsupported",
-    "supportVersion": 1,
     "hasNonHookConfig": true,
     "targets": {
       "windows": {
@@ -149,7 +161,7 @@
   },
   "instructions": {
     "kind": "unsupported",
-    "supportVersion": 1,
+    "followsIncludes": false,
     "targets": {
       "windows": {},
       "macos": {},

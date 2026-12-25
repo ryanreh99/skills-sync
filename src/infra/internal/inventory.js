@@ -1,9 +1,9 @@
 import fs from "fs-extra";
 import path from "node:path";
-import { buildSkillProjectionPlan } from "./adapters/common.js";
 import { collectLocalSkillEntries } from "./bundle.js";
 import { buildCommandProjection } from "./commands.js";
-import { getAgentRegistryById, parseAgentFilterOption, summarizeSkillFeatureSupport } from "./agent-registry.js";
+import { getAgentIntegrationsById } from "./agent-integrations.js";
+import { parseAgentFilterOption, summarizeSkillFeatureSupport } from "./agent-registry.js";
 import { LOCAL_OVERRIDES_ROOT, isInsidePath } from "./core.js";
 import { buildHookProjection } from "./hook-config.js";
 import { listAvailableProfiles, readDefaultProfile, resolveProfile } from "./config.js";
@@ -25,6 +25,7 @@ import {
 } from "./terminal-ui.js";
 import { collectSourcePlanning, loadUpstreamsConfig } from "./upstreams.js";
 import { getStatePath } from "./bindings.js";
+import { buildSkillProjectionPlan } from "./skill-projection.js";
 import { getSkillSetting } from "./skill-settings.js";
 import { maskMcpServerSecrets } from "../../shared/mask-mcp-server.js";
 import { normalizeOptionalText, sortStrings } from "../../shared/text.js";
@@ -552,7 +553,7 @@ export async function buildProfileInventory(profileName, { detail = "concise", a
   const effectiveState = await loadEffectiveProfileState(normalizedProfile);
   const activeState = await loadActiveState();
   const activeAgents = mapMaterializedAgents(activeState, normalizedProfile);
-  const agentRegistryById = await getAgentRegistryById();
+  const agentRegistryById = await getAgentIntegrationsById();
   const selectedAgents = agents ? new Set(await parseAgentFilterOption(agents)) : null;
   const upstreams = await loadUpstreamsConfig();
   const planning = collectSourcePlanning(effectiveState.effectiveSources, upstreams.byId);
@@ -658,7 +659,7 @@ export async function cmdShowProfileInventory({ profile, format, detail = "conci
     process.stdout.write(`${JSON.stringify(inventory, null, 2)}\n`);
     return;
   }
-  const agentRegistryById = await getAgentRegistryById();
+  const agentRegistryById = await getAgentIntegrationsById();
   process.stdout.write(`${profileText(inventory, detail, agentRegistryById)}\n`);
 }
 

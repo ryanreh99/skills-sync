@@ -1,6 +1,5 @@
 import fs from "fs-extra";
 import path from "node:path";
-import { planBundledSkillProjection } from "./adapters/common.js";
 import { loadAgentIntegrations, resolveAgentRuntimePath } from "./agent-integrations.js";
 import { getSharedSkillsPath, readAgentSkillFolders } from "./agent-skill-folders.js";
 import { buildCommandProjection } from "./commands.js";
@@ -14,6 +13,7 @@ import {
   logWarn,
   writeJsonFile
 } from "./core.js";
+import { planBundledSkillProjection } from "./skill-projection.js";
 
 // Agents reach the generated runtime through links, so a skill edited or created inside an agent's
 // folder is written into the runtime, which every build replaces. This module notices those files

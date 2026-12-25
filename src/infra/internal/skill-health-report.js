@@ -1,11 +1,11 @@
 import fs from "fs-extra";
 import path from "node:path";
 import { SKILL_LIMITS, checkSkill } from "../../domain/doctor/skill-health.js";
-import { discoverBundledSkills } from "./adapters/common.js";
 import { loadAgentIntegrations } from "./agent-integrations.js";
 import { getStatePath } from "./bindings.js";
 import { loadEffectiveTargets } from "./config.js";
 import { RUNTIME_INTERNAL_ROOT, detectOsName, expandTargetPath, logWarn } from "./core.js";
+import { listSkillFolders } from "./folder-scan.js";
 import { isManualOnlyMarkdown } from "./skill-invocation.js";
 import { getSkillSetting, isSkillSentToAgent } from "./skill-settings.js";
 
@@ -35,7 +35,7 @@ export async function buildSkillHealthReport() {
 
   const skills = [];
   const listing = Object.fromEntries(agentIds.map((id) => [id, 0]));
-  for (const name of (await discoverBundledSkills(path.join(commonRoot, "skills"))).sort((left, right) => left.localeCompare(right))) {
+  for (const name of await listSkillFolders(path.join(commonRoot, "skills"))) {
     const agents = agentIds.filter((id) => isSkillSentToAgent(settings, name, id));
     if (agents.length === 0) {
       continue;

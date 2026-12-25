@@ -1,46 +1,35 @@
 // Which MCP features a profile's servers need, checked against what each agent's integration file declares.
-import {
-  getMcpMergeStrategy,
-  supportsMcpAdvanced,
-  supportsMcpAuth,
-  supportsMcpCapability,
-  supportsMcpConfigField,
-  supportsMcpTransport
-} from "./agent-registry.js";
 import { listReferences } from "../../shared/env-references.js";
 
 const MERGE_STRATEGIES = new Set(["replace", "merge", "managed-block", "cli-managed"]);
 
-/** Every feature group of `support.mcp` in an integration file, with the check that reads it. */
+/** The features of `support.mcp` in an integration file, by group. */
 const SUPPORT_GROUPS = Object.freeze({
-  transports: { isSupported: supportsMcpTransport, keys: ["stdio", "streamableHttp", "sse"] },
-  auth: { isSupported: supportsMcpAuth, keys: ["oauth", "bearerToken", "staticHeaders", "envHeaders", "providerAuth"] },
-  capabilities: { isSupported: supportsMcpCapability, keys: ["tools", "resources", "prompts"] },
-  advanced: { isSupported: supportsMcpAdvanced, keys: ["sampling", "roots", "elicitation"] },
-  config: {
-    isSupported: supportsMcpConfigField,
-    keys: [
-      "command",
-      "args",
-      "env",
-      "cwd",
-      "url",
-      "envFile",
-      "enabled",
-      "required",
-      "startupTimeout",
-      "toolTimeout",
-      "enabledTools",
-      "disabledTools",
-      "scopes",
-      "managedBlock"
-    ]
-  }
+  transports: ["stdio", "streamableHttp", "sse"],
+  auth: ["oauth", "bearerToken", "staticHeaders", "envHeaders", "providerAuth"],
+  capabilities: ["tools", "resources", "prompts"],
+  advanced: ["sampling", "roots", "elicitation"],
+  config: [
+    "command",
+    "args",
+    "env",
+    "cwd",
+    "url",
+    "envFile",
+    "enabled",
+    "required",
+    "startupTimeout",
+    "toolTimeout",
+    "enabledTools",
+    "disabledTools",
+    "scopes",
+    "managedBlock"
+  ]
 });
 
 function normalizeRequirements(requirements) {
   const normalized = Object.fromEntries(
-    Object.entries(SUPPORT_GROUPS).map(([group, { keys }]) => [
+    Object.entries(SUPPORT_GROUPS).map(([group, keys]) => [
       group,
       Object.fromEntries(keys.map((key) => [key, requirements?.[group]?.[key] === true]))
     ])
@@ -85,13 +74,14 @@ export function assessAgentMcpSupport(agent, { requirements, canonicalMcp, confi
   const required = requirements
     ? normalizeRequirements(requirements)
     : summarizeRequiredMcpSupport(canonicalMcp, { configKind: configKind ?? agent?.mcpKind });
-  const issues = Object.entries(SUPPORT_GROUPS).flatMap(([group, { isSupported, keys }]) =>
+  const support = agent?.support?.mcp;
+  const issues = Object.entries(SUPPORT_GROUPS).flatMap(([group, keys]) =>
     keys
-      .filter((key) => required[group][key] && !isSupported(agent, key))
+      .filter((key) => required[group][key] && support?.[group]?.[key] !== true)
       .map((key) => ({ group, key, message: `support.mcp.${group}.${key}` }))
   );
   const { mergeStrategy } = required.config;
-  if (mergeStrategy && getMcpMergeStrategy(agent) !== mergeStrategy) {
+  if (mergeStrategy && support?.config?.mergeStrategy !== mergeStrategy) {
     issues.push({ group: "config", key: "mergeStrategy", message: `support.mcp.config.mergeStrategy=${mergeStrategy}` });
   }
   return { requirements: required, issues };

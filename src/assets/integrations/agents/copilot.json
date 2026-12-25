@@ -3,7 +3,6 @@
   "name": "GitHub Copilot",
   "config": {
     "order": 40,
-    "adapter": "copilot",
     "projectionVersion": 1
   },
   "detection": {
@@ -46,7 +45,6 @@
   "commands": {
     "internalDir": ".copilot/commands",
     "kind": "unsupported",
-    "supportVersion": 1,
     "targets": {
       "windows": {
         "dir": "%USERPROFILE%\\\\.copilot\\\\commands"
@@ -68,7 +66,6 @@
   "mcp": {
     "internalConfig": ".copilot/mcp-config.json",
     "kind": "copilot-json-type",
-    "supportVersion": 1,
     "hasNonMcpConfig": false,
     "targets": {
       "windows": {
@@ -88,28 +85,44 @@
         "sse": true
       },
       "auth": {
+        "oauth": false,
         "bearerToken": true,
         "staticHeaders": true,
-        "envHeaders": true
+        "envHeaders": true,
+        "providerAuth": false
       },
       "capabilities": {
         "tools": true,
         "resources": false,
         "prompts": false
       },
+      "advanced": {
+        "sampling": false,
+        "roots": false,
+        "elicitation": false
+      },
       "config": {
         "command": true,
         "args": true,
         "env": true,
+        "cwd": false,
         "url": true,
-        "enabled": true
+        "envFile": false,
+        "enabled": true,
+        "required": false,
+        "startupTimeout": false,
+        "toolTimeout": false,
+        "enabledTools": false,
+        "disabledTools": false,
+        "scopes": false,
+        "managedBlock": false,
+        "mergeStrategy": "replace"
       }
     }
   },
   "hooks": {
     "internalConfig": ".copilot/hooks.json",
     "kind": "unsupported",
-    "supportVersion": 1,
     "hasNonHookConfig": false,
     "targets": {
       "windows": {
@@ -148,7 +161,7 @@
   },
   "instructions": {
     "kind": "markdown-file",
-    "supportVersion": 1,
+    "followsIncludes": false,
     "targets": {
       "windows": {
         "file": "%USERPROFILE%\\.copilot\\copilot-instructions.md"

@@ -7,7 +7,7 @@ import { validateProjectedHookConfigForAgent } from "../../../../infra/internal/
 import { getBundleInstructionsPath, readBundleInstructions } from "../../../../infra/internal/instructions.js";
 import { validateProjectedMcpConfigForAgent } from "../../../../infra/internal/mcp-config.js";
 import { readAgentSkillFolders } from "../../../../infra/internal/agent-skill-folders.js";
-import { planBundledSkillProjection } from "../../../../infra/internal/adapters/common.js";
+import { planBundledSkillProjection } from "../../../../infra/internal/skill-projection.js";
 import { isSkillSentToAgent } from "../../../../infra/internal/skill-settings.js";
 import { SCHEMAS, assertJsonFileMatchesSchema, toFileSystemRelativePath } from "../../../../infra/internal/core.js";
 import { addDoctorError, addDoctorWarning } from "../../../../domain/doctor/report.js";
