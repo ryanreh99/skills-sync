@@ -9,6 +9,10 @@ import {
   writeJsonFile,
   writeJsonFileIfMissing
 } from "./core.js";
+import { writeFileAtomic } from "./atomic-file.js";
+import { getPackRoot, listProfileScaffold, readDefaultProfile } from "./config.js";
+import { warnAboutUncommittedSecrets } from "./exposed-values.js";
+import { assertProfileName } from "../../shared/foreign-input.js";
 
 const DEFAULT_PROFILE_NAME = "personal";
 
@@ -19,118 +23,76 @@ function sleep(ms) {
 }
 
 function resolveProfileName(rawProfile) {
-  if (typeof rawProfile !== "string") {
-    return DEFAULT_PROFILE_NAME;
+  return typeof rawProfile === "string" && rawProfile.trim().length > 0 ? assertProfileName(rawProfile) : DEFAULT_PROFILE_NAME;
+}
+
+const README = `# workspace
+
+Your skills-sync setup. Synced agents are generated from it.
+
+Edit these files:
+- \`packs/<name>/sources.json\`
+- \`packs/<name>/mcp/servers.json\`
+- \`packs/<name>/commands/commands.json\`
+- \`packs/<name>/hooks/hooks.json\`
+- optional \`packs/<name>/instructions/AGENTS.md\` (global agent instructions; absent = untouched)
+- optional \`profiles/<name>.json\`
+
+Workflow:
+1. Run \`use <name>\`
+2. Run \`sync\`
+
+This folder can be a git repository. Push it, and set another computer up with \`init --from <repository>\`.
+`;
+
+// What describes one computer and not the setup. A restored workspace must not contain any of it: the
+// state lists files that unlink and sync remove, and the target override says where they are written.
+export const MACHINE_ONLY_PATHS = Object.freeze(["state", "backups", "manifests"]);
+
+const GITIGNORE = `# These belong to this computer. Everything else here is your setup and can be committed.
+${MACHINE_ONLY_PATHS.map((name) => `/${name}/`).join("\n")}
+# A second copy of the setup, made by \`workspace export\`.
+/skills-sync.manifest.json
+# What a command that was stopped halfway can leave behind.
+*.[0-9]*-????????.tmp
+/packs/*.next/
+/packs/*.previous/
+`;
+
+const GIT_FILES = {
+  ".gitignore": GITIGNORE,
+  ".gitattributes": "# Skills and their scripts reach every computer byte for byte as they were pushed.\n* -text\n"
+};
+
+/** What makes the workspace safe to push. Files the user already has stay as they are. */
+export async function ensureGitFiles() {
+  for (const [name, text] of Object.entries(GIT_FILES)) {
+    await writeTextFileIfMissing(path.join(LOCAL_OVERRIDES_ROOT, name), text);
   }
-  const normalized = rawProfile.trim();
-  return normalized.length > 0 ? normalized : DEFAULT_PROFILE_NAME;
+}
+
+async function writeTextFileIfMissing(filePath, content) {
+  if (await fs.pathExists(filePath)) {
+    return false;
+  }
+  await writeFileAtomic(filePath, content);
+  return true;
 }
 
 function getScaffoldFiles(localRoot, profileName) {
-  const profilesDir = path.join(localRoot, "profiles");
-  const packRoot = path.join(localRoot, "packs", profileName);
-  const mcpDir = path.join(packRoot, "mcp");
-  const commandsDir = path.join(packRoot, "commands");
-  const hooksDir = path.join(packRoot, "hooks");
-  const skillsDir = path.join(packRoot, "skills");
-  const manifestsDir = path.join(localRoot, "manifests");
-  const stateDir = path.join(localRoot, "state");
-
+  const packRoot = getPackRoot(profileName, localRoot);
+  const textFiles = {
+    [path.join(localRoot, "README.md")]: README,
+    // Git keeps no empty folder, and these show where things go.
+    [path.join(packRoot, "instructions", ".keep")]: "",
+    [path.join(packRoot, "skills", ".keep")]: "",
+    [path.join(localRoot, "manifests", ".keep")]: "",
+    [path.join(localRoot, "state", ".keep")]: ""
+  };
   return [
-    {
-      path: path.join(localRoot, "README.md"),
-      value: [
-        "# workspace",
-        "",
-        "Machine-local config for skills-sync.",
-        "",
-        "Edit these files:",
-        "- `packs/<name>/sources.json`",
-        "- `packs/<name>/mcp/servers.json`",
-        "- `packs/<name>/commands/commands.json`",
-        "- `packs/<name>/hooks/hooks.json`",
-        "- optional `packs/<name>/instructions/AGENTS.md` (global agent instructions; absent = untouched)",
-        "- optional `profiles/<name>.json`",
-        "",
-        "Workflow:",
-        "1. Run `use <name>`",
-        "2. Run `sync`",
-        ""
-      ].join("\n"),
-      type: "text"
-    },
-    {
-      path: path.join(profilesDir, `${profileName}.json`),
-      value: {
-        schemaVersion: 2,
-        name: profileName,
-        description: "",
-        packPath: `workspace/packs/${profileName}`
-      },
-      type: "json"
-    },
-    {
-      path: path.join(packRoot, "pack.json"),
-      value: {
-        name: profileName,
-        version: "0.0.0",
-        description: "",
-        maintainer: "",
-        tags: []
-      },
-      type: "json"
-    },
-    {
-      path: path.join(mcpDir, "servers.json"),
-      value: {
-        servers: {}
-      },
-      type: "json"
-    },
-    {
-      path: path.join(commandsDir, "commands.json"),
-      value: {
-        schemaVersion: 1,
-        commands: []
-      },
-      type: "json"
-    },
-    {
-      path: path.join(hooksDir, "hooks.json"),
-      value: {
-        schemaVersion: 1,
-        hooks: []
-      },
-      type: "json"
-    },
-    {
-      path: path.join(packRoot, "sources.json"),
-      value: {
-        schemaVersion: 2,
-        imports: []
-      },
-      type: "json"
-    },
-    {
-      path: path.join(packRoot, "instructions", ".keep"),
-      value: "",
-      type: "text"
-    },
-    {
-      path: path.join(skillsDir, ".keep"),
-      value: "",
-      type: "text"
-    },
-    {
-      path: path.join(manifestsDir, ".keep"),
-      value: "",
-      type: "text"
-    },
-    {
-      path: path.join(stateDir, ".keep"),
-      value: "",
-      type: "text"
-    }
+    ...listProfileScaffold(profileName, localRoot),
+    ...Object.entries(GIT_FILES).map(([name, text]) => ({ path: path.join(localRoot, name), text })),
+    ...Object.entries(textFiles).map(([filePath, text]) => ({ path: filePath, text }))
   ];
 }
 
@@ -139,14 +101,9 @@ async function ensureWorkspaceScaffold(localRoot, profileName) {
   let created = 0;
   let skipped = 0;
   for (const file of files) {
-    let wrote = false;
-    if (file.type === "json") {
-      wrote = await writeJsonFileIfMissing(file.path, file.value);
-    } else if (!(await fs.pathExists(file.path))) {
-      await fs.ensureDir(path.dirname(file.path));
-      await fs.writeFile(file.path, file.value, "utf8");
-      wrote = true;
-    }
+    const wrote = await (file.text === undefined
+      ? writeJsonFileIfMissing(file.path, file.value)
+      : writeTextFileIfMissing(file.path, file.text));
     if (wrote) {
       created += 1;
     } else {
@@ -260,7 +217,8 @@ export async function movePathWithFallback(fromPath, toPath) {
 }
 
 export async function cmdInit({ seed = false, dryRun = false, profile = null } = {}) {
-  const selectedProfile = resolveProfileName(profile);
+  // Run again in a workspace that has another default profile, init completes that one.
+  const selectedProfile = resolveProfileName(profile ?? (seed ? null : await readDefaultProfile()));
   const profileWasExplicit = typeof profile === "string" && profile.trim().length > 0;
 
   if (seed) {
@@ -373,4 +331,5 @@ export async function cmdInit({ seed = false, dryRun = false, profile = null } =
   ];
   process.stdout.write("Next steps:\n");
   nextSteps.forEach((step, index) => process.stdout.write(`  ${index + 1}) Run: ${step}\n`));
+  await warnAboutUncommittedSecrets();
 }

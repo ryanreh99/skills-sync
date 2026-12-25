@@ -1,18 +1,9 @@
+// The lock file: which revision and content every imported skill has. It is committed with the workspace,
+// so it says nothing about one computer or one run: which agents hold a skill is in state/, and a sync
+// that installs the same content again writes the same bytes.
 import { LOCKFILE_PATH, SCHEMAS, assertJsonFileMatchesSchema, writeJsonFile } from "./core.js";
 import fs from "fs-extra";
 import { normalizeOptionalText } from "../../shared/text.js";
-
-function normalizeMaterializedAgents(values) {
-  const entries = Array.isArray(values) ? values : [];
-  return entries
-    .map((entry) => ({
-      id: normalizeOptionalText(entry?.id),
-      mode: normalizeOptionalText(entry?.mode) ?? normalizeOptionalText(entry?.installMode) ?? "unknown",
-      ...(normalizeOptionalText(entry?.appliedAt) ? { appliedAt: entry.appliedAt.trim() } : {})
-    }))
-    .filter((entry) => entry.id)
-    .sort((left, right) => left.id.localeCompare(right.id));
-}
 
 function normalizeProjectionAdapters(value) {
   const adapters = value && typeof value === "object" && !Array.isArray(value) ? value : {};
@@ -85,12 +76,7 @@ function normalizeImportRecord(record) {
   const latestRevision = normalizeOptionalText(resolution.latestRevision) || normalizeOptionalText(record?.latestRevision) || resolvedRevision;
   const contentHash = normalizeOptionalText(digests.contentSha256) || normalizeOptionalText(record?.contentHash);
   const installedAt = normalizeOptionalText(refresh.installedAt) || normalizeOptionalText(record?.installedAt);
-  const refreshedAt = normalizeOptionalText(refresh.lastRefreshedAt) || normalizeOptionalText(record?.refreshedAt) || installedAt;
-  const materializedAgents = normalizeMaterializedAgents(
-    Array.isArray(record?.materializedAgents) ? record.materializedAgents : projection?.materializedAgents
-  );
   const adapters = normalizeProjectionAdapters(projection.adapters);
-  const lastOutcome = normalizeOptionalText(refresh.lastOutcome);
 
   if (!provider || !originalInput || !contentHash || !installedAt) {
     return null;
@@ -109,9 +95,7 @@ function normalizeImportRecord(record) {
     ...(latestRevision ? { latestRevision } : {}),
     contentHash,
     installedAt,
-    ...(refreshedAt ? { refreshedAt } : {}),
     capabilities,
-    materializedAgents,
     ...(sourceIdentity ? { sourceIdentity } : {}),
     source: {
       provider,
@@ -130,14 +114,10 @@ function normalizeImportRecord(record) {
     },
     projection: {
       adapters,
-      materializedAgents
+      // The schema, and so every earlier version, asks for this field.
+      materializedAgents: []
     },
-    refresh: {
-      installedAt,
-      ...(refreshedAt ? { lastRefreshedAt: refreshedAt } : {}),
-      ...(lastOutcome ? { lastOutcome } : {}),
-      ...(typeof refresh.changed === "boolean" ? { changed: refresh.changed } : {})
-    },
+    refresh: { installedAt },
     eval: {
       status: normalizeOptionalText(evalState.status) || "pending",
       updatedAt: normalizeOptionalText(evalState.updatedAt)

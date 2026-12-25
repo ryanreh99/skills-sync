@@ -34,7 +34,7 @@ The workspace root stores user-authored and workspace-owned inputs:
 - `workspace/packs/<profile>/sources.json`
 - `workspace/packs/<profile>/commands/commands.json`
 - `workspace/packs/<profile>/hooks/hooks.json`
-- `workspace/packs/<profile>/instructions/AGENTS.md` (optional)
+- `workspace/packs/<profile>/instructions/*.md` (optional)
 - `workspace/packs/<profile>/mcp/servers.json`
 - `workspace/skills-sync.manifest.json`
 
@@ -48,7 +48,8 @@ These files are the operator-facing model. They are the durable inputs that can 
 - resolved revisions and tracking mode
 - content digests
 - projection metadata
-- refresh metadata
+
+It is committed with the workspace, so it holds nothing about one computer or one run. Which agents hold a skill is in `workspace/state/`.
 
 This lockfile is the reproducibility layer. It is read by inventory, refresh, drift checks, and manifest workflows.
 
@@ -101,7 +102,7 @@ The main control flow is:
 3. Resolve upstream references against providers, cache, and lock state.
 4. Build the canonical bundle in `~/.skills-sync/internal/common`.
 5. Project skills, commands, hooks, and MCP config into per-agent runtime shapes under `~/.skills-sync/internal/.<agent>`.
-6. Update lock pins and import records with resolved revisions, digests, projection metadata, and refresh metadata.
+6. Update lock pins and import records with resolved revisions, digests and projection metadata.
 7. Apply managed bindings and config updates to the selected agent runtimes.
 
 A dry run writes steps 4 and 5 to a temporary folder, skips step 6, and reports what step 7 would do with that folder's content.
@@ -132,6 +133,12 @@ Within that layout, the main control points remain:
   Canonical bundle build, per-agent projection generation, and lockfile import record updates.
 - `src/infra/internal/bundle.js`
   Bundle assembly from local skills, imported skills, command manifests, hook manifests, and MCP state.
+- `src/infra/internal/pack-files.js`
+  The one table of what a pack holds, which scaffolding, loading, exports and imports are driven from.
+- `src/infra/internal/workspace-restore.js`
+  Setting a workspace up from a git repository or folder: fetched beside it, checked, shown, then put in place.
+- `src/shared/foreign-input.js`
+  The rules for names, paths and text that come from a file somebody else may have written.
 - `src/infra/internal/profile-entities.js`
   Normalization and inheritance merge logic for profile-managed commands and hooks.
 - `src/infra/internal/skill-settings.js`

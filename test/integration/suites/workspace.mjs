@@ -15,7 +15,7 @@ const FAKE_REVISION = "0123456789abcdef0123456789abcdef01234567";
 async function createIsolatedHome(label) {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), `skills-sync-ws-${label}-`));
   // A file Claude Code wrote, so sync treats claude as installed and projects
-  // into it, producing the per-agent lock records that used to leak into exports.
+  // into it.
   await fs.mkdir(path.join(home, ".claude", "projects"), { recursive: true });
   await fs.writeFile(path.join(home, ".claude", "projects", "session.json"), "{\"id\": 1}\n", "utf8");
   return {
@@ -92,11 +92,12 @@ export async function run() {
 
     const lockPath = path.join(source.workspace, "skills-sync.lock.json");
     const liveLock = JSON.parse(await readText(lockPath));
-    assert.equal(
-      (liveLock.imports ?? []).some((record) => (record.materializedAgents ?? []).some((agent) => agent.appliedAt)),
-      true,
-      "fixture precondition: sync should record per-agent materialization in the live lock."
-    );
+    // Earlier versions also kept in the lock which agents got a skill, and when the last sync was.
+    const lastRun = new Date().toISOString();
+    Object.assign(liveLock.imports[0], {
+      materializedAgents: [{ id: "claude", mode: "symlink", appliedAt: lastRun }],
+      refreshedAt: lastRun
+    });
 
     // Seed one git pin so --include-lock has something to carry. The personal
     // profile does not import from 'anthropic', so sync never resolves it.
@@ -155,11 +156,10 @@ export async function run() {
     // --- determinism: a sync in between must not change either export ---
     await new Promise((resolve) => setTimeout(resolve, 20));
     cli(source, ["sync"]);
-    assert.notEqual(
-      await readText(lockPath),
-      `${JSON.stringify(liveLock, null, 2)}\n`,
-      "fixture precondition: the second sync should rewrite runtime lock state."
-    );
+    const syncedLock = await readText(lockPath);
+    assert.doesNotMatch(syncedLock, /appliedAt|refreshedAt/i, "a sync should leave the last run out of the lock.");
+    cli(source, ["sync"]);
+    assert.equal(await readText(lockPath), syncedLock, "a sync that changes nothing should leave the lock file as it is.");
     const configOnlyAgainPath = path.join(source.home, "export-b.json");
     const withLockAgainPath = path.join(source.home, "export-lock-b.json");
     cli(source, ["workspace", "export", "--output", configOnlyAgainPath]);
