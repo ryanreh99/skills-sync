@@ -36,6 +36,8 @@ skills-sync agents drift --dry-run                # confirm each agent matches
 
 `sync` only touches agents you have installed and names the ones it skips; `sync --agents cursor` includes one anyway.
 
+Already set up one agent by hand? `skills-sync profile import-agent claude` copies its skills, commands and MCP servers into your profile, so the others get them too.
+
 Prefer a starting point? `skills-sync init --seed` replaces the local workspace with a starter profile that imports skills from the built-in upstreams and defines a few MCP servers.
 
 ## What it syncs
@@ -61,7 +63,7 @@ Prefer a starting point? `skills-sync init --seed` replaces the local workspace 
 ├── mcp/servers.json         MCP servers
 ├── commands/commands.json   slash commands
 ├── hooks/hooks.json         hooks
-└── instructions/AGENTS.md   global instructions
+└── instructions/*.md        global instructions, AGENTS.md first
         │
         │  skills-sync sync
         ▼
@@ -127,12 +129,16 @@ skills-sync profile set-mcp github --disable
 
 ## Global instructions
 
-Put one file at `packs/<profile>/instructions/AGENTS.md` and `sync` copies it to every agent's global instructions file. The rules are conservative:
+Put your rules in `packs/<profile>/instructions/AGENTS.md` and `sync` copies them to every agent's global instructions file. Other `.md` files in that folder follow it in name order, and a line with only `@style.md` is replaced by that file, so Codex gets them too although it reads one file and follows no includes.
+
+A line that names a file outside the pack, such as `@~/notes/global.md`, stays as it is: Claude Code follows it, the other agents see only the line. `skills-sync profile set-include ~/notes/global.md --enable` sends them the text. The [user guide](docs/user-guide.md#global-instructions) has the details.
+
+The rules are conservative:
 
 - No pack file means nothing is touched.
 - An existing file that skills-sync did not write is backed up before the first managed copy replaces it, and `unlink` restores it.
-- Deleting the pack file releases the managed copies on the next sync.
-- `skills-sync list instructions` shows the source and each agent's target, and `--entities instructions` limits `sync`, `unlink` or `agents drift` to this surface.
+- Deleting the pack files releases the managed copies on the next sync.
+- `skills-sync list instructions` shows the files, their includes, and the size and target for each agent, and `--entities instructions` limits `sync`, `unlink` or `agents drift` to this surface.
 
 ## Commands and hooks
 

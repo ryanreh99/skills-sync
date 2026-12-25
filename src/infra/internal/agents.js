@@ -31,6 +31,7 @@ import { hashPathContent } from "./digest.js";
 import { buildProfileInventory } from "./inventory.js";
 import { hashProjectedSkill, isUnchangedProjection } from "./adapters/common.js";
 import { parseEntityFilterOption } from "./entity-surfaces.js";
+import { assertInstructionsResolved, selectInstructionsForAgent } from "./instructions.js";
 import { loadEffectiveProfileState } from "./profile-runtime.js";
 import {
   accent,
@@ -1230,6 +1231,9 @@ export async function buildAgentDrift({ profile, agents, entities } = {}) {
   const effectiveState = await loadEffectiveProfileState(resolvedProfile);
   const selectedEntities = entities ? new Set(parseEntityFilterOption(entities)) : null;
   const includeEntity = (entityName) => !selectedEntities || selectedEntities.size === 0 || selectedEntities.has(entityName);
+  if (includeEntity("instructions")) {
+    assertInstructionsResolved(effectiveState.effectiveInstructions);
+  }
   const expectedSkills = sortStrings(
     expectedInventory.skills.items.filter((item) => item.enabled !== false).map((item) => item.name)
   );
@@ -1579,14 +1583,16 @@ export async function buildAgentDrift({ profile, agents, entities } = {}) {
           instructionsName,
           message: `Global instructions '${instructionsName}' are missing from agent '${agent.tool}'.`
         });
-      } else if (actualInstructions.contentHash !== expectedInstructions.hash) {
+      } else if (
+        actualInstructions.contentHash !== selectInstructionsForAgent(expectedInstructions, integrationsById.get(agent.tool)).hash
+      ) {
         instructionsDrift.changed.push(instructionsName);
         classes.push({
           code: "changed-instructions",
           severity: "error",
           agentId: agent.tool,
           instructionsName,
-          message: `Global instructions '${instructionsName}' on agent '${agent.tool}' differ from the pack's instructions/AGENTS.md.`
+          message: `Global instructions '${instructionsName}' on agent '${agent.tool}' differ from the pack's instructions.`
         });
       }
     }
@@ -1663,9 +1669,7 @@ export async function buildAgentDrift({ profile, agents, entities } = {}) {
       commands: includeEntity("commands") ? expectedCommands : [],
       hooks: includeEntity("hooks") ? expectedHooks : [],
       instructions:
-        includeEntity("instructions") && effectiveState.effectiveInstructions
-          ? [path.basename(effectiveState.effectiveInstructions.sourcePath)]
-          : [],
+        includeEntity("instructions") ? (effectiveState.effectiveInstructions?.parts ?? []).map((part) => part.name) : [],
       mcpServers: includeEntity("mcp") ? expectedMcpServers : []
     },
     summary,

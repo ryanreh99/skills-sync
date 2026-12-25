@@ -168,15 +168,19 @@ Unsupported or partial cases stay visible in `agents inventory`, `agents drift`,
 
 ### Global Instructions
 
-The `instructions` section maps the pack's optional `instructions/AGENTS.md` to the agent's documented user-level instructions file. Only agents with a documented global file location are marked `markdown-file`.
+The `instructions` section maps the text assembled from the pack's optional `instructions/*.md` to the agent's documented user-level instructions file. Only agents with a documented global file location are marked `markdown-file`.
 
-| Agent | Instructions target |
-| --- | --- |
-| Codex | `~/.codex/AGENTS.md` |
-| Claude Code | `~/.claude/CLAUDE.md` |
-| Gemini CLI | `~/.gemini/GEMINI.md` |
-| GitHub Copilot | `~/.copilot/copilot-instructions.md` |
-| Cursor | unsupported |
+| Agent | Instructions target | A line `@/full/path.md` in that file |
+| --- | --- | --- |
+| Codex | `~/.codex/AGENTS.md` | plain text |
+| Claude Code | `~/.claude/CLAUDE.md` | followed, also for `~/` paths, up to four files deep |
+| Gemini CLI | `~/.gemini/GEMINI.md` | refused outside the folders it allows; `~/` is not expanded |
+| GitHub Copilot | `~/.copilot/copilot-instructions.md` | not loaded, and neither are `~/` paths |
+| Cursor | unsupported | |
+
+Relative includes start at the file that has the line in all of them, so `sync` puts the text of a file in the pack in place of its line before it copies. The full-path column decides `instructions.followsIncludes`.
+
+Sources: [Claude Code](https://code.claude.com/docs/en/memory#import-additional-files), [Gemini CLI](https://geminicli.com/docs/reference/memport/), [Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-custom-instructions), [Codex](https://learn.chatgpt.com/docs/agent-configuration/agents-md).
 
 ## Field Guide
 
@@ -217,7 +221,9 @@ The `instructions` section maps the pack's optional `instructions/AGENTS.md` to 
 | `hooks.support.events.*` | optional | Supported normalized hook events: `sessionStart`, `beforeAgent`, `afterAgent`, `beforeTool`, `afterTool`, `notification`. |
 | `hooks.support.config.*` | optional | Supported hook config features: `conditions`, `timeoutMs`, `retry`, `async`. Unsupported features are reported as lossy translation. |
 | `instructions.kind` | optional | Global instructions projection kind. Current values: `unsupported`, `markdown-file`. Missing values normalize to `unsupported`. |
-| `instructions.targets.<os>.file` | optional | Real per-OS global instructions file. The pack's `instructions/AGENTS.md` is copied there. |
+| `instructions.targets.<os>.file` | optional | Real per-OS global instructions file. The text assembled from the pack's `instructions/*.md` is copied there. |
+| `instructions.followsIncludes` | optional | `true` if the agent reads the file that a line `@/full/path.md` names, wherever that file is. Other agents get the text of the files enabled with `profile set-include`. Missing values normalize to `false`. |
+| `instructions.sizeLimit` | optional | The documented limit for the agent's instruction files: `bytes`, and `setting`, the top-level key of its config that changes it. |
 | `instructions.supportVersion` | optional | Version for the instructions section shape. Missing values normalize to `1`. |
 | `notes` | optional | Maintainer notes only. No runtime behavior. |
 

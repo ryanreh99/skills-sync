@@ -70,8 +70,10 @@ When TTY features are unavailable, use normal CLI commands directly instead of s
 - `profile remove-mcp [name] [server] [--no-sync]`
 - `profile set-skill [name] [skill] [--enable | --disable] [--agents <ids> | --all-agents] [--manual | --auto | --default-invocation] [--no-sync]`
 - `profile set-mcp [name] [server] [--enable | --disable] [--agents <ids> | --all-agents] [--no-sync]`
+- `profile set-include <path> --enable | --disable [--profile <name>] [--no-sync]`
 - `profile export [name] [--output <path>]`
 - `profile import [name] [--input <path>] [--replace] [--no-sync]`
+- `profile import-agent <agent> [--profile <name>] [--skills <names>] [--commands <names>] [--mcp <names>] [--all] [--dry-run]`
 - `profile add-upstream [id] [--source <locator>] [--repo <url>] [--provider auto|git|local-path] [--root <path>] [--default-ref <ref>] [--type git]`
 - `profile remove-upstream [id]`
 
@@ -83,6 +85,8 @@ Notes:
 - `--repo` remains supported as a backward-compatible alias for git sources
 - `profile add-skill` can auto-register an upstream from `--source`
 - `profile remove-skill` prompts for confirmation in TTY mode unless `--yes` is passed
+- `profile import-agent` copies an agent's own skills, commands and MCP servers into the profile and syncs. Names are separated by commas. Without names it asks, and outside a terminal it stops and prints what can be named. `--dry-run` shows the plan and changes nothing. Originals move to `workspace/backups/`, and a failed import or sync puts everything back
+- `profile import-agent` accepts a command file only if it can be written back unchanged: a description, `<name>` and `[name]` arguments and the text. It names any other setting that stands in the way, such as `allowed-tools`
 - `profile add-command` accepts repeated `--arg`, repeated `--tag`, and `--body-file` for longer prompt bodies
 - profile-managed commands and hooks are authored once per profile and then projected to every supported agent automatically
 - `profile add-hook` requires exactly one payload option from `--command`, `--prompt`, or `--url`
@@ -92,7 +96,7 @@ Notes:
 - `profile inspect` reads only the lock, so `Stale Imports` says `not checked` (`null` in JSON). `--check` asks each source, flags skills whose files differ upstream as `stale` and skills it cannot read there as `unavailable`, and changes nothing
 - `profile refresh` reports a skill as `changed` only when its files differ, not when its repository has newer commits. The lock holds one pin for each upstream and ref, so a refresh moves every skill imported from that ref together, including ones `--path` did not name. If one of them is gone upstream or is pinned, the pin stays and the changed skills are reported as `held`. Any `error` row exits 1
 - these commands sync automatically unless `--no-sync` is passed:
-  `profile add-skill`, `profile remove-skill`, `profile add-command`, `profile remove-command`, `profile add-hook`, `profile remove-hook`, `profile add-mcp`, `profile remove-mcp`, `profile set-skill`, `profile set-mcp`, `profile refresh`, `profile import`
+  `profile add-skill`, `profile remove-skill`, `profile add-command`, `profile remove-command`, `profile add-hook`, `profile remove-hook`, `profile add-mcp`, `profile remove-mcp`, `profile set-skill`, `profile set-mcp`, `profile set-include`, `profile refresh`, `profile import`
 
 ## Upstream
 
@@ -107,6 +111,8 @@ Supported native source locators:
 - GitLab tree URLs
 - generic git URLs
 - local filesystem paths
+
+A pasted folder URL may name a branch or tag with slashes (`.../tree/feature/x/skills/foo`). The repository is asked where the name ends, unless the URL starts with `main`, `master` or a full commit id. If it cannot be reached, the first part is taken as the branch: name the branch with `--ref` and the folder with `--root` instead.
 
 ## Agents
 

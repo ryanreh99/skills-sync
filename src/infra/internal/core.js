@@ -5,7 +5,10 @@ import os from "node:os";
 import path from "node:path";
 import { formatSkillsSyncTag, warning } from "./terminal-ui.js";
 import { writeFileAtomic } from "./atomic-file.js";
+import { parseSimpleFrontmatter } from "../../shared/frontmatter.js";
 import { sortObjectDeep } from "../../shared/text.js";
+
+export { parseSimpleFrontmatter };
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -14,7 +17,7 @@ function runtimeHomeDir() {
   return process.env.USERPROFILE || process.env.HOME || os.homedir();
 }
 
-function expandUserPath(rawPath) {
+export function expandUserPath(rawPath) {
   if (typeof rawPath !== "string") {
     return rawPath;
   }
@@ -56,6 +59,7 @@ export const SCHEMAS = {
   profile: path.join(ASSETS_ROOT, "contracts", "inputs", "profile.schema.json"),
   packManifest: path.join(ASSETS_ROOT, "contracts", "inputs", "pack-manifest.schema.json"),
   mcpServers: path.join(ASSETS_ROOT, "contracts", "inputs", "mcp-servers.schema.json"),
+  instructionIncludes: path.join(ASSETS_ROOT, "contracts", "inputs", "instruction-includes.schema.json"),
   skillSettings: path.join(ASSETS_ROOT, "contracts", "inputs", "skill-settings.schema.json"),
   commands: path.join(ASSETS_ROOT, "contracts", "inputs", "commands.schema.json"),
   hooks: path.join(ASSETS_ROOT, "contracts", "inputs", "hooks.schema.json"),
@@ -168,53 +172,6 @@ export function normalizeDestPrefix(rawPrefix, fallbackPrefix, label) {
   return normalizeRepoPath(base, `${label}.destPrefix`);
 }
 
-function normalizeSimpleYamlValue(value) {
-  const trimmed = value.trim();
-  if (
-    (trimmed.startsWith("\"") && trimmed.endsWith("\"")) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'"))
-  ) {
-    return trimmed.slice(1, -1).trim();
-  }
-  return trimmed;
-}
-
-export function parseSimpleFrontmatter(markdown) {
-  const lines = markdown.split(/\r?\n/);
-  if (lines.length === 0 || lines[0].trim() !== "---") {
-    return {
-      frontmatter: {},
-      bodyLines: lines
-    };
-  }
-
-  const frontmatter = {};
-  let endIndex = -1;
-  for (let index = 1; index < lines.length; index += 1) {
-    const line = lines[index];
-    if (line.trim() === "---") {
-      endIndex = index;
-      break;
-    }
-    const match = line.match(/^\s*([A-Za-z0-9_-]+)\s*:\s*(.+?)\s*$/);
-    if (match) {
-      frontmatter[match[1].toLowerCase()] = normalizeSimpleYamlValue(match[2]);
-    }
-  }
-
-  if (endIndex === -1) {
-    return {
-      frontmatter: {},
-      bodyLines: lines
-    };
-  }
-
-  return {
-    frontmatter,
-    bodyLines: lines.slice(endIndex + 1)
-  };
-}
-
 export function extractFirstMarkdownHeading(lines) {
   for (const rawLine of lines) {
     const trimmed = rawLine.trim();
@@ -248,7 +205,8 @@ export async function extractSkillSummary(skillFilePath) {
   const { frontmatter, bodyLines } = parseSimpleFrontmatter(raw);
   const frontmatterSummary = frontmatter.summary ?? frontmatter.description;
   if (typeof frontmatterSummary === "string" && frontmatterSummary.trim().length > 0) {
-    return frontmatterSummary.trim();
+    // Lists print it in a table cell, where a line break would split the row.
+    return frontmatterSummary.trim().replace(/\s+/g, " ");
   }
 
   const paragraph = [];

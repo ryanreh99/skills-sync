@@ -85,8 +85,8 @@ export function listPlainSecrets(server) {
   const named = (record) => Object.entries(record ?? {}).filter(([name, value]) => maskValue(name, value) !== value);
   return [
     ...named(server.headers).map(([name]) => `header ${name}`),
-    ...named(server.env).map(([name]) => `environment value ${name}`),
-    ...(maskArgs(server.args ?? []).some((arg, index) => arg !== server.args[index]) ? ["an argument"] : []),
-    ...(typeof server.url === "string" && maskUrl(server.url) !== server.url ? ["the address"] : [])
+    ...named(server.env).map(([name]) => name),
+    ...(maskArgs(server.args ?? []).some((arg, index) => arg !== server.args[index]) ? ["its arguments"] : []),
+    ...(typeof server.url === "string" && maskUrl(server.url) !== server.url ? ["its address"] : [])
   ];
 }

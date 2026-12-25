@@ -150,6 +150,7 @@
   "instructions": {
     "kind": "markdown-file",
     "supportVersion": 1,
+    "followsIncludes": true,
     "targets": {
       "windows": {
         "file": "%USERPROFILE%\\.claude\\CLAUDE.md"

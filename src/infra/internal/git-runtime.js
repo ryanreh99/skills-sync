@@ -26,8 +26,8 @@ function isMissingRemoteRefError(error) {
   );
 }
 
-function createMissingRefError(ref, repo) {
-  return new Error(`Ref '${ref}' was not found in '${repo}'. It was renamed or deleted, or it never existed.`);
+function createMissingRefError(ref, repo, hint = "") {
+  return new Error(`Ref '${ref}' was not found in '${repo}'. It was renamed or deleted, or it never existed. ${hint}`.trimEnd());
 }
 
 /**
@@ -73,10 +73,13 @@ async function fetchSingleRefAndResolveCommit(repoPath, ref) {
   };
 }
 
+// Windows limits a path to 260 characters unless git is told otherwise, and stops a checkout halfway.
+const GIT_OPTIONS = process.platform === "win32" ? ["-c", "core.longpaths=true"] : [];
+
 export async function runGit(args, options = {}) {
   const { cwd = process.cwd(), allowFailure = false } = options;
   try {
-    const { stdout } = await execFileAsync("git", args, {
+    const { stdout } = await execFileAsync("git", [...GIT_OPTIONS, ...args], {
       cwd,
       encoding: "utf8",
       maxBuffer: 1024 * 1024 * 16
@@ -180,7 +183,7 @@ export async function fetchRefAndResolveCommit(repoPath, ref, options = {}) {
       }
     }
 
-    throw createMissingRefError(requestedRef, repo);
+    throw createMissingRefError(requestedRef, repo, options.missingRefHint);
   }
 }
 
@@ -189,7 +192,7 @@ export async function fetchRefAndResolveCommit(repoPath, ref, options = {}) {
  * It fetches one commit into a temporary repository, which accepts exactly the branches, tags and
  * commit ids that a sync does. A repository that cannot be reached is left for the sync to report.
  */
-export async function assertRefExists(repo, ref) {
+export async function assertRefExists(repo, ref, { missingRefHint = "" } = {}) {
   await ensureGitAvailable();
   const probe = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-ref-"));
   try {
@@ -197,11 +200,34 @@ export async function assertRefExists(repo, ref) {
     await runGit(["fetch", "--depth=1", "--filter=tree:0", repo, ref], { cwd: probe });
   } catch (error) {
     if (isMissingRemoteRefError(error)) {
-      throw createMissingRefError(ref, repo);
+      throw createMissingRefError(ref, repo, missingRefHint);
     }
   } finally {
     await fs.rm(probe, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
+}
+
+const leadingRefLookups = new Map();
+
+/**
+ * Finds the longest branch or tag that a path such as `feature/x/skills/foo` starts with. One command
+ * reads the same address more than once, so the repository is asked once and the answer is kept.
+ */
+export function findLeadingRef(repo, segments) {
+  const key = `${repo}\0${segments.join("/")}`;
+  if (!leadingRefLookups.has(key)) {
+    leadingRefLookups.set(key, readLeadingRef(repo, segments));
+  }
+  return leadingRefLookups.get(key);
+}
+
+async function readLeadingRef(repo, segments) {
+  const candidates = segments.map((_, index) => segments.slice(0, index + 1).join("/"));
+  // Naming the refs keeps the answer small for repositories with many thousands of them.
+  const patterns = candidates.flatMap((name) => [`refs/heads/${name}`, `refs/tags/${name}`]);
+  const output = await runGit(["ls-remote", repo, ...patterns], { allowFailure: true });
+  const found = new Set((output ?? "").split(/\r?\n/).map((line) => line.split("\t")[1]?.replace(/^refs\/(?:heads|tags)\//, "")));
+  return { isReadable: output !== null, ref: candidates.findLast((name) => found.has(name)) ?? null };
 }
 
 export async function ensureCommitAvailable(repoPath, commit) {
@@ -240,18 +266,30 @@ export async function getCommitObjectType(repoPath, commit, repoRelativePath) {
   return type;
 }
 
+async function readTextIfExists(filePath) {
+  try {
+    return await fs.readFile(filePath, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      return null;
+    }
+    throw error;
+  }
+}
+
 export async function checkoutCommit(repoPath, commit, checkoutTracker = checkedOutCommitByRepo) {
   const existing = checkoutTracker.get(repoPath);
   if (existing && existing === commit) {
     return;
   }
-  // A detached HEAD file holds the bare commit id. skills-sync owns the cache
-  // worktree and only ever changes it here, so a matching HEAD means a previous
-  // command already checked this commit out; skip the git process (and on
-  // large upstreams, the index walk).
-  const head = await fs.readFile(path.join(repoPath, ".git", "HEAD"), "utf8").catch(() => "");
-  if (head.trim() !== commit) {
+  // git can move HEAD and still fail to write every file, so HEAD does not prove that they are there.
+  // Only this note does: it is removed before a checkout and written after one that succeeded. With it, a
+  // command needs no git process, nor the index walk of a large upstream.
+  const notePath = path.join(repoPath, ".git", "skills-sync-checkout");
+  if ((await readTextIfExists(notePath)) !== commit) {
+    await fs.rm(notePath, { force: true });
     await runGit(["checkout", "--force", commit], { cwd: repoPath });
+    await fs.writeFile(notePath, commit, "utf8");
   }
   checkoutTracker.set(repoPath, commit);
 }

@@ -484,6 +484,6 @@ test("secrets are masked wherever a server holds them, and references stay reada
     "--port=80"
   ]);
   assert.deepEqual(maskMcpServerSecrets(program).env, { AUTH: "***", OTHER_TOKEN: "${GH_TOKEN}", MODE: "fast" });
-  assert.deepEqual(listPlainSecrets(program), ["environment value AUTH", "an argument"]);
+  assert.deepEqual(listPlainSecrets(program), ["AUTH", "its arguments"]);
   assert.deepEqual(listPlainSecrets({ url: "https://e.com", headers: { Authorization: "Bearer ${X}", "X-Region": "eu" } }), []);
 });

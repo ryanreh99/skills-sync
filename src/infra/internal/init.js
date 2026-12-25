@@ -1,5 +1,6 @@
 import fs from "fs-extra";
 import path from "node:path";
+import { describeImportableItems } from "./agent-import.js";
 import {
   ASSETS_ROOT,
   LOCAL_OVERRIDES_ROOT,
@@ -11,6 +12,19 @@ import {
 } from "./core.js";
 
 const DEFAULT_PROFILE_NAME = "personal";
+
+/** Ends `init` with what the agents already have, because nothing else says that it can be shared. */
+async function printImportHint(profileName) {
+  try {
+    const hint = await describeImportableItems(profileName);
+    if (hint) {
+      process.stdout.write(`\n${hint}\n`);
+    }
+  } catch (error) {
+    // The workspace is complete at this point, so an agent file that cannot be read is no reason to fail.
+    logWarn(`Could not look for skills and MCP servers in your agents: ${error.message}`);
+  }
+}
 
 function sleep(ms) {
   return new Promise((resolve) => {
@@ -49,7 +63,7 @@ function getScaffoldFiles(localRoot, profileName) {
         "- `packs/<name>/mcp/servers.json`",
         "- `packs/<name>/commands/commands.json`",
         "- `packs/<name>/hooks/hooks.json`",
-        "- optional `packs/<name>/instructions/AGENTS.md` (global agent instructions; absent = untouched)",
+        "- optional `packs/<name>/instructions/*.md` (global agent instructions, AGENTS.md first; absent = untouched)",
         "- optional `profiles/<name>.json`",
         "",
         "Workflow:",
@@ -324,6 +338,7 @@ export async function cmdInit({ seed = false, dryRun = false, profile = null } =
     process.stdout.write("\n");
     process.stdout.write("Next steps:\n");
     process.stdout.write("  1) Run: sync\n");
+    await printImportHint(selectedProfile);
     return;
   }
 
@@ -373,4 +388,5 @@ export async function cmdInit({ seed = false, dryRun = false, profile = null } =
   ];
   process.stdout.write("Next steps:\n");
   nextSteps.forEach((step, index) => process.stdout.write(`  ${index + 1}) Run: ${step}\n`));
+  await printImportHint(selectedProfile);
 }

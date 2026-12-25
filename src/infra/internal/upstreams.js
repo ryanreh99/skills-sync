@@ -32,7 +32,8 @@ import {
   inferUpstreamIdFromSourceDescriptor,
   normalizeOptionalRoot,
   normalizeSelectionPath,
-  normalizeSourceInput
+  normalizeSourceInput,
+  suggestLongerRef
 } from "./source-normalization.js";
 import {
   accent,
@@ -928,7 +929,8 @@ export async function resolveReferences({
     } else {
       const fetched = await fetchRefAndResolveCommit(repoPath, reference.ref, {
         repo: upstream.repo,
-        fallbackToDefault: !reference.requested && isAssumedDefaultRef(upstream, reference.ref)
+        fallbackToDefault: !reference.requested && isAssumedDefaultRef(upstream, reference.ref),
+        missingRefHint: suggestLongerRef(upstream.originalInput, reference.ref)
       });
       commit = fetched.commit;
       resolvedRef = fetched.ref;
