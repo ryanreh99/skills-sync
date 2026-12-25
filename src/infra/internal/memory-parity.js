@@ -219,10 +219,19 @@ function parseMemoryIndexLinks(indexContent) {
   return links;
 }
 
-/** Absolute paths written in a memory (Windows drive paths and `~/` paths), minus placeholders. */
-function extractReferencedPaths(body) {
+// `/close` is a command and `/api/users` a route, so only paths below a usual top folder count. On Windows
+// they name a file of another computer.
+const POSIX_PATH = /`(\/(?:Users|home|root|opt|etc|usr|var|tmp|private|srv|mnt|media|Volumes)\/[^`]+)`/g;
+
+/** Absolute paths written in a memory (drive paths, `~/` paths and, outside Windows, `/home/...`), minus placeholders. */
+export function extractReferencedPaths(body, { platform = process.platform } = {}) {
   const found = new Set();
-  const patterns = [/`([A-Za-z]:[\\/][^`]+)`/g, /`(~[\\/][^`]+)`/g, /(?<![\w`])([A-Za-z]:\\[^\s`'",;)]+)/g];
+  const patterns = [
+    /`([A-Za-z]:[\\/][^`]+)`/g,
+    /`(~[\\/][^`]+)`/g,
+    /(?<![\w`])([A-Za-z]:\\[^\s`'",;)]+)/g,
+    ...(platform === "win32" ? [] : [POSIX_PATH])
+  ];
   for (const pattern of patterns) {
     for (const match of String(body ?? "").matchAll(pattern)) {
       const candidate = match[1].trim().replace(/[.:]+$/, "");
