@@ -26,7 +26,8 @@ async function withHome(label, fn) {
     cli(["init"]);
     cli(["use", "personal"]);
     await write(path.join(workspace, "packs", "personal", "skills", "notes", "SKILL.md"), skillText("notes"));
-    await fn({ home, cli, workspace, pack: path.join(workspace, "packs", "personal"), internal: path.join(home, ".skills-sync", "internal") });
+    const pack = path.join(workspace, "packs", "personal");
+    await fn({ home, cli, workspace, pack, internal: path.join(home, ".skills-sync", "internal") });
   } finally {
     // unlink removes the links into the runtime first, so the recursive delete follows none.
     cli(["unlink"]);
@@ -53,8 +54,10 @@ async function runUnusedSettingsChecks() {
 async function runDamagedFileChecks() {
   await withHome("damaged", async ({ home, cli, workspace, internal }) => {
     cli(["sync"]);
-    const driftOf = (tool, expectedStatus) =>
-      JSON.parse(cli(["agents", "drift", "--dry-run", "--format", "json"], expectedStatus).stdout).agents.find((agent) => agent.tool === tool);
+    const driftOf = (tool, expectedStatus) => {
+      const { stdout } = cli(["agents", "drift", "--dry-run", "--format", "json"], expectedStatus);
+      return JSON.parse(stdout).agents.find((agent) => agent.tool === tool);
+    };
 
     // Links that lead nowhere are missing skills, not files that cannot be read.
     await fs.rename(path.join(internal, "common", "skills", "notes"), path.join(internal, "moved"));

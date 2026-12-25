@@ -53,6 +53,7 @@ export async function createSeedSources(root) {
 
 /** Makes git, run with this home, read the seed's upstreams from the repositories below root. */
 export async function useSeedSources(homePath, root) {
-  const rules = (await listGitUpstreams()).map(({ id, repo }) => `[url "${pathToFileURL(path.join(root, id)).href}"]\n\tinsteadOf = ${repo}\n`);
+  const addressOf = (id) => pathToFileURL(path.join(root, id)).href;
+  const rules = (await listGitUpstreams()).map(({ id, repo }) => `[url "${addressOf(id)}"]\n\tinsteadOf = ${repo}\n`);
   await fs.writeFile(path.join(homePath, ".gitconfig"), rules.join(""), "utf8");
 }
