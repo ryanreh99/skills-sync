@@ -3,7 +3,7 @@ import { Option } from "commander";
 import { lazyFunctions } from "../lazy.js";
 import { parseDetailOption, parseFormatOption } from "../options.js";
 
-const { cmdListAgents } = lazyFunctions(() => import("../../../infra/internal/agents.js"));
+const { cmdListAgents } = lazyFunctions(() => import("../agents-command.js"));
 const { cmdListProfiles } = lazyFunctions(() => import("../../../infra/internal/config.js"));
 const {
   cmdListCommands,

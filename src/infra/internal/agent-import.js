@@ -7,7 +7,6 @@ import path from "node:path";
 import { checkSkill } from "../../domain/doctor/skill-health.js";
 import { UsageError } from "../../shared/errors.js";
 import { normalizeOptionalText } from "../../shared/text.js";
-import { adoptMcpServersIntoProfile } from "./agents.js";
 import { detectInstalledAgents } from "./agent-detection.js";
 import { loadAgentIntegrations } from "./agent-integrations.js";
 import { ITEM_KINDS, findOwnItems, groupByKind, loadManagedBindings } from "./agent-own-items.js";
@@ -28,6 +27,7 @@ import {
   writeJsonFile
 } from "./core.js";
 import { hashPathContent, isGitMetadata } from "./digest.js";
+import { adoptMcpServersIntoProfile } from "./mcp-adoption.js";
 import { loadCommandsManifest, normalizeCommandsDocument } from "./profile-entities.js";
 import { isBusyError, withRetries } from "./runtime-swap.js";
 import { SYNC_WARNING_CODES } from "./skill-health-report.js";

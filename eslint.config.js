@@ -8,7 +8,6 @@ const LAYERS = ["shared", "domain", "infra", "app", "presentation"];
 // Printing and exit codes belong to presentation. These files hold whole commands, printing included. Take one off the
 // list when its commands return their result, and add none.
 const FILES_THAT_PRINT = [
-  "agents",
   "config",
   "core",
   "init",

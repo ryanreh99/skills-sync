@@ -1,4 +1,4 @@
-import { collectAgentInventories } from "../../../infra/internal/agents.js";
+import { collectAgentInventories } from "../../../infra/internal/agent-inventory.js";
 import { redactPathDetails } from "../../../shared/text.js";
 
 function toPublicParseErrors(parseErrors) {
@@ -8,14 +8,14 @@ function toPublicParseErrors(parseErrors) {
   }));
 }
 
-export async function runDetectAgentsUseCase({ agents } = {}) {
-  const inventory = await collectAgentInventories({ agents });
+export async function runDetectAgentsUseCase() {
+  const inventory = await collectAgentInventories();
   const tools = inventory.agents.map((agent) => ({
     tool: agent.tool,
     managedSurface: agent.managedSurface,
     hasNonMcpConfig: agent.hasNonMcpConfig,
-    hasSkills: agent.hasSkillsPath,
-    hasMcp: agent.hasMcpPath,
+    hasSkills: agent.exists.skills,
+    hasMcp: agent.exists.mcp,
     installed: agent.installed,
     parseErrors: toPublicParseErrors(agent.parseErrors)
   }));

@@ -32,7 +32,7 @@ const isSameJson = (left, right) =>
 
 /* Names. Older versions wrote every managed server with a prefix, which is still recognized. */
 
-function toCanonicalManagedName(name) {
+export function toCanonicalManagedName(name) {
   const text = String(name ?? "").trim();
   return text.startsWith(MCP_MANAGED_PREFIX) && text.length > MCP_MANAGED_PREFIX.length
     ? text.slice(MCP_MANAGED_PREFIX.length)

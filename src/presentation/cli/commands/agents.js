@@ -2,7 +2,7 @@
 import { lazyFunctions } from "../lazy.js";
 import { collectOptionValues, parseFormatOption } from "../options.js";
 
-const { cmdAgentDrift, cmdAgentInventory } = lazyFunctions(() => import("../../../infra/internal/agents.js"));
+const { cmdAgentDrift, cmdAgentInventory } = lazyFunctions(() => import("../agents-command.js"));
 const { resolveProfileForAgentDrift } = lazyFunctions(() => import("../prompts.js"));
 
 export function addAgentsCommands(program) {
