@@ -3,7 +3,8 @@ import { Option } from "commander";
 import { lazyFunctions } from "../lazy.js";
 import { parseFormatOption } from "../options.js";
 
-const { cmdSearchSkills } = lazyFunctions(() => import("../../../infra/internal/upstreams.js"));
+const { runSearchSkillsUseCase } = lazyFunctions(() => import("../../../app/use-cases/search/run-search-skills-use-case.js"));
+const { presentSearchResults } = lazyFunctions(() => import("../../presenters/search-presenter.js"));
 
 export function addSearchCommands(program) {
   const searchCommand = program.command("search").description("Search available resources.");
@@ -21,9 +22,9 @@ export function addSearchCommands(program) {
     .option("--verbose", "include title metadata and title matching (slower)")
     .addOption(new Option("--versbose", "accepted misspelling of --verbose").hideHelp())
     .option("--format <format>", "output format: text|json", "text")
-    .action((options) => {
+    .action(async (options) => {
       const format = parseFormatOption(options.format);
-      return cmdSearchSkills({
+      const results = await runSearchSkillsUseCase({
         upstream: options.upstream,
         source: options.source,
         provider: options.provider,
@@ -32,8 +33,8 @@ export function addSearchCommands(program) {
         profile: options.profile,
         query: options.query,
         scope: options.scope,
-        format,
         verbose: options.verbose === true || options.versbose === true
       });
+      await presentSearchResults(results, { query: options.query, format });
     });
 }

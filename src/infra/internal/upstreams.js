@@ -8,7 +8,7 @@ import {
   normalizeDestPrefix,
   writeJsonFile
 } from "./core.js";
-import { readDefaultProfile, loadPackSources, resolvePack, resolveProfile } from "./config.js";
+import { loadPackSources, resolvePack, resolveProfile } from "./config.js";
 import {
   checkoutCommit,
   detectDefaultRefFromRepo,
@@ -44,10 +44,7 @@ import {
   renderTable,
   warning
 } from "./terminal-ui.js";
-import { UsageError } from "../../shared/errors.js";
 import { normalizeOptionalText } from "../../shared/text.js";
-
-const TEXT_SEARCH_RESULT_LIMIT = 20;
 
 export {
   runGit,
@@ -371,7 +368,7 @@ async function resolveReferenceCandidatesForSkillLookup({
   };
 }
 
-async function resolveInspectableUpstreams(filters) {
+export async function resolveInspectableUpstreams(filters) {
   const { upstreams, lockState, references, adHocUpstream } = await resolveReferenceCandidatesForSkillLookup(filters);
   const candidates = [];
 
@@ -466,7 +463,7 @@ async function resolveInspectableUpstreams(filters) {
   return candidates.sort((left, right) => left.upstream.id.localeCompare(right.upstream.id));
 }
 
-async function discoverSkillsForUpstream(upstream, { ref = null, commit = null } = {}) {
+export async function discoverSkillsForUpstream(upstream, { ref = null, commit = null } = {}) {
   const provider = getProvider(upstream.provider);
   const result = await provider.discover(upstream, {
     ref,
@@ -583,10 +580,6 @@ function formatUpstreamForOutput(upstream) {
     ...(upstream.defaultRef ? { defaultRef: upstream.defaultRef } : {}),
     ...(upstream.displayName ? { displayName: upstream.displayName } : {})
   };
-}
-
-function formatSearchTitle(result) {
-  return result.title || muted("-", process.stdout);
 }
 
 function formatTransport(server) {
@@ -737,159 +730,6 @@ export async function cmdListUpstreamContent({
       process.stdout.write("\n");
     }
   }
-}
-
-function createSearchStableKey(item) {
-  return `${item.sourceScope}::${item.upstream ?? "local"}::${item.path}::${item.title ?? ""}`;
-}
-
-function buildSearchFuseOptions(verbose) {
-  const keys = [
-    { name: "path", weight: 0.6 },
-    { name: "basename", weight: 0.2 },
-    { name: "summary", weight: 0.2 }
-  ];
-  if (verbose) {
-    keys.push({ name: "title", weight: 0.3 });
-  }
-  return {
-    includeScore: true,
-    shouldSort: true,
-    ignoreLocation: true,
-    threshold: 0.45,
-    keys
-  };
-}
-
-function limitResultsForText(results) {
-  return {
-    visible: results.slice(0, TEXT_SEARCH_RESULT_LIMIT),
-    hiddenCount: Math.max(0, results.length - TEXT_SEARCH_RESULT_LIMIT)
-  };
-}
-
-function writeSearchTruncationNotice(hiddenCount) {
-  if (hiddenCount <= 0) {
-    return;
-  }
-  process.stdout.write(
-    `${muted(`Showing top ${TEXT_SEARCH_RESULT_LIMIT} matches. ${hiddenCount} additional match(es) hidden.`)}\n`
-  );
-}
-
-async function collectInstalledSearchRows(profileName) {
-  const resolvedProfile = normalizeOptionalText(profileName) || await readDefaultProfile();
-  if (!resolvedProfile) {
-    return [];
-  }
-  const inventoryModule = await import("./inventory.js");
-  const inventory = await inventoryModule.buildProfileInventory(resolvedProfile, { detail: "full" });
-  return inventory.skills.items.map((item) => ({
-    sourceScope: "installed",
-    upstream: item.upstream ?? null,
-    provider: item.provider ?? item.sourceType,
-    path: item.name,
-    basename: item.basename,
-    title: item.title ?? item.basename,
-    summary: item.summary ?? "",
-    source: item.source,
-    revision: item.resolvedRevision ?? null
-  }));
-}
-
-async function collectDiscoverableSearchRows({ upstream, ref, profile, verbose, source, provider, root }) {
-  const inspectable = await resolveInspectableUpstreams({
-    upstreamId: upstream,
-    ref,
-    profileName: profile,
-    source,
-    provider,
-    root
-  });
-
-  const rows = [];
-  for (const item of inspectable) {
-    const discovered = await discoverSkillsForUpstream(item.upstream, { ref: item.ref, commit: item.commit });
-    for (const skill of discovered.skills) {
-      rows.push({
-        sourceScope: "discoverable",
-        upstream: item.upstream.id,
-        provider: item.upstream.provider,
-        path: skill.path,
-        basename: skill.basename,
-        title: verbose ? skill.title : undefined,
-        summary: verbose ? skill.summary : "",
-        source: item.upstream.provider === "local-path" ? item.upstream.path : item.upstream.repo,
-        revision: discovered.revision
-      });
-    }
-  }
-  return rows;
-}
-
-export async function cmdSearchSkills({
-  upstream,
-  ref,
-  profile,
-  query,
-  format,
-  verbose = false,
-  scope = "discoverable",
-  source = null,
-  provider = "auto",
-  root = null
-}) {
-  if (!query || query.trim().length === 0) {
-    throw new UsageError("--query <text> is required.");
-  }
-
-  const normalizedScope = String(scope || "discoverable").trim().toLowerCase();
-  if (!["installed", "discoverable", "all"].includes(normalizedScope)) {
-    throw new UsageError("Invalid --scope value. Use installed, discoverable, or all.");
-  }
-
-  const indexedRows = [];
-  if (normalizedScope === "installed" || normalizedScope === "all") {
-    indexedRows.push(...(await collectInstalledSearchRows(profile)));
-  }
-  if (normalizedScope === "discoverable" || normalizedScope === "all") {
-    indexedRows.push(...(await collectDiscoverableSearchRows({ upstream, ref, profile, verbose, source, provider, root })));
-  }
-
-  const { default: Fuse } = await import("fuse.js");
-  const fuse = new Fuse(indexedRows, buildSearchFuseOptions(verbose));
-  const ranked = fuse.search(query.trim()).sort((left, right) => {
-    const leftScore = typeof left.score === "number" ? left.score : Number.POSITIVE_INFINITY;
-    const rightScore = typeof right.score === "number" ? right.score : Number.POSITIVE_INFINITY;
-    if (leftScore !== rightScore) {
-      return leftScore - rightScore;
-    }
-    return createSearchStableKey(left.item).localeCompare(createSearchStableKey(right.item));
-  });
-  const allResults = ranked.map((row) => row.item);
-
-  if (format === "json") {
-    process.stdout.write(`${JSON.stringify(allResults, null, 2)}\n`);
-    return;
-  }
-
-  if (allResults.length === 0) {
-    process.stdout.write(`No skills matched "${query}".\n`);
-    return;
-  }
-  const { visible, hiddenCount } = limitResultsForText(allResults);
-  process.stdout.write(
-    `${renderTable(
-      ["Scope", "Path", "Title"],
-      visible.map((result) => [
-        result.upstream ? `${result.sourceScope}:${result.upstream}` : result.sourceScope,
-        result.path,
-        formatSearchTitle(result)
-      ]),
-      { stream: process.stdout }
-    )}\n`
-  );
-  writeSearchTruncationNotice(hiddenCount);
 }
 
 export async function resolveReferences({

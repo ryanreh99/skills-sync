@@ -29,18 +29,21 @@ const flattenNodes = (nodes) => nodes.flatMap((node) => [node, ...flattenNodes(n
 const listActions = (nodes) => flattenNodes(nodes).filter((node) => node.kind === "action");
 const relative = (filePath) => path.relative(srcRoot, filePath).split(path.sep).join("/");
 
-/** File -> the project files its static imports name. A file loads all of them before its first line runs. */
-async function readStaticImports() {
+/** File -> the project files its static imports name, which load before its first line runs, and for chosen files also those of import(). */
+async function readImports({ withDynamic = () => false } = {}) {
   const imports = new Map();
   for (const { filePath, text } of await readSourceFiles()) {
-    const targets = [...text.matchAll(/^(?:import|export)\s[^;"]*?from "(\.[^"]+)";/gm), ...text.matchAll(/^import "(\.[^"]+)";/gm)];
+    const targets = [
+      ...text.matchAll(/^(?:import|export)\s[^;"]*?from "(\.[^"]+)";/gm),
+      ...(withDynamic(relative(filePath)) ? text.matchAll(/import\("(\.[^"]+)"\)/g) : [])
+    ];
     imports.set(relative(filePath), targets.map((match) => relative(path.resolve(path.dirname(filePath), match[1]))));
   }
   return imports;
 }
 
 test("help, --version and a mistyped command load no code that a command needs to run", async () => {
-  const imports = await readStaticImports();
+  const imports = await readImports();
   const loaded = new Set();
   const visit = (file) => {
     if (!loaded.has(file)) {
@@ -50,6 +53,20 @@ test("help, --version and a mistyped command load no code that a command needs t
   };
   visit("index.js");
   assert.deepEqual([...loaded].filter((file) => /^(app|infra|domain)\/|^presentation\/shell\//.test(file)), ["infra/internal/terminal-ui.js"]);
+});
+
+test("no file imports itself through other files", async () => {
+  // In presentation, import() is how the CLI starts the shell and the shell reads the command list. Elsewhere it hides a cycle.
+  const imports = await readImports({ withDynamic: (file) => !file.startsWith("presentation/") });
+  const checked = new Set();
+  const visit = (file, trail) => {
+    assert.equal(trail.includes(file), false, `import cycle: ${[...trail.slice(trail.indexOf(file)), file].join(" -> ")}`);
+    if (!checked.has(file)) {
+      imports.get(file).forEach((target) => visit(target, [...trail, file]));
+      checked.add(file);
+    }
+  };
+  [...imports.keys()].forEach((file) => visit(file, []));
 });
 
 test("every function that loads on demand exists", async () => {
