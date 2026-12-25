@@ -1,3 +1,31 @@
+## 1.5.0
+
+Your own skills and settings survive a sync, each agent gets the skills you choose, and skills are checked before an agent trips over them.
+
+Features
+- `profile set-skill` turns a skill on or off, limits it to some agents, or makes it run only when you ask. `profile set-mcp` does the first two for MCP servers
+- A skill marked `disable-model-invocation: true` runs only when asked in Codex too: its copy gets the matching `agents/openai.yaml` policy
+- `doctor --skills` reports skills that will not load, descriptions that are missing, too long or misread as YAML, skills so long that Claude Code drops their last sections after summarizing a chat, and settings some agents ignore. `sync` prints the serious ones
+- `sync` names the imported skills it changed, and new skills in a local source folder that the profile does not have
+- `profile new-skill --description`
+
+Changes
+- Skills and commands are installed one by one into the agent's real folder instead of replacing the folder with one link. The first sync converts existing installs and moves skills and commands you created there back as real files
+- `sync` works when an agent already has its own skills or commands. One with the same name as the profile's stays, and is reported
+- An unknown option is named in the error, a mistyped command gets a suggestion, and an unknown upstream lists the registered ones
+- `doctor` shows real paths, and fails when a built profile has no record of its installed links
+- Values that look like secrets are masked in `profile show`, `list mcps` and `agents inventory`
+
+Fixes
+- Skills created or edited inside an agent's skills folder were deleted by the next `sync`. Edits are saved to `workspace/backups/` first
+- A `sync` that failed after it had removed the old links left agents without skills, commands and MCP servers. Everything is put back now
+- `scripts/` was removed from skills for Cursor, Copilot CLI and Gemini CLI, and `helpers/` for every agent
+- Codex rejected commands synced as skills, and Codex and Gemini CLI rejected skills made with `profile new-skill`, because they had no description
+- Timeouts, tool lists, approvals and other settings of an MCP server were lost when the profile had a server of the same name. They stay when both entries start the same command or reach the same address
+- Tables that Codex wrote inside the managed block of `config.toml` were deleted by the next `sync`
+- `sync` says so when it replaces an MCP server that was edited in an agent's config
+- `doctor` reported Claude Code MCP servers with a slash in their name as missing
+
 ## 1.4.2
 
 Imported skills cannot reach outside their own folder.
