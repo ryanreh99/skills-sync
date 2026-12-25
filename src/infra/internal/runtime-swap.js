@@ -8,12 +8,17 @@ function sleep(ms) {
   });
 }
 
+/** Windows reports a file or folder that another program holds open with one of these. */
+export function isBusyError(error) {
+  return RETRYABLE_CODES.has(error?.code);
+}
+
 export async function withRetries(maxAttempts, operation) {
   for (let attempt = 1; ; attempt += 1) {
     try {
       return await operation();
     } catch (error) {
-      if (!RETRYABLE_CODES.has(error?.code) || attempt >= maxAttempts) {
+      if (!isBusyError(error) || attempt >= maxAttempts) {
         throw error;
       }
       await sleep(150 * attempt);
@@ -53,7 +58,7 @@ export async function commitStagedDirectory(targetPath, { rename = fs.rename } =
       await withRetries(2, () => rename(targetPath, previous));
       setAside = true;
     } catch (error) {
-      if (!RETRYABLE_CODES.has(error?.code)) {
+      if (!isBusyError(error)) {
         throw error;
       }
       // Windows refuses to rename a folder while a program holds anything inside it open, such as an

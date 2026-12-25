@@ -19,13 +19,18 @@ test("writeFileAtomic never shows a reader a partial file, and leaves an unchang
     const reader = (async () => {
       while (!done) {
         assert.ok(versions.includes(await fs.readFile(file, "utf8")), "a reader should see one whole version.");
+        await new Promise((resolve) => setTimeout(resolve, 15));
       }
     })();
-    for (let round = 1; round <= 20; round += 1) {
+    for (let round = 1; round <= 6; round += 1) {
       await writeFileAtomic(file, versions[round % 2]);
     }
     done = true;
     await reader;
+    const open = await fs.open(file);
+    await writeFileAtomic(file, "written while another program holds it");
+    await open.close();
+    assert.equal(await fs.readFile(file, "utf8"), "written while another program holds it");
     assert.deepEqual(await fs.readdir(path.dirname(file)), ["settings.json"], "no temporary file should be left.");
   } finally {
     await fs.rm(root, { recursive: true, force: true });

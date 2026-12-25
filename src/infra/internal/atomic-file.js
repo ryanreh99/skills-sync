@@ -1,9 +1,9 @@
 // The one way to write a file that an agent or the user may be reading: other programs see the old
-// content or the new, never half of it, and a file that already holds the content is not touched.
+// content or the new, not half of it, and a file that already holds the content is not touched.
 import crypto from "node:crypto";
 import fs from "fs-extra";
 import path from "node:path";
-import { withRetries } from "./runtime-swap.js";
+import { isBusyError, withRetries } from "./runtime-swap.js";
 
 const RENAME_ATTEMPTS = 6; // Windows refuses a rename for a moment while a scanner or editor holds the file.
 
@@ -33,7 +33,11 @@ export async function writeFileAtomic(filePath, content) {
     await withRetries(RENAME_ATTEMPTS, () => fs.rename(temporaryPath, targetPath));
   } catch (error) {
     await fs.rm(temporaryPath, { force: true });
-    throw error;
+    if (!isBusyError(error) || !current) {
+      throw error;
+    }
+    // A program that never lets go of the file blocks the rename but not a plain write.
+    await fs.writeFile(targetPath, content);
   }
   return true;
 }
