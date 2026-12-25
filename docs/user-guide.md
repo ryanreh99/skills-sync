@@ -26,6 +26,21 @@ skills-sync list mcps
 skills-sync doctor
 ```
 
+## Bring In What An Agent Already Has
+
+```bash
+skills-sync profile import-agent claude --dry-run
+skills-sync profile import-agent claude
+skills-sync profile import-agent codex --skills notes,review --mcp github
+```
+
+The command lists the skills, command files and MCP servers that you gave one agent and the profile does not have. It asks which ones to import, copies them into the profile's pack and syncs, so every other agent gets them. Outside a terminal, name them with `--skills`, `--commands` and `--mcp`, or pass `--all`.
+
+- What skills-sync placed, and what came with the agent, is not listed. Links, and commands with settings the profile cannot hold, are listed with the reason they stay where they are
+- The originals of imported skills and commands move to `workspace/backups/agent-import-<timestamp>/`, and the agent gets the profile's version in their place. The command prints each path. `unlink` does not bring them back, so copy one from there if you need it
+- If the import or its sync fails, everything is put back as it was
+- An MCP server with a token or password written into its settings reaches every agent with it. The command names such servers. `profile set-mcp <server> --agents <ids>` limits one
+
 ## Import Skills Natively
 
 Register an upstream explicitly:
@@ -259,7 +274,7 @@ Important workspace files:
 - `workspace/state/active-profile.json`: current synced runtime state used by `unlink` and drift checks
 - `workspace/packs/<profile>/instructions/includes.json`: files outside the pack whose text is sent to agents, written by `profile set-include`
 - `workspace/packs/<profile>/skills.json`: which agents get which skill, written by `profile set-skill`
-- `workspace/backups/`: skills and commands that were edited inside an agent's folder, saved before `sync` replaced them
+- `workspace/backups/`: skills and commands that were edited inside an agent's folder, saved before `sync` replaced them, and the originals that `profile import-agent` took over
 
 ## Interactive Shell
 

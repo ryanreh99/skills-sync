@@ -37,6 +37,7 @@ import {
 import { cmdListInstructions, cmdProfileSetInclude } from "../../infra/internal/instructions-view.js";
 import { parseAgentFilterOption } from "../../infra/internal/agent-registry.js";
 import { cmdProfileExport, cmdProfileImport } from "../../infra/internal/profile-transfer.js";
+import { cmdProfileImportAgent } from "../../infra/internal/agent-import.js";
 import {
   cmdProfileClone,
   cmdProfileDiff,
@@ -234,6 +235,7 @@ function preflightUnknownCommandCheck(argv) {
     "set-include",
     "export",
     "import",
+    "import-agent",
     "add-upstream",
     "remove-upstream"
   ]);
@@ -1719,6 +1721,20 @@ function createProgram() {
       await runPostMutationSync(profile, {
         noSync: options.sync === false
       });
+    });
+  profileCommand
+    .command("import-agent <agent>")
+    .description("Copy the skills, commands and MCP servers that an agent has of its own into a profile, then sync.")
+    .option("--profile <name>", "profile name (falls back to default profile)")
+    .option("--skills <names>", "comma-separated skills to import")
+    .option("--commands <names>", "comma-separated commands to import")
+    .option("--mcp <names>", "comma-separated MCP servers to import")
+    .option("--all", "import everything that can be imported")
+    .option("--dry-run", "show what the agent has and what an import would do, and change nothing")
+    .action(async (agent, { profile: profileName, all, dryRun, ...names }) => {
+      const profile = await resolveProfileForProfileMutation(profileName, "profile import-agent <agent> --profile <name>");
+      const sync = (agents) => cmdSync(profile, { agents });
+      await cmdProfileImportAgent({ profile, agent, names, all: all === true, dryRun: dryRun === true, sync });
     });
   profileCommand
     .command("add-upstream [id]")

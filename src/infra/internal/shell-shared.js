@@ -41,6 +41,7 @@ const ROOT_SUBCOMMANDS = {
     "set-include",
     "export",
     "import",
+    "import-agent",
     "add-upstream",
     "remove-upstream"
   ],
@@ -156,6 +157,7 @@ const SUBCOMMAND_OPTIONS = {
     "set-include": ["--profile", "--enable", "--disable", "--no-sync"],
     export: ["--output"],
     import: ["--input", "--replace", "--no-sync"],
+    "import-agent": ["--profile", "--skills", "--commands", "--mcp", "--all", "--dry-run"],
     "add-upstream": ["--source", "--repo", "--provider", "--root", "--default-ref", "--type"],
     "remove-upstream": []
   },

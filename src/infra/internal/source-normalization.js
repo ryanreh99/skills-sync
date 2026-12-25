@@ -1,6 +1,14 @@
 import fs from "fs-extra";
 import path from "node:path";
-import { sha256Text, stableJsonStringify } from "./core.js";
+import { expandUserPath, logWarn, sha256Text, stableJsonStringify } from "./core.js";
+import { findLeadingRef } from "./git-runtime.js";
+
+// Turns what a user types or pastes as a source (a folder, owner/repo, a git or web address) into one
+// descriptor. A pasted folder address does not say where its branch ends, so this module finds out.
+
+// Git cannot hold a branch `main` next to one named `main/x`, so these never need asking about.
+const WHOLE_BRANCH_NAMES = new Set(["main", "master", "HEAD"]);
+const COMMIT_ID_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
 
 function sanitizeIdFragment(value) {
   const normalized = String(value ?? "")
@@ -9,23 +17,6 @@ function sanitizeIdFragment(value) {
     .replace(/^-+/, "")
     .replace(/-+$/, "");
   return normalized || "source";
-}
-
-function expandUserPath(rawPath) {
-  if (typeof rawPath !== "string") {
-    return rawPath;
-  }
-  const home = process.env.USERPROFILE || process.env.HOME || "";
-  if (rawPath === "~") {
-    return home;
-  }
-  if (rawPath.startsWith("~/") || rawPath.startsWith("~\\")) {
-    return path.join(home, rawPath.slice(2));
-  }
-  return rawPath
-    .replace(/\$\{HOME\}/g, home)
-    .replace(/\$HOME/g, home)
-    .replace(/%USERPROFILE%/gi, home);
 }
 
 export function normalizeSelectionPath(rawPath, label = "path") {
@@ -83,10 +74,18 @@ function parseScpLikeGitSource(source) {
   return {
     host: match[1].toLowerCase(),
     repoPath: match[2].replace(/\.git$/i, ""),
-    repo: source.trim(),
-    root: null,
-    defaultRef: null
+    repo: source.trim()
   };
+}
+
+// An address spells `#` in a branch name, or a space in a folder name, as %23 and %20.
+function decodeTreePath(segments) {
+  const text = segments.join("/");
+  try {
+    return decodeURIComponent(text).split("/").filter(Boolean);
+  } catch {
+    return segments; // A stray % is not an escape, so the text already is the name.
+  }
 }
 
 function parseGitHostUrl(source) {
@@ -109,29 +108,24 @@ function parseGitHostUrl(source) {
     return {
       host,
       repo: text,
-      repoPath: pathname.replace(/\.git$/i, ""),
-      root: null,
-      defaultRef: null
+      repoPath: pathname.replace(/\.git$/i, "")
     };
   }
 
   if (host === "github.com") {
-    const [owner, repoName, marker, ref, ...rest] = segments;
+    const [owner, repoName, marker, ...treePath] = segments;
     if (marker === "tree" || marker === "blob") {
       return {
         host,
         repo: `${url.protocol}//${host}/${owner}/${repoName.replace(/\.git$/i, "")}.git`,
         repoPath: `${owner}/${repoName.replace(/\.git$/i, "")}`,
-        root: rest.length > 0 ? normalizeSelectionPath(rest.join("/"), "root") : null,
-        defaultRef: typeof ref === "string" && ref.length > 0 ? ref : null
+        treePath: decodeTreePath(treePath)
       };
     }
     return {
       host,
       repo: `${url.protocol}//${host}/${owner}/${repoName.replace(/\.git$/i, "")}.git`,
-      repoPath: `${owner}/${repoName.replace(/\.git$/i, "")}`,
-      root: null,
-      defaultRef: null
+      repoPath: `${owner}/${repoName.replace(/\.git$/i, "")}`
     };
   }
 
@@ -139,14 +133,11 @@ function parseGitHostUrl(source) {
     const treeIndex = segments.findIndex((item) => item === "-");
     if (treeIndex >= 2 && segments[treeIndex + 1] === "tree") {
       const repoSegments = segments.slice(0, treeIndex);
-      const ref = segments[treeIndex + 2] ?? null;
-      const rootSegments = segments.slice(treeIndex + 3);
       return {
         host,
         repo: `${url.protocol}//${host}/${repoSegments.join("/")}.git`,
         repoPath: repoSegments.join("/"),
-        root: rootSegments.length > 0 ? normalizeSelectionPath(rootSegments.join("/"), "root") : null,
-        defaultRef: ref
+        treePath: decodeTreePath(segments.slice(treeIndex + 2))
       };
     }
   }
@@ -154,9 +145,7 @@ function parseGitHostUrl(source) {
   return {
     host,
     repo: text,
-    repoPath: pathname.replace(/\.git$/i, ""),
-    root: null,
-    defaultRef: null
+    repoPath: pathname.replace(/\.git$/i, "")
   };
 }
 
@@ -166,13 +155,51 @@ function parseGitSource(source) {
     return {
       host: "github.com",
       repo: `https://github.com/${owner}/${repo}.git`,
-      repoPath: `${owner}/${repo}`,
-      root: null,
-      defaultRef: null
+      repoPath: `${owner}/${repo}`
     };
   }
 
   return parseGitHostUrl(source) ?? parseScpLikeGitSource(source) ?? null;
+}
+
+/** Splits `<ref>/<folder>`, the end of a pasted folder address, after `refLength` segments. */
+function splitTreePath(treePath, refLength = 1) {
+  const folder = treePath.slice(refLength);
+  return {
+    root: folder.length > 0 ? normalizeSelectionPath(folder.join("/"), "root") : null,
+    defaultRef: treePath.slice(0, refLength).join("/") || null
+  };
+}
+
+function hasUnclearRef(treePath) {
+  return treePath.length > 1 && !WHOLE_BRANCH_NAMES.has(treePath[0]) && !COMMIT_ID_PATTERN.test(treePath[0]);
+}
+
+/** Finds where the ref in a pasted folder address ends. The first segment is the ref when nothing says more. */
+async function resolveTreePath({ repo, treePath = [] }, requestedRef) {
+  if (requestedRef && `${treePath.join("/")}/`.startsWith(`${requestedRef}/`)) {
+    return splitTreePath(treePath, requestedRef.split("/").length);
+  }
+  if (!hasUnclearRef(treePath)) {
+    return splitTreePath(treePath);
+  }
+  const { isReadable, ref } = await findLeadingRef(repo, treePath);
+  const split = splitTreePath(treePath, ref ? ref.split("/").length : 1);
+  if (!isReadable) {
+    logWarn(
+      `Could not read the branches of ${repo}, so '${split.defaultRef}' is taken as the branch and '${split.root}' as the folder. ` +
+        "If the branch name has slashes, name both with --ref (--default-ref for 'upstream add') and --root."
+    );
+  }
+  return split;
+}
+
+/** What to try when `ref` does not exist and was only the first segment of a pasted folder address, else "". */
+export function suggestLongerRef(originalInput, ref) {
+  const treePath = parseGitSource(String(originalInput ?? ""))?.treePath ?? [];
+  return treePath.length > 1 && treePath[0] === ref
+    ? "If the branch name in the address has slashes, pass the branch with --ref and the folder with --root or --path."
+    : "";
 }
 
 export function inferUpstreamIdFromSourceDescriptor(descriptor) {
@@ -272,14 +299,15 @@ export async function normalizeSourceInput(source, options = {}) {
     throw new Error(`Could not normalize source '${originalInput}'.`);
   }
 
+  const { root, defaultRef } = await resolveTreePath(parsedGit, options.defaultRef);
   const descriptor = {
     provider: "git",
     type: "git",
     originalInput,
     repo: parsedGit.repo,
     repoPath: parsedGit.repoPath,
-    root: requestedRoot ?? parsedGit.root,
-    defaultRef: options.defaultRef ?? parsedGit.defaultRef ?? null,
+    root: requestedRoot ?? root,
+    defaultRef: options.defaultRef ?? defaultRef,
     displayName: parsedGit.repoPath?.split("/").filter(Boolean).at(-1) ?? originalInput,
     host: parsedGit.host
   };

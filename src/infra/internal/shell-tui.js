@@ -156,6 +156,10 @@ export function shouldHandoffShellCommand(tokens) {
   if (root === "profile" && subcommand === "remove-skill" && !normalizedTokens.includes("--yes")) {
     return true;
   }
+  if (root === "profile" && subcommand === "import-agent") {
+    // Without one of these it asks what to import.
+    return !["--all", "--dry-run", "--skills", "--commands", "--mcp"].some((option) => normalizedTokens.includes(option));
+  }
   if (
     root === "profile" &&
     subcommand === "add-mcp" &&

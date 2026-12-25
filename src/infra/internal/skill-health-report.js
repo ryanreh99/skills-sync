@@ -9,7 +9,7 @@ import { RUNTIME_INTERNAL_ROOT, detectOsName, expandTargetPath, logWarn } from "
 import { isManualOnlyMarkdown } from "./skill-invocation.js";
 import { getSkillSetting, isSkillSentToAgent } from "./skill-settings.js";
 
-const SYNC_WARNING_CODES = new Set(["missing-header", "missing-description", "long-name", "ambiguous-yaml", "long-body"]);
+export const SYNC_WARNING_CODES = new Set(["missing-header", "missing-description", "long-name", "ambiguous-yaml", "long-body"]);
 const SYNC_WARNING_LIMIT = 5;
 
 async function codexHidesDescriptions() {

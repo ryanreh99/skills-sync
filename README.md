@@ -36,6 +36,8 @@ skills-sync agents drift --dry-run                # confirm each agent matches
 
 `sync` only touches agents you have installed and names the ones it skips; `sync --agents cursor` includes one anyway.
 
+Already set up one agent by hand? `skills-sync profile import-agent claude` copies its skills, commands and MCP servers into your profile, so the others get them too.
+
 Prefer a starting point? `skills-sync init --seed` replaces the local workspace with a starter profile that imports skills from the built-in upstreams and defines a few MCP servers.
 
 ## What it syncs

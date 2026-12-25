@@ -9,7 +9,7 @@ import {
   isAssumedDefaultRef
 } from "../git-runtime.js";
 import { hashPathContent } from "../digest.js";
-import { normalizeSelectionPath } from "../source-normalization.js";
+import { normalizeSelectionPath, suggestLongerRef } from "../source-normalization.js";
 import { assertSkillSource, scanSkillDirectory } from "../skill-capabilities.js";
 
 async function walkSkills(rootPath, currentRelative = "", entries = []) {
@@ -47,7 +47,8 @@ async function resolveRevision(upstream, options = {}) {
     ? { ref: requestedRef, commit: options.revision }
     : await fetchRefAndResolveCommit(repoPath, requestedRef, {
         repo: upstream.repo,
-        fallbackToDefault: isAssumedDefaultRef(upstream, requestedRef)
+        fallbackToDefault: isAssumedDefaultRef(upstream, requestedRef),
+        missingRefHint: suggestLongerRef(upstream.originalInput, requestedRef)
       });
   await ensureCommitAvailable(repoPath, resolved.commit);
   return {

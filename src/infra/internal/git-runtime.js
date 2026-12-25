@@ -26,8 +26,8 @@ function isMissingRemoteRefError(error) {
   );
 }
 
-function createMissingRefError(ref, repo) {
-  return new Error(`Ref '${ref}' was not found in '${repo}'. It was renamed or deleted, or it never existed.`);
+function createMissingRefError(ref, repo, hint = "") {
+  return new Error(`Ref '${ref}' was not found in '${repo}'. It was renamed or deleted, or it never existed. ${hint}`.trimEnd());
 }
 
 /**
@@ -183,7 +183,7 @@ export async function fetchRefAndResolveCommit(repoPath, ref, options = {}) {
       }
     }
 
-    throw createMissingRefError(requestedRef, repo);
+    throw createMissingRefError(requestedRef, repo, options.missingRefHint);
   }
 }
 
@@ -192,7 +192,7 @@ export async function fetchRefAndResolveCommit(repoPath, ref, options = {}) {
  * It fetches one commit into a temporary repository, which accepts exactly the branches, tags and
  * commit ids that a sync does. A repository that cannot be reached is left for the sync to report.
  */
-export async function assertRefExists(repo, ref) {
+export async function assertRefExists(repo, ref, { missingRefHint = "" } = {}) {
   await ensureGitAvailable();
   const probe = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-ref-"));
   try {
@@ -200,11 +200,34 @@ export async function assertRefExists(repo, ref) {
     await runGit(["fetch", "--depth=1", "--filter=tree:0", repo, ref], { cwd: probe });
   } catch (error) {
     if (isMissingRemoteRefError(error)) {
-      throw createMissingRefError(ref, repo);
+      throw createMissingRefError(ref, repo, missingRefHint);
     }
   } finally {
     await fs.rm(probe, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
+}
+
+const leadingRefLookups = new Map();
+
+/**
+ * Finds the longest branch or tag that a path such as `feature/x/skills/foo` starts with. One command
+ * reads the same address more than once, so the repository is asked once and the answer is kept.
+ */
+export function findLeadingRef(repo, segments) {
+  const key = `${repo}\0${segments.join("/")}`;
+  if (!leadingRefLookups.has(key)) {
+    leadingRefLookups.set(key, readLeadingRef(repo, segments));
+  }
+  return leadingRefLookups.get(key);
+}
+
+async function readLeadingRef(repo, segments) {
+  const candidates = segments.map((_, index) => segments.slice(0, index + 1).join("/"));
+  // Naming the refs keeps the answer small for repositories with many thousands of them.
+  const patterns = candidates.flatMap((name) => [`refs/heads/${name}`, `refs/tags/${name}`]);
+  const output = await runGit(["ls-remote", repo, ...patterns], { allowFailure: true });
+  const found = new Set((output ?? "").split(/\r?\n/).map((line) => line.split("\t")[1]?.replace(/^refs\/(?:heads|tags)\//, "")));
+  return { isReadable: output !== null, ref: candidates.findLast((name) => found.has(name)) ?? null };
 }
 
 export async function ensureCommitAvailable(repoPath, commit) {
