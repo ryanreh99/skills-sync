@@ -134,7 +134,7 @@ async function deriveExpectedFiles(runtimeRoot, integration, surface, actualFile
 }
 
 /** Files under the live runtime's agent folders that the last build did not write. */
-export async function findAgentEdits(runtimeRoot) {
+async function findAgentEdits(runtimeRoot) {
   const manifest = await fs.readJson(path.join(runtimeRoot, MANIFEST_RELATIVE_PATH)).catch(() => null);
   const edits = [];
   const collect = (agent, surface, surfaceRoot, actual, expected) => {

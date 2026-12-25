@@ -42,14 +42,12 @@ function resolveSkillsSyncHome() {
   return path.join(runtimeHomeDir(), ".skills-sync");
 }
 
-export const PACKAGE_ROOT = path.resolve(__dirname, "..", "..");
+const PACKAGE_ROOT = path.resolve(__dirname, "..", "..");
 export const ASSETS_ROOT = path.join(PACKAGE_ROOT, "assets");
 export const SKILLS_SYNC_HOME = resolveSkillsSyncHome();
 export const RUNTIME_INTERNAL_ROOT = path.join(SKILLS_SYNC_HOME, "internal");
 export const LOCAL_OVERRIDES_ROOT = path.join(SKILLS_SYNC_HOME, "workspace");
 export const MANAGED_BY = "skills-sync";
-export const TOOL_NAMES = ["codex", "claude", "cursor", "copilot", "gemini"];
-export const SKILLS_TOOL_NAMES = ["codex", "claude", "cursor", "copilot", "gemini"];
 export const CACHE_ROOT = path.join(SKILLS_SYNC_HOME, "upstreams_cache");
 export const MCP_MANAGED_PREFIX = "skills-sync__";
 export const CODEX_MCP_BLOCK_START = "# skills-sync managed mcp start";
@@ -122,10 +120,6 @@ export function detectOsName() {
   throw new Error("Unsupported host OS. Expected Windows, macOS, or Linux.");
 }
 
-export function toAbsolutePath(inputPath, basePath = SKILLS_SYNC_HOME) {
-  return path.isAbsolute(inputPath) ? path.resolve(inputPath) : path.resolve(basePath, inputPath);
-}
-
 export function expandTargetPath(rawPath, osName) {
   let expanded = rawPath;
   const homePath = process.env.HOME || os.homedir();
@@ -150,7 +144,7 @@ export function expandTargetPath(rawPath, osName) {
   return path.resolve(expanded);
 }
 
-export function normalizeRepoPath(rawPath, label) {
+function normalizeRepoPath(rawPath, label) {
   if (typeof rawPath !== "string" || rawPath.trim().length === 0) {
     throw new Error(`Invalid repository path for ${label}.`);
   }
@@ -172,7 +166,7 @@ export function normalizeDestPrefix(rawPrefix, fallbackPrefix, label) {
   return normalizeRepoPath(base, `${label}.destPrefix`);
 }
 
-export function extractFirstMarkdownHeading(lines) {
+function extractFirstMarkdownHeading(lines) {
   for (const rawLine of lines) {
     const trimmed = rawLine.trim();
     const match = trimmed.match(/^#{1,6}\s+(.+)$/);
@@ -405,21 +399,6 @@ export async function createDirectoryBinding(sourcePath, targetPath, osName) {
   }
   await fs.symlink(sourcePath, targetPath, "dir");
   return "symlink";
-}
-
-export async function createFileBinding(sourcePath, targetPath, osName) {
-  await fs.ensureDir(path.dirname(targetPath));
-  if (osName === "windows") {
-    try {
-      await fs.link(sourcePath, targetPath);
-      return { method: "hardlink", hash: await fileSha256(sourcePath) };
-    } catch {
-      await fs.copyFile(sourcePath, targetPath);
-      return { method: "copy", hash: await fileSha256(targetPath) };
-    }
-  }
-  await fs.symlink(sourcePath, targetPath, "file");
-  return { method: "symlink", hash: null };
 }
 
 export function collisionKey(relativePath) {

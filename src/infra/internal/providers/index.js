@@ -13,7 +13,3 @@ export function getProvider(providerId) {
   }
   return provider;
 }
-
-export function listProviderIds() {
-  return [...PROVIDERS.keys()].sort((left, right) => left.localeCompare(right));
-}

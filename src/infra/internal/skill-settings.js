@@ -5,9 +5,9 @@ import { SCHEMAS, assertJsonFileMatchesSchema, assertObjectMatchesSchema, logInf
 // How a profile uses its skills: on or off, which agents get them, and whether an agent may start them
 // on its own. Kept in the pack's skills.json, apart from the skills, so imported skills stay untouched.
 
-export const INVOCATION_MODES = Object.freeze(["manual", "auto"]);
+const INVOCATION_MODES = Object.freeze(["manual", "auto"]);
 
-export function getSkillSettingsPath(packRoot) {
+function getSkillSettingsPath(packRoot) {
   return path.join(packRoot, "skills.json");
 }
 
@@ -50,7 +50,7 @@ export function getSkillSetting(settings, skillName) {
 }
 
 /** An entry without `targets` reaches every agent. The same rule serves skills, MCP servers and hooks. */
-export function reachesAgent(entry, agentId) {
+function reachesAgent(entry, agentId) {
   const targets = Array.isArray(entry?.targets) ? entry.targets : [];
   return entry?.enabled !== false && (targets.length === 0 || targets.includes(agentId));
 }

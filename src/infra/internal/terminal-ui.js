@@ -24,7 +24,7 @@ function readForceColor() {
   return true;
 }
 
-export function supportsColor(stream = process.stdout) {
+function supportsColor(stream = process.stdout) {
   if (process.env.NO_COLOR !== undefined) {
     return false;
   }
@@ -73,7 +73,7 @@ function normalizeTableCell(cell) {
   };
 }
 
-export function brand(text, stream = process.stdout) {
+function brand(text, stream = process.stdout) {
   return paint(text, ANSI.boldCyan, stream);
 }
 
@@ -131,15 +131,11 @@ export function stripAnsi(text) {
   return output;
 }
 
-export function visibleLength(text) {
+function visibleLength(text) {
   return stripAnsi(text).length;
 }
 
-export function padEndVisible(text, width) {
-  return alignVisible(text, width, "left");
-}
-
-export function toneText(text, tone = "muted", stream = process.stdout) {
+function toneText(text, tone = "muted", stream = process.stdout) {
   switch (tone) {
     case "brand":
       return brand(text, stream);
@@ -267,28 +263,4 @@ export function styleHelpOutput(rawHelpText, stream = process.stdout) {
     .replace(/^Usage:/gm, heading("Usage:", stream))
     .replace(/^Options:/gm, heading("Options:", stream))
     .replace(/^Commands:/gm, heading("Commands:", stream));
-}
-
-export function highlightMatch(rawText, query, stream = process.stdout) {
-  const text = String(rawText);
-  const normalizedQuery = String(query || "").trim();
-  if (!supportsColor(stream) || normalizedQuery.length === 0) {
-    return text;
-  }
-  const lowerText = text.toLowerCase();
-  const lowerQuery = normalizedQuery.toLowerCase();
-  const index = lowerText.indexOf(lowerQuery);
-  if (index < 0) {
-    return text;
-  }
-  const before = text.slice(0, index);
-  const match = text.slice(index, index + normalizedQuery.length);
-  const after = text.slice(index + normalizedQuery.length);
-  return `${before}${accent(match, stream)}${after}`;
-}
-
-export function formatPrompt({ profile } = {}, stream = process.stdout) {
-  const profilePart = profile ? `(${profile})` : "";
-  const label = profilePart ? `skills-sync${profilePart}` : "skills-sync";
-  return `${brand(label, stream)}${muted(" >", stream)} `;
 }

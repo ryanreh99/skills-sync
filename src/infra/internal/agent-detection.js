@@ -99,7 +99,7 @@ async function findAgentWrittenFile(directory, depth, budget) {
 /**
  * @returns {Promise<{ installed: boolean, reason: string, homeDir: string | null }>}
  */
-export async function detectAgentInstall({ homeDirRaw, osName, managed = false }) {
+async function detectAgentInstall({ homeDirRaw, osName, managed = false }) {
   if (managed) {
     return { installed: true, reason: "already managed by skills-sync", homeDir: null };
   }

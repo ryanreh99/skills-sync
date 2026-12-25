@@ -15,15 +15,15 @@ import { parseSimpleFrontmatter } from "./core.js";
  * It never writes, and findings carry memory names and match locations, never memory bodies.
  */
 
-export const CLAUDE_MEMORY_INDEX_MAX_LINES = 200;
-export const CLAUDE_MIRROR_NOTE_PREFIX = "claude-mirror--";
+const CLAUDE_MEMORY_INDEX_MAX_LINES = 200;
+const CLAUDE_MIRROR_NOTE_PREFIX = "claude-mirror--";
 const MIRROR_RETRACTED_MARKER = "RETRACTED:";
 const SHARED_MEMORY_PROJECT = "shared";
 // Files the mirror script copies from Codex into Claude memory; it never mirrors them back.
 const CODEX_MIRROR_FILE_PREFIX = "codex-mirror--";
 const CODEX_STORE_NAMES = ["memories", "memories_v2"];
-export const CLAUDE_MEMORY_INDEX_MAX_BYTES = 25 * 1024;
-export const RULE_MEMORY_TYPES = Object.freeze(new Set(["feedback", "project"]));
+const CLAUDE_MEMORY_INDEX_MAX_BYTES = 25 * 1024;
+const RULE_MEMORY_TYPES = Object.freeze(new Set(["feedback", "project"]));
 const PRESENT_THRESHOLD = 0.5;
 const PARTIAL_THRESHOLD = 0.35;
 const TRANSCRIPT_HEAD_BYTES = 64 * 1024;
@@ -61,7 +61,7 @@ export function encodeClaudeProjectKey(projectPath) {
   return String(projectPath ?? "").replace(/[^A-Za-z0-9]/g, "-");
 }
 
-export function tokenize(text) {
+function tokenize(text) {
   const tokens = String(text ?? "")
     .toLowerCase()
     .replace(/[`*_>#[\]()"']/g, " ")
@@ -82,7 +82,7 @@ function stem(token) {
 }
 
 /** Split a Markdown file into paragraph / list-item blocks with their 1-based start lines. */
-export function splitIntoBlocks(content) {
+function splitIntoBlocks(content) {
   const lines = String(content ?? "").split(/\r?\n/);
   const blocks = [];
   let current = null;
@@ -115,7 +115,7 @@ export function splitIntoBlocks(content) {
  * @param {string[]} memoryTokens
  * @param {{ filePath: string, blocks: { line: number, text: string }[] }[]} owners
  */
-export function scoreRuleCoverage(memoryTokens, owners) {
+function scoreRuleCoverage(memoryTokens, owners) {
   if (memoryTokens.length === 0) {
     return { status: "unknown", score: 0, location: null };
   }
@@ -161,7 +161,7 @@ async function readHead(filePath, maxBytes) {
 }
 
 /** Recover a project's real path from the `cwd` recorded in its session transcripts. */
-export async function resolveClaudeProjectPath(projectDir) {
+async function resolveClaudeProjectPath(projectDir) {
   const key = path.basename(projectDir);
   let entries = [];
   try {
@@ -220,7 +220,7 @@ function parseMemoryIndexLinks(indexContent) {
 }
 
 /** Absolute paths written in a memory (Windows drive paths and `~/` paths), minus placeholders. */
-export function extractReferencedPaths(body) {
+function extractReferencedPaths(body) {
   const found = new Set();
   const patterns = [/`([A-Za-z]:[\\/][^`]+)`/g, /`(~[\\/][^`]+)`/g, /(?<![\w`])([A-Za-z]:\\[^\s`'",;)]+)/g];
   for (const pattern of patterns) {
@@ -293,7 +293,7 @@ async function mirrorStatusFor(mirror, noteName, body) {
 }
 
 /** Files a global instructions file imports with `@path` lines, excluding Codex memory summaries. */
-export function parseInstructionImports(content, instructionsPath, homeDir = os.homedir()) {
+function parseInstructionImports(content, instructionsPath, homeDir = os.homedir()) {
   const imports = [];
   for (const line of String(content ?? "").split(/\r?\n/)) {
     const match = line.trim().match(/^@(\S+)$/);
@@ -357,7 +357,7 @@ export async function detectCodexMemoryStore(codexHome) {
 }
 
 /** Which Codex memory summaries a global instructions file imports or names. */
-export function findCodexSummaryReferences(instructionsContent) {
+function findCodexSummaryReferences(instructionsContent) {
   const stores = new Set();
   for (const match of String(instructionsContent ?? "").matchAll(/\.codex[\\/](memories(?:_v2)?)[\\/]memory_summary\.md/g)) {
     stores.add(match[1]);

@@ -132,7 +132,7 @@ export function getLockKey(upstreamId, ref) {
   return `${upstreamId}::${ref}`;
 }
 
-export function sortPins(lockDocument) {
+function sortPins(lockDocument) {
   lockDocument.pins = Array.isArray(lockDocument.pins) ? lockDocument.pins : [];
   lockDocument.pins.sort((left, right) => {
     const leftKey = `${left.upstream}::${left.ref}`;
@@ -216,7 +216,7 @@ export async function saveLockfile(lockState) {
   await saveImportLock(lockState);
 }
 
-export function dedupeReferences(references) {
+function dedupeReferences(references) {
   const map = new Map();
   for (const reference of references) {
     map.set(getLockKey(reference.upstreamId, reference.ref), reference);
@@ -544,30 +544,6 @@ async function discoverMcpServersFromRoot(rootPath) {
     servers,
     warnings
   };
-}
-
-export async function discoverUpstreamSkills(repoPath, commit, { verbose = false, upstream = null } = {}) {
-  if (!upstream) {
-    throw new Error("discoverUpstreamSkills now requires upstream metadata.");
-  }
-  const skills = await discoverSkillsForUpstream(upstream, { commit });
-  if (!verbose) {
-    return skills.skills.map((skill) => ({
-      path: skill.path,
-      basename: skill.basename,
-      capabilities: skill.capabilities
-    }));
-  }
-  return skills.skills;
-}
-
-export async function discoverUpstreamMcpServers(repoPath, commit, { upstream = null } = {}) {
-  if (!upstream) {
-    throw new Error("discoverUpstreamMcpServers now requires upstream metadata.");
-  }
-  const provider = getProvider(upstream.provider);
-  const result = await provider.discover(upstream, { revision: commit });
-  return discoverMcpServersFromRoot(result.rootPath);
 }
 
 function formatUpstreamForOutput(upstream) {

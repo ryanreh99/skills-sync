@@ -12,7 +12,6 @@ import {
   loadAgentIntegrations,
   resolveAgentRuntimePath
 } from "../../src/infra/internal/agent-integrations.js";
-import { createEmptyImportLock } from "../../src/infra/internal/import-lock.js";
 import { normalizeMcpManifest } from "../../src/infra/internal/config.js";
 import { createSourceIdentity, normalizeSourceInput, inferUpstreamIdFromSourceDescriptor } from "../../src/infra/internal/source-normalization.js";
 import { buildCommandProjection } from "../../src/infra/internal/commands.js";
@@ -23,7 +22,7 @@ import {
   swapStagedDirectory
 } from "../../src/infra/internal/runtime-swap.js";
 import { applyManagedHookConfigForAgent, buildHookProjection, removeManagedHookConfig } from "../../src/infra/internal/hook-config.js";
-import { detectAgentInstall } from "../../src/infra/internal/agent-detection.js";
+import { detectInstalledAgents } from "../../src/infra/internal/agent-detection.js";
 import {
   mergeCommandsDocuments,
   mergeHooksDocuments,
@@ -34,7 +33,7 @@ import { scanSkillDirectory } from "../../src/infra/internal/skill-capabilities.
 import { summarizeSkillFeatureSupport } from "../../src/infra/internal/agent-registry.js";
 import { movePathWithFallback } from "../../src/infra/internal/init.js";
 import { planAgentMcpServers, renderRuntimeMcpConfig } from "../../src/infra/internal/mcp-config.js";
-import { assessAgentMcpSupport, summarizeRequiredMcpSupport } from "../../src/infra/internal/mcp-support.js";
+import { assertAgentSupportsMcp } from "../../src/infra/internal/mcp-support.js";
 import {
   advanceGuidedFlowSession,
   buildShellTranscriptLineMap,
@@ -60,13 +59,13 @@ import { hashPathContent } from "../../src/infra/internal/digest.js";
 import { fetchRefAndResolveCommit, getCommitObjectType } from "../../src/infra/internal/git-runtime.js";
 import { planBundledSkillProjection, projectSkillsForAgent } from "../../src/infra/internal/skill-projection.js";
 import { createDoctorReport } from "../../src/domain/doctor/report.js";
-import { renderDetectText } from "../../src/presentation/presenters/detect-presenter.js";
+import { presentDetectResult } from "../../src/presentation/presenters/detect-presenter.js";
 import { presentDoctorReport } from "../../src/presentation/presenters/doctor-presenter.js";
 import { redactPathDetails } from "../../src/shared/text.js";
 import { maskMcpServerSecrets } from "../../src/shared/mask-mcp-server.js";
 import { closestMatch } from "../../src/shared/suggestions.js";
 import { checkSkill } from "../../src/domain/doctor/skill-health.js";
-import { isManualOnlyMarkdown, setCodexInvocation, setMarkdownInvocation } from "../../src/infra/internal/skill-invocation.js";
+import { applySkillInvocation, isManualOnlyMarkdown } from "../../src/infra/internal/skill-invocation.js";
 import { mergeSkillSettings, resolveSkillName, selectMcpServersForAgent } from "../../src/infra/internal/skill-settings.js";
 
 test("normalizeSourceInput handles GitHub shorthand", async () => {
@@ -204,13 +203,6 @@ test("summarizeSkillFeatureSupport only flags unsupported optional features as a
   assert.deepEqual(summary.unsupported, [
     { feature: "scripts", supported: false }
   ]);
-});
-
-test("createEmptyImportLock returns the current v3 lockfile shape", () => {
-  const lock = createEmptyImportLock();
-  assert.equal(lock.schemaVersion, 3);
-  assert.deepEqual(lock.pins, []);
-  assert.deepEqual(lock.imports, []);
 });
 
 test("loadImportLock initializes the canonical v3 lockfile when none exists", async () => {
@@ -530,74 +522,37 @@ test("the integration files state which MCP features each agent supports", async
 const buildToolJsonMcpServers = (canonicalMcp, tool) =>
   Object.fromEntries(planAgentMcpServers(canonicalMcp, { id: tool }).entries.map(({ managedName, entry }) => [managedName, entry]));
 
-test("summarizeRequiredMcpSupport derives runtime MCP requirements from canonical servers and config kind", () => {
-  const requirements = summarizeRequiredMcpSupport(
-    {
-      mcpServers: {
-        filesystem: {
-          command: "npx",
-          args: ["-y", "@modelcontextprotocol/server-filesystem"],
-          env: {
-            ROOT: "$HOME"
-          }
-        },
-        notion: {
-          url: "https://mcp.notion.com/mcp"
-        },
-        events: {
-          url: "https://example.com/sse",
-          transport: "sse"
-        }
-      }
-    },
-    {
-      configKind: "toml-managed-block"
+test("assertAgentSupportsMcp names every feature that a profile's servers need and the agent lacks", async () => {
+  const canonicalMcp = {
+    mcpServers: {
+      filesystem: { command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem"], env: { ROOT: "$HOME" } },
+      notion: { url: "https://mcp.notion.com/mcp", headers: { Authorization: "Bearer ${NOTION_TOKEN}", "X-Fixed": "1" } },
+      events: { url: "https://example.com/sse", transport: "sse" }
     }
-  );
+  };
+  const { support } = (await getAgentIntegrationsById()).get("claude");
+  const nothing = Object.fromEntries(Object.keys(support.mcp).map((group) => [group, {}]));
 
-  assert.equal(requirements.capabilities.tools, true);
-  assert.equal(requirements.transports.stdio, true);
-  assert.equal(requirements.transports.streamableHttp, true);
-  assert.equal(requirements.transports.sse, true);
-  assert.equal(requirements.config.command, true);
-  assert.equal(requirements.config.args, true);
-  assert.equal(requirements.config.env, true);
-  assert.equal(requirements.config.url, true);
-  assert.equal(requirements.config.managedBlock, true);
-  assert.equal(requirements.config.mergeStrategy, "managed-block");
-});
-
-test("assessAgentMcpSupport reports unsupported requirement groups from the normalized support matrix", async () => {
-  const byId = await getAgentIntegrationsById();
-  const assessment = assessAgentMcpSupport(byId.get("copilot"), {
-    requirements: {
-      auth: {
-        oauth: true
-      },
-      capabilities: {
-        resources: true
-      },
-      advanced: {
-        roots: true
-      },
-      config: {
-        cwd: true,
-        managedBlock: true,
-        mergeStrategy: "managed-block"
-      }
+  assert.doesNotThrow(() => assertAgentSupportsMcp({ id: "claude", support }, { canonicalMcp, configKind: "claude-json-type" }));
+  assert.throws(
+    () => assertAgentSupportsMcp({ id: "none", support: { mcp: nothing } }, { canonicalMcp, configKind: "toml-managed-block" }),
+    (error) => {
+      assert.deepEqual(error.message.match(/support\.mcp\.[\w.=-]*\w/g), [
+        "support.mcp.auth.envHeaders",
+        "support.mcp.auth.staticHeaders",
+        "support.mcp.capabilities.tools",
+        "support.mcp.config.args",
+        "support.mcp.config.command",
+        "support.mcp.config.env",
+        "support.mcp.config.managedBlock",
+        "support.mcp.config.url",
+        "support.mcp.transports.sse",
+        "support.mcp.transports.stdio",
+        "support.mcp.transports.streamableHttp",
+        "support.mcp.config.mergeStrategy=managed-block"
+      ]);
+      return true;
     }
-  });
-
-  assert.deepEqual(
-    assessment.issues.map((issue) => issue.message),
-    [
-      "support.mcp.auth.oauth",
-      "support.mcp.capabilities.resources",
-      "support.mcp.advanced.roots",
-      "support.mcp.config.cwd",
-      "support.mcp.config.managedBlock",
-      "support.mcp.config.mergeStrategy=managed-block"
-    ]
   );
 });
 
@@ -1252,8 +1207,9 @@ test("redactPathDetails hides concrete filesystem paths", () => {
   assert.equal(redacted.includes("<path>"), true);
 });
 
-test("renderDetectText formats use-case-shaped agent results", () => {
-  const text = renderDetectText({
+test("presentDetectResult formats use-case-shaped agent results", () => {
+  const chunks = [];
+  const result = {
     os: "windows",
     tools: [
       {
@@ -1266,7 +1222,9 @@ test("renderDetectText formats use-case-shaped agent results", () => {
         parseErrors: [{ kind: "json-parse", message: "invalid <file>" }]
       }
     ]
-  });
+  };
+  presentDetectResult(result, { stream: { write: (chunk) => chunks.push(chunk) } });
+  const text = chunks.join("");
 
   assert.equal(text.includes("Detected Agents"), true);
   assert.equal(text.includes("Parse Issues"), true);
@@ -1895,7 +1853,17 @@ test("only approximate hook event mappings are reported as lossy", () => {
   }
 });
 
-test("detectAgentInstall ignores what skills-sync leaves behind and finds agent-written files", async () => {
+async function detectAgentInstall({ homeDirRaw, osName, managed = false }) {
+  const detected = await detectInstalledAgents({
+    integrations: [{ id: "fixture" }],
+    targets: { fixture: { homeDir: homeDirRaw } },
+    osName,
+    stateBindings: managed ? [{ tool: "fixture" }] : []
+  });
+  return detected.get("fixture");
+}
+
+test("detectInstalledAgents ignores what skills-sync leaves behind and finds agent-written files", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-detect-unit-"));
   try {
     const osName = process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : "linux";
@@ -2107,20 +2075,44 @@ test("checkSkill finds headers that agents reject or misread", () => {
   assert.deepEqual(codes(long, { agents: ["codex"] }), [], "the limit is Claude Code's alone.");
 });
 
-test("skill invocation is written the way each agent reads it", () => {
+test("skill invocation is written the way each agent reads it", async () => {
   const manual = "---\nname: x\ndisable-model-invocation: true\n---\nBody\n";
   assert.equal(isManualOnlyMarkdown(manual), true);
   assert.equal(isManualOnlyMarkdown("---\nmetadata:\n  disable-model-invocation: true\n---\n"), false, "a nested key is not the setting.");
   assert.equal(isManualOnlyMarkdown("Body\ndisable-model-invocation: true\n"), false);
-  assert.equal(setMarkdownInvocation(manual, "auto"), "---\nname: x\n---\nBody\n");
-  assert.equal(setMarkdownInvocation("---\r\nname: x\r\n---\r\nBody", "manual"), "---\r\nname: x\r\ndisable-model-invocation: true\r\n---\r\nBody");
 
-  assert.equal(setCodexInvocation("", "manual"), "policy:\n  allow_implicit_invocation: false\n");
-  assert.equal(setCodexInvocation("policy:\n    products: [a]\n", "manual"), "policy:\n    allow_implicit_invocation: false\n    products: [a]\n");
-  assert.equal(setCodexInvocation("policy: { products: [a] }\n", "manual"), "policy: { allow_implicit_invocation: false, products: [a] }\n");
-  const explicit = "policy:\n  allow_implicit_invocation: true\n";
-  assert.equal(setCodexInvocation(explicit, "manual"), explicit, "the author's explicit choice stays.");
-  assert.equal(setCodexInvocation(explicit, "manual", { override: true }), "policy:\n  allow_implicit_invocation: false\n");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-invocation-"));
+  const apply = async ({ markdown, policy = null, ...options }) => {
+    await fs.rm(path.join(root, "agents"), { recursive: true, force: true });
+    await fs.writeFile(path.join(root, "SKILL.md"), markdown, "utf8");
+    if (policy !== null) {
+      await fsExtra.outputFile(path.join(root, "agents", "openai.yaml"), policy, "utf8");
+    }
+    await applySkillInvocation(root, options);
+    const policyPath = path.join(root, "agents", "openai.yaml");
+    return {
+      markdown: await fs.readFile(path.join(root, "SKILL.md"), "utf8"),
+      policy: (await fsExtra.pathExists(policyPath)) ? await fs.readFile(policyPath, "utf8") : null
+    };
+  };
+  try {
+    const inMarkdown = async (markdown, invocation) => (await apply({ markdown, manualOnly: "frontmatter", invocation })).markdown;
+    assert.equal(await inMarkdown(manual, "auto"), "---\nname: x\n---\nBody\n");
+    assert.equal(
+      await inMarkdown("---\r\nname: x\r\n---\r\nBody", "manual"),
+      "---\r\nname: x\r\ndisable-model-invocation: true\r\n---\r\nBody"
+    );
+
+    const inPolicy = async (policy, invocation = null) => (await apply({ markdown: manual, policy, manualOnly: "openai-yaml", invocation })).policy;
+    assert.equal(await inPolicy(null), "policy:\n  allow_implicit_invocation: false\n");
+    assert.equal(await inPolicy("policy:\n    products: [a]\n"), "policy:\n    allow_implicit_invocation: false\n    products: [a]\n");
+    assert.equal(await inPolicy("policy: { products: [a] }\n"), "policy: { allow_implicit_invocation: false, products: [a] }\n");
+    const explicit = "policy:\n  allow_implicit_invocation: true\n";
+    assert.equal(await inPolicy(explicit), explicit, "the author's explicit choice stays.");
+    assert.equal(await inPolicy(explicit, "manual"), "policy:\n  allow_implicit_invocation: false\n");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });
 
 test("skill settings merge by skill and select servers per agent", () => {

@@ -1,5 +1,5 @@
 import fs from "fs-extra";
-import { fileSha256, readJsonFile, sha256Text, stableJsonStringify, writeJsonFile } from "./core.js";
+import { readJsonFile, sha256Text, stableJsonStringify, writeJsonFile } from "./core.js";
 import { HOOK_FAILURE_MODES } from "./profile-entities.js";
 import { cloneStructured, normalizeOptionalText } from "../../shared/text.js";
 
@@ -83,12 +83,12 @@ const AGENT_HOOK_EVENTS = Object.freeze({
 });
 
 // A hook with `targets` reaches only the listed agents. Leaving it out reaches every agent.
-export function isHookTargetedAtAgent(hook, agentId) {
+function isHookTargetedAtAgent(hook, agentId) {
   const targets = Array.isArray(hook?.targets) ? hook.targets : [];
   return targets.length === 0 || targets.includes(agentId);
 }
 
-export function getEnabledHooksForAgent(hooksDocument, agentId = null) {
+function getEnabledHooksForAgent(hooksDocument, agentId = null) {
   return (Array.isArray(hooksDocument?.hooks) ? hooksDocument.hooks : [])
     .filter((hook) => hook?.enabled !== false)
     .filter((hook) => agentId === null || isHookTargetedAtAgent(hook, agentId))
@@ -791,11 +791,4 @@ export async function validateManagedHookBindingTargetForAgent({
   } catch (error) {
     return `Failed to validate managed hooks target '${targetPath}': ${error.message}`;
   }
-}
-
-export async function fileHashIfExists(targetPath) {
-  if (!(await fs.pathExists(targetPath))) {
-    return null;
-  }
-  return fileSha256(targetPath);
 }

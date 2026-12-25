@@ -9,11 +9,7 @@ import { INSTRUCTIONS_DIR_NAME, INSTRUCTIONS_FILE_NAME, describeContent, readMar
 export { resolveEffectiveInstructions } from "./instruction-files.js";
 
 export const INSTRUCTIONS_BINDING_KIND = "instructions-file";
-export const INSTRUCTIONS_BACKUP_MARKER = ".skills-sync-backup-";
-
-export function getPackInstructionsPath(packRoot) {
-  return path.join(packRoot, INSTRUCTIONS_DIR_NAME, INSTRUCTIONS_FILE_NAME);
-}
+const INSTRUCTIONS_BACKUP_MARKER = ".skills-sync-backup-";
 
 export function getBundleInstructionsPath(runtimeInternalRoot) {
   return path.join(runtimeInternalRoot, "common", INSTRUCTIONS_DIR_NAME, INSTRUCTIONS_FILE_NAME);

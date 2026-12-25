@@ -12,7 +12,7 @@ export const SKILL_LIMITS = Object.freeze({
   claudeListingShare: 0.01
 });
 
-export function estimateTokens(text) {
+function estimateTokens(text) {
   return Math.ceil(Buffer.byteLength(String(text ?? ""), "utf8") / BYTES_PER_TOKEN);
 }
 

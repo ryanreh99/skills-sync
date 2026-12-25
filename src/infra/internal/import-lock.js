@@ -135,7 +135,7 @@ function normalizeLockDocument(document) {
   };
 }
 
-export function createEmptyImportLock() {
+function createEmptyImportLock() {
   return normalizeLockDocument({
     schemaVersion: 3,
     pins: [],
@@ -152,7 +152,7 @@ function stableKey(entry) {
   ].join("::");
 }
 
-export function sortImportLock(lockDocument) {
+function sortImportLock(lockDocument) {
   lockDocument.imports = (Array.isArray(lockDocument.imports) ? lockDocument.imports : []).sort((left, right) =>
     stableKey(left).localeCompare(stableKey(right))
   );
@@ -196,7 +196,7 @@ export async function saveImportLock(lockState) {
   lockState.changed = false;
 }
 
-export function findImportRecord(lockDocument, { profile, upstream, selectionPath, destRelative }) {
+function findImportRecord(lockDocument, { profile, upstream, selectionPath, destRelative }) {
   return lockDocument.imports.find(
     (entry) =>
       entry.profile === profile &&

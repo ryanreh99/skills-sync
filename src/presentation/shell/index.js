@@ -2,7 +2,7 @@ import { readDefaultProfile } from "../../infra/internal/config.js";
 import { UsageError } from "../../shared/errors.js";
 import { cmdShellTui, supportsShellTui } from "./shell-tui.js";
 
-export const SHELL_TUI_REQUIREMENTS_MESSAGE =
+const SHELL_TUI_REQUIREMENTS_MESSAGE =
   "Interactive shell requires a TTY terminal of at least 80x18. Use normal CLI commands in non-interactive mode.";
 
 export { getCompletionSuggestions } from "./completion.js";

@@ -18,7 +18,3 @@ export function getRuntimeBundlePath(...segments) {
 export async function runtimePathExists(...segments) {
   return fs.pathExists(getRuntimeBundlePath(...segments));
 }
-
-export async function readRuntimeJson(...segments) {
-  return fs.readJson(getRuntimeBundlePath(...segments));
-}

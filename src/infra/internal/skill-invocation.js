@@ -15,7 +15,7 @@ export function isManualOnlyMarkdown(markdown) {
   return /^["']?true["']?(?:\s+#.*)?$/i.test(value);
 }
 
-export function setMarkdownInvocation(markdown, invocation) {
+function setMarkdownInvocation(markdown, invocation) {
   const text = String(markdown ?? "");
   const match = text.match(FRONTMATTER_PATTERN);
   if (!match) {
@@ -31,7 +31,7 @@ export function setMarkdownInvocation(markdown, invocation) {
 }
 
 /** Sets the policy in agents/openai.yaml by line, because the rest of the file belongs to the skill's author. */
-export function setCodexInvocation(yaml, invocation, { override = false } = {}) {
+function setCodexInvocation(yaml, invocation, { override = false } = {}) {
   const text = String(yaml ?? "").replace(/\s+$/, "");
   const allowed = invocation === "manual" ? "false" : "true";
   if (CODEX_POLICY_LINE.test(text)) {

@@ -10,11 +10,11 @@ import {
   warning
 } from "../../infra/internal/terminal-ui.js";
 
-export function renderDetectJson(result) {
+function renderDetectJson(result) {
   return `${JSON.stringify(result, null, 2)}\n`;
 }
 
-export function renderDetectText(result, stream = process.stdout) {
+function renderDetectText(result, stream = process.stdout) {
   const lines = [
     "",
     renderSection("Detected Agents", { stream }),
