@@ -1,7 +1,9 @@
 // Commands that create the workspace and carry a profile to the agents and back.
-import { cmdUnlink } from "../../../infra/internal/bindings.js";
-import { cmdInit } from "../../../infra/internal/init.js";
-import { cmdApplyWithOptionalBuild, cmdBuild, cmdSync } from "../shared-actions.js";
+import { lazyFunctions } from "../lazy.js";
+
+const { cmdUnlink } = lazyFunctions(() => import("../../../infra/internal/bindings.js"));
+const { cmdInit } = lazyFunctions(() => import("../../../infra/internal/init.js"));
+const { cmdApplyWithOptionalBuild, cmdBuild, cmdSync } = lazyFunctions(() => import("../shared-actions.js"));
 
 export function addSetupCommands(program) {
   program

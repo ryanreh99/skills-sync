@@ -1,6 +1,10 @@
 // `workspace`: carries the whole workspace to another machine in one manifest file.
-import { cmdWorkspaceDiff, cmdWorkspaceExport, cmdWorkspaceImport, cmdWorkspaceSync } from "../../../infra/internal/workspace-manifest.js";
+import { lazyFunctions } from "../lazy.js";
 import { parseFormatOption } from "../options.js";
+
+const { cmdWorkspaceDiff, cmdWorkspaceExport, cmdWorkspaceImport, cmdWorkspaceSync } = lazyFunctions(
+  () => import("../../../infra/internal/workspace-manifest.js")
+);
 
 export function addWorkspaceCommands(program) {
   const workspaceCommand = program.command("workspace").description("Manage full workspace manifests.");

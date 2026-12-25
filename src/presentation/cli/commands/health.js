@@ -1,8 +1,10 @@
 // Commands that check the installation and change nothing.
-import { readDefaultProfile } from "../../../infra/internal/config.js";
-import { cmdDetect } from "../detect-command.js";
-import { cmdDoctor, cmdDoctorMemory, cmdDoctorSkills } from "../doctor-command.js";
+import { lazyFunctions } from "../lazy.js";
 import { parseFormatOption } from "../options.js";
+
+const { readDefaultProfile } = lazyFunctions(() => import("../../../infra/internal/config.js"));
+const { cmdDetect } = lazyFunctions(() => import("../detect-command.js"));
+const { cmdDoctor, cmdDoctorMemory, cmdDoctorSkills } = lazyFunctions(() => import("../doctor-command.js"));
 
 export function addHealthCommands(program) {
   program

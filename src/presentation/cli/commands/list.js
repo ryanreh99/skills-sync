@@ -1,16 +1,18 @@
 // `list`: what the profiles, the upstreams and the agents hold.
-import { cmdListAgents } from "../../../infra/internal/agents.js";
-import { cmdListProfiles } from "../../../infra/internal/config.js";
-import {
+import { lazyFunctions } from "../lazy.js";
+import { parseDetailOption, parseFormatOption } from "../options.js";
+
+const { cmdListAgents } = lazyFunctions(() => import("../../../infra/internal/agents.js"));
+const { cmdListProfiles } = lazyFunctions(() => import("../../../infra/internal/config.js"));
+const {
   cmdListCommands,
   cmdListEverything,
   cmdListHooks,
   cmdListInstructions,
   cmdListLocalSkills,
   cmdListMcps
-} from "../../../infra/internal/inventory.js";
-import { cmdListUpstreamContent, cmdListUpstreams } from "../../../infra/internal/upstreams.js";
-import { parseDetailOption, parseFormatOption } from "../options.js";
+} = lazyFunctions(() => import("../../../infra/internal/inventory.js"));
+const { cmdListUpstreamContent, cmdListUpstreams } = lazyFunctions(() => import("../../../infra/internal/upstreams.js"));
 
 export function addListCommands(program) {
   const listCommand = program.command("list").description("List available resources.");

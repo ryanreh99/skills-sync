@@ -1,9 +1,11 @@
 // Finds the profile, ids and settings a command needs: from its arguments, from the default profile, or by asking.
 // Without a terminal nothing is asked, and the error says which argument is missing.
 import { listAvailableProfiles, readDefaultProfile } from "../../infra/internal/config.js";
-import { loadUpstreamsConfig } from "../../infra/internal/upstreams.js";
 import { normalizeOptionalText } from "../../shared/text.js";
 import { canPrompt, parseCommaOrWhitespaceList, parseEnvEntries, promptForSelect, promptForText } from "../prompt-adapter.js";
+import { lazyFunctions } from "./lazy.js";
+
+const { loadUpstreamsConfig } = lazyFunctions(() => import("../../infra/internal/upstreams.js"));
 
 export function normalizeRequiredText(value, label) {
   const normalized = normalizeOptionalText(value);

@@ -1,7 +1,9 @@
 // `agents`: what the installed agents hold, compared with the profile.
-import { cmdAgentDrift, cmdAgentInventory } from "../../../infra/internal/agents.js";
+import { lazyFunctions } from "../lazy.js";
 import { collectOptionValues, parseFormatOption } from "../options.js";
-import { resolveProfileForAgentDrift } from "../prompts.js";
+
+const { cmdAgentDrift, cmdAgentInventory } = lazyFunctions(() => import("../../../infra/internal/agents.js"));
+const { resolveProfileForAgentDrift } = lazyFunctions(() => import("../prompts.js"));
 
 export function addAgentsCommands(program) {
   const agentCommand = program.command("agents").description("Inspect detected agent installs and profile drift.");

@@ -1,8 +1,12 @@
 // `profile`: what one profile contains. A command that changes it syncs afterwards unless --no-sync is given.
 import { Option } from "commander";
-import { parseAgentFilterOption } from "../../../infra/internal/agent-registry.js";
-import { cmdShowProfileInventory } from "../../../infra/internal/inventory.js";
-import {
+import { normalizeOptionalText } from "../../../shared/text.js";
+import { lazyFunctions } from "../lazy.js";
+import { collectOptionValues, parseDetailOption, parseFormatOption, resolveBodyOption, resolveMcpArgsOption } from "../options.js";
+
+const { parseAgentFilterOption } = lazyFunctions(() => import("../../../infra/internal/agent-registry.js"));
+const { cmdShowProfileInventory } = lazyFunctions(() => import("../../../infra/internal/inventory.js"));
+const {
   cmdProfileAddCommand,
   cmdProfileAddHook,
   cmdProfileAddMcp,
@@ -13,18 +17,16 @@ import {
   cmdProfileRemoveSkill,
   cmdProfileSetMcp,
   cmdProfileSetSkill
-} from "../../../infra/internal/manage.js";
-import {
+} = lazyFunctions(() => import("../../../infra/internal/manage.js"));
+const {
   cmdProfileClone,
   cmdProfileDiff,
   cmdProfileInspect,
   cmdProfileNewSkill,
   cmdProfileRefresh
-} from "../../../infra/internal/profile-extensions.js";
-import { cmdProfileExport, cmdProfileImport } from "../../../infra/internal/profile-transfer.js";
-import { normalizeOptionalText } from "../../../shared/text.js";
-import { collectOptionValues, parseDetailOption, parseFormatOption, resolveBodyOption, resolveMcpArgsOption } from "../options.js";
-import {
+} = lazyFunctions(() => import("../../../infra/internal/profile-extensions.js"));
+const { cmdProfileExport, cmdProfileImport } = lazyFunctions(() => import("../../../infra/internal/profile-transfer.js"));
+const {
   confirmProfileMutation,
   promptForMissingMcpTransportSettings,
   resolveMcpProfileAndServerArgs,
@@ -32,9 +34,9 @@ import {
   resolveProfileForProfileMutation,
   resolveRequiredTextOption,
   resolveUpstreamIdOption
-} from "../prompts.js";
-import { runPostMutationSync, runUpstreamAddAction, runUpstreamRemoveAction } from "../shared-actions.js";
-import { resolveImportedRemovalGroups, resolveSelectedSkillPaths } from "../skill-selection.js";
+} = lazyFunctions(() => import("../prompts.js"));
+const { runPostMutationSync, runUpstreamAddAction, runUpstreamRemoveAction } = lazyFunctions(() => import("../shared-actions.js"));
+const { resolveImportedRemovalGroups, resolveSelectedSkillPaths } = lazyFunctions(() => import("../skill-selection.js"));
 
 export function addProfileCommands(program) {
   const profileCommand = program.command("profile").description("Inspect and modify profile-level skill/MCP/upstream configuration.");

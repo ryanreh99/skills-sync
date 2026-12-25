@@ -1,6 +1,8 @@
 // `search`: finds skills by words, among installed ones and in the upstreams.
-import { cmdSearchSkills } from "../../../infra/internal/upstreams.js";
+import { lazyFunctions } from "../lazy.js";
 import { parseFormatOption } from "../options.js";
+
+const { cmdSearchSkills } = lazyFunctions(() => import("../../../infra/internal/upstreams.js"));
 
 export function addSearchCommands(program) {
   const searchCommand = program.command("search").description("Search available resources.");

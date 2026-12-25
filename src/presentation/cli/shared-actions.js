@@ -1,9 +1,11 @@
 // What several commands do in the same way: build, sync, the sync after a profile change, and upstream changes.
 import { runPostMutationSyncUseCase, runSyncProfileUseCase } from "../../app/use-cases/runtime/sync-profile-use-case.js";
-import { buildProfile } from "../../infra/internal/build.js";
-import { cmdUpstreamAdd, cmdUpstreamRemove } from "../../infra/internal/manage.js";
 import { normalizeOptionalText } from "../../shared/text.js";
+import { lazyFunctions } from "./lazy.js";
 import { resolveProfileForBuild, resolveRequiredTextOption } from "./prompts.js";
+
+const { buildProfile } = lazyFunctions(() => import("../../infra/internal/build.js"));
+const { cmdUpstreamAdd, cmdUpstreamRemove } = lazyFunctions(() => import("../../infra/internal/manage.js"));
 
 const VALID_BUILD_LOCK_MODES = new Set(["read", "write", "refresh"]);
 

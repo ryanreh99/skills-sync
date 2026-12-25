@@ -1,7 +1,11 @@
 // Commands that create, choose and delete whole profiles.
-import { cmdCurrentProfile, cmdListProfiles, cmdNewProfile, cmdRemoveProfile, writeDefaultProfile } from "../../../infra/internal/config.js";
 import { normalizeOptionalText } from "../../../shared/text.js";
-import { resolveRequiredTextOption } from "../prompts.js";
+import { lazyFunctions } from "../lazy.js";
+
+const { cmdCurrentProfile, cmdListProfiles, cmdNewProfile, cmdRemoveProfile, writeDefaultProfile } = lazyFunctions(
+  () => import("../../../infra/internal/config.js")
+);
+const { resolveRequiredTextOption } = lazyFunctions(() => import("../prompts.js"));
 
 export function addProfilesCommands(program) {
   program

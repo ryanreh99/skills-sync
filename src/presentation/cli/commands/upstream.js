@@ -1,5 +1,7 @@
 // `upstream`: the registered sources skills are imported from.
-import { runUpstreamAddAction, runUpstreamRemoveAction } from "../shared-actions.js";
+import { lazyFunctions } from "../lazy.js";
+
+const { runUpstreamAddAction, runUpstreamRemoveAction } = lazyFunctions(() => import("../shared-actions.js"));
 
 export function addUpstreamCommands(program) {
   const upstreamCommand = program.command("upstream").description("Manage configured upstream repositories.");
