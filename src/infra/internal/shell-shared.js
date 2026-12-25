@@ -40,6 +40,7 @@ const ROOT_SUBCOMMANDS = {
     "set-mcp",
     "export",
     "import",
+    "import-agent",
     "add-upstream",
     "remove-upstream"
   ],
@@ -154,6 +155,7 @@ const SUBCOMMAND_OPTIONS = {
     "set-mcp": ["--enable", "--disable", "--agents", "--all-agents", "--no-sync"],
     export: ["--output"],
     import: ["--input", "--replace", "--no-sync"],
+    "import-agent": ["--profile", "--skills", "--commands", "--mcp", "--all", "--dry-run"],
     "add-upstream": ["--source", "--repo", "--provider", "--root", "--default-ref", "--type"],
     "remove-upstream": []
   },

@@ -11,8 +11,14 @@ const indentOf = (line) => line.length - line.trimStart().length;
 
 /** Resolves the backslash escapes that YAML and TOML allow between double quotes. */
 export function unescapeDoubleQuoted(text) {
-  return text.replace(/\\(?:x([0-9a-f]{2})|u([0-9a-f]{4})|U([0-9a-f]{8})|([\s\S]))/gi, (_, short, four, eight, letter) =>
-    letter === undefined ? String.fromCodePoint(Number.parseInt(short ?? four ?? eight, 16)) : (ESCAPES[letter] ?? letter)
+  return text.replace(
+    /\\(?:([ \t]*\r?\n\s*)|x([0-9a-f]{2})|u([0-9a-f]{4})|U([0-9a-f]{8})|([\s\S]))/gi,
+    (_, lineBreak, short, four, eight, letter) => {
+      if (lineBreak !== undefined) {
+        return ""; // A backslash at the end of a line joins it to the next one.
+      }
+      return letter === undefined ? String.fromCodePoint(Number.parseInt(short ?? four ?? eight, 16)) : (ESCAPES[letter] ?? letter);
+    }
   );
 }
 

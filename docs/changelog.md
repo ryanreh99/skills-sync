@@ -7,6 +7,7 @@ Features
 - A skill marked `disable-model-invocation: true` runs only when asked in Codex too: its copy gets the matching `agents/openai.yaml` policy
 - `doctor --skills` reports skills that will not load, descriptions that are missing, too long or misread as YAML, skills so long that Claude Code drops their last sections after summarizing a chat, and settings some agents ignore. `sync` prints the serious ones
 - `sync` names the imported skills it changed, and new skills in a local source folder that the profile does not have
+- `profile import-agent <agent>` copies the skills, commands and MCP servers you already have in one agent into the profile, so every agent gets them. `init` says when there is something to import
 - `profile new-skill --description`
 
 Changes
@@ -25,6 +26,9 @@ Fixes
 - Tables that Codex wrote inside the managed block of `config.toml` were deleted by the next `sync`
 - `sync` says so when it replaces an MCP server that was edited in an agent's config
 - `doctor` reported Claude Code MCP servers with a slash in their name as missing
+- A pasted URL such as `.../tree/feature/x/skills/foo` took only `feature` as the branch. The repository's branches and tags decide where the name ends now, and an error about a missing ref names `--ref` and `--root`
+- Lists and search showed `>` or `|` as the description of a skill that writes it as a YAML block, and left escapes in quoted ones
+- A source path starting with `~` failed when neither `HOME` nor `USERPROFILE` was set
 
 ## 1.4.2
 
