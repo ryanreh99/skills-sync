@@ -5,35 +5,26 @@ import path from "node:path";
 import { normalizeOptionalText, toPosixPath } from "../../shared/text.js";
 import { detectInstalledAgents } from "./agent-detection.js";
 import { loadAgentIntegrations } from "./agent-integrations.js";
-import { getStatePath } from "./bindings.js";
+import { readAppliedState } from "./applied-state.js";
 import { discoverInstalledCommandsForAgent } from "./commands.js";
 import { loadEffectiveTargets } from "./config.js";
-import { MCP_MANAGED_PREFIX, detectOsName, expandTargetPath, fileSha256, readJsonFile } from "./core.js";
+import { MCP_MANAGED_PREFIX, detectOsName, expandTargetPath, fileSha256 } from "./core.js";
+import { ENTITIES, isTakenByAgent } from "./entity-surfaces.js";
 import { hashSkillFolder, listSkillFolders } from "./folder-scan.js";
 import { readInstalledHooksForAgent } from "./hook-config.js";
 import { readInstalledMcpServersForAgent, resolveAgentMcpConfigKind, toCanonicalManagedName } from "./mcp-config.js";
 
-/**
- * What an agent can hold, one entry each: `target` names its path in the agent's targets, `kind` the format in the
- * agent's integration file, where "unsupported" means that the agent does not take it, and `read` returns the part of the
- * inventory that `empty` shows.
- */
-const ENTITIES = [
-  { name: "skills", target: "skillsDir", read: readSkills, empty: { skills: [], skillDetails: [] } },
-  { name: "mcp", target: "mcpConfig", kind: "mcpKind", read: readMcpServers, empty: { mcpServers: [] } },
-  { name: "commands", target: "commandsDir", kind: "commandKind", read: readCommands, empty: { commands: [] } },
-  { name: "hooks", target: "hooksConfig", kind: "hookKind", read: readHooks, empty: { hooks: [] } },
-  { name: "instructions", target: "instructionsFile", kind: "instructionsKind", read: readInstructions, empty: { instructions: [] } }
-];
+/** How to read each kind from an agent, and what the inventory shows without it. */
+const READERS = {
+  skills: { read: readSkills, empty: { skills: [], skillDetails: [] } },
+  mcp: { read: readMcpServers, empty: { mcpServers: [] } },
+  commands: { read: readCommands, empty: { commands: [] } },
+  hooks: { read: readHooks, empty: { hooks: [] } },
+  instructions: { read: readInstructions, empty: { instructions: [] } }
+};
 
 // The order in which `detect` and `agents inventory` name what an agent takes.
 const SURFACE_ORDER = ["skills", "commands", "mcp", "hooks", "instructions"];
-
-/** What the last sync installed. */
-export async function loadInstalledState() {
-  const statePath = await getStatePath();
-  return (await fs.pathExists(statePath)) ? readJsonFile(statePath) : {};
-}
 
 async function readSkills({ paths }) {
   // Codex takes commands as skills, inside its skills folder. Those are commands here.
@@ -83,8 +74,8 @@ function describeAgent(integration, target, osName) {
     const rawPath = normalizeOptionalText(target[entity.target]);
     paths[entity.name] = rawPath ? expandTargetPath(rawPath, osName) : null;
   }
-  const takes = (entity) => Boolean(paths[entity.name]) && integration[entity.kind] !== "unsupported";
-  const supported = new Set(ENTITIES.filter(takes).map((entity) => entity.name));
+  const isTaken = (entity) => Boolean(paths[entity.name]) && isTakenByAgent(entity, integration);
+  const supported = new Set(ENTITIES.filter(isTaken).map((entity) => entity.name));
   return {
     tool: integration.id,
     name: integration.name,
@@ -107,7 +98,7 @@ async function readAgent(agent, { bindings, installation }) {
   const exists = {};
   const parseErrors = [];
   const inventory = {};
-  for (const { name, read, empty } of ENTITIES) {
+  for (const [name, { read, empty }] of Object.entries(READERS)) {
     const entityPath = agent.paths[name];
     exists[name] = entityPath ? await fs.pathExists(entityPath) : false;
     Object.assign(inventory, empty);
@@ -127,7 +118,7 @@ export async function collectAgentInventories() {
   const osName = detectOsName();
   const targets = await loadEffectiveTargets(osName);
   const integrations = await loadAgentIntegrations();
-  const { bindings = [] } = await loadInstalledState();
+  const bindings = (await readAppliedState())?.bindings ?? [];
   // The same rule sync uses: managed by skills-sync, or the agent's home holds files it wrote.
   const installations = await detectInstalledAgents({ integrations, targets, osName, stateBindings: bindings });
   const agents = await Promise.all(

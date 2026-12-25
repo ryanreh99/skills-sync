@@ -1,7 +1,6 @@
-import { applyBindings } from "../../../infra/internal/bindings.js";
+import { syncProfile } from "../../../infra/internal/bindings.js";
 import { buildAgentDrift } from "../../../infra/internal/agent-drift.js";
 import { collectAgentInventories } from "../../../infra/internal/agent-inventory.js";
-import { buildProfile } from "../../../infra/internal/build.js";
 import { entitySelectionIncludes, parseEntityFilterOption } from "../../../infra/internal/entity-surfaces.js";
 import { adoptMcpServersIntoProfile } from "../../../infra/internal/mcp-adoption.js";
 
@@ -22,7 +21,6 @@ export async function runAgentDriftUseCase({ profile, dryRun = false, adopt = []
     const agents = await collectAgentInventories();
     onAdopted(await adoptMcpServersIntoProfile({ profile: drift.profile, drift, agents, names }), drift.profile);
   }
-  await buildProfile(drift.profile, { lockMode: "write", quiet });
-  await applyBindings(drift.profile, { dryRun: false, quiet, entities });
+  await syncProfile(drift.profile, { quiet, entities });
   return buildAgentDrift({ profile: drift.profile, entities });
 }

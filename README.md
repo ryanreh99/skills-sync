@@ -72,7 +72,7 @@ Prefer a starting point? `skills-sync init --seed` replaces the local workspace 
 
 `sync` builds normalized runtime artifacts, then hands each agent its native shape: each skill is linked into the agent's skills folder (symlinks, or junctions on Windows), MCP entries are merged into the agent's config without disturbing your other settings, and instructions and command files are written as real copies.
 
-The agent's folders stay yours. Skills and commands you already have there keep working next to the profile's, and win when a name is the same. If you or an agent edit a synced skill in place, the next `sync` saves your version under `~/.skills-sync/workspace/backups/` before it restores the profile's. A sync that fails puts every link and file back. Imported skills are pinned in a lock file, so `profile inspect` shows where every skill came from and `profile refresh` updates them deliberately.
+The agent's folders stay yours. Skills and commands you already have there keep working next to the profile's, and win when a name is the same. If you or an agent edit a synced skill in place, the next `sync` saves your version under `~/.skills-sync/workspace/backups/` before it restores the profile's. A sync that fails or is stopped halfway puts every link, file and setting back. Imported skills are pinned in a lock file, so `profile inspect` shows where every skill came from and `profile refresh` updates them deliberately.
 
 ## Catch drift before it bites
 

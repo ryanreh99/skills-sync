@@ -3,7 +3,6 @@
 // agent resolves an `@path` line from the folder of the file it reads.
 import fs from "fs-extra";
 import path from "node:path";
-import { writeFileAtomic } from "./atomic-file.js";
 import { existsOrLink, fileSha256, pathsEqual } from "./core.js";
 import { INSTRUCTIONS_DIR_NAME, INSTRUCTIONS_FILE_NAME, describeContent, readMarkdownLines } from "./instruction-files.js";
 
@@ -115,29 +114,21 @@ async function readTargetState(targetPath) {
   }
   if (stats.isSymbolicLink() && !(await fs.pathExists(targetPath))) {
     // Dangling link: treat as an unmanaged entry that must be backed up, with no readable content.
-    return { exists: true, hash: null, dangling: true };
+    return { exists: true, hash: null, isLink: true };
   }
-  return { exists: true, hash: await fileSha256(targetPath) };
-}
-
-async function writeTargetFile(targetPath, content) {
-  // Remove a link first so we never write through a symlink into someone else's file.
-  const stats = await fs.lstat(targetPath).catch(() => null);
-  if (stats?.isSymbolicLink()) {
-    await fs.remove(targetPath);
-  }
-  await writeFileAtomic(targetPath, content);
+  return { exists: true, hash: await fileSha256(targetPath), isLink: stats.isSymbolicLink() };
 }
 
 /**
- * Apply the managed instructions copy to one agent target.
+ * Work out what putting the managed instructions copy at one agent target takes. `changes` holds the
+ * steps for runUndoable; this function writes nothing.
  *
  * Cases:
  * - target missing -> create.
  * - target identical to source -> adopt without backup (unlink leaves it in place unless we created it).
  * - target managed by us (hash matches previous binding) -> overwrite in place.
- * - target unmanaged, or managed but edited by hand (drift) -> rename to
- *   `<target>.skills-sync-backup-<timestamp>` and write the managed copy.
+ * - target unmanaged, managed but edited by hand (drift), or a link, which would lead the write into
+ *   someone else's file -> rename to `<target>.skills-sync-backup-<timestamp>` and write the managed copy.
  *
  * @returns {Promise<{
  *   action: "create" | "no-change" | "update" | "backup-replace",
@@ -147,16 +138,11 @@ async function writeTargetFile(targetPath, content) {
  *   backupPath: string | null,
  *   createdBackupPath: string | null,
  *   adopted: boolean,
- *   drifted: boolean
+ *   drifted: boolean,
+ *   changes: object[]
  * }>}
  */
-export async function applyManagedInstructionsFile({
-  sourceContent,
-  targetPath,
-  previousBinding = null,
-  dryRun = false,
-  now = new Date()
-}) {
+export async function planInstructionsFile({ sourceContent, targetPath, previousBinding = null, now = new Date() }) {
   const content = Buffer.isBuffer(sourceContent) ? sourceContent : Buffer.from(String(sourceContent ?? ""), "utf8");
   const { hash } = describeContent(content);
   const target = await readTargetState(targetPath);
@@ -177,16 +163,13 @@ export async function applyManagedInstructionsFile({
     backupPath: previousBackupPath,
     createdBackupPath: null,
     adopted: previousAdopted,
-    drifted: false
+    drifted: false,
+    changes: []
   };
+  const write = { kind: "write", path: targetPath, content };
 
   if (!target.exists) {
-    result.action = "create";
-    result.wouldWrite = true;
-    if (!dryRun) {
-      await writeTargetFile(targetPath, content);
-    }
-    return result;
+    return { ...result, action: "create", wouldWrite: true, changes: [write] };
   }
 
   if (target.hash === hash) {
@@ -196,13 +179,8 @@ export async function applyManagedInstructionsFile({
     return result;
   }
 
-  if (managed && target.hash !== null && target.hash === previousBinding.hash) {
-    result.action = "update";
-    result.wouldWrite = true;
-    if (!dryRun) {
-      await writeTargetFile(targetPath, content);
-    }
-    return result;
+  if (managed && !target.isLink && target.hash === previousBinding.hash) {
+    return { ...result, action: "update", wouldWrite: true, changes: [write] };
   }
 
   // Unmanaged content, or a managed file that was edited by hand since the last sync.
@@ -215,10 +193,7 @@ export async function applyManagedInstructionsFile({
     result.backupPath = backupPath;
     result.adopted = false;
   }
-  if (!dryRun) {
-    await fs.move(targetPath, backupPath, { overwrite: false });
-    await writeTargetFile(targetPath, content);
-  }
+  result.changes = [{ kind: "move", path: targetPath, to: backupPath }, write];
   return result;
 }
 
@@ -238,11 +213,10 @@ export async function inspectInstructionsBinding(binding) {
 }
 
 /**
- * Remove a managed instructions file and restore the pre-sync backup when one was taken.
+ * Work out how to remove a managed instructions file and bring back the pre-sync backup when one was taken.
  * Throws when the target was edited after sync so the caller keeps the binding (no data loss).
  */
-export async function removeManagedInstructionsFile(binding, options = {}) {
-  const { dryRun = false } = options;
+export async function planInstructionsRemoval(binding) {
   const backupPath = typeof binding.backupPath === "string" && binding.backupPath.length > 0 ? binding.backupPath : null;
   const backupExists = backupPath ? await existsOrLink(backupPath) : false;
   const status = await inspectInstructionsBinding(binding);
@@ -254,31 +228,12 @@ export async function removeManagedInstructionsFile(binding, options = {}) {
     );
   }
 
-  let removed = false;
-  let restoredBackup = false;
-  if (status === "in-sync") {
-    if (backupExists) {
-      if (!dryRun) {
-        await fs.remove(binding.targetPath);
-        await fs.move(backupPath, binding.targetPath, { overwrite: false });
-      }
-      removed = true;
-      restoredBackup = true;
-    } else if (binding.adopted === true) {
-      // The file pre-dated skills-sync with identical content; leave the user's file untouched.
-      removed = true;
-    } else {
-      if (!dryRun) {
-        await fs.remove(binding.targetPath);
-      }
-      removed = true;
-    }
-  } else if (status === "missing" && backupExists) {
-    if (!dryRun) {
-      await fs.move(backupPath, binding.targetPath, { overwrite: false });
-    }
-    removed = true;
-    restoredBackup = true;
+  const remove = { kind: "removeFile", path: binding.targetPath };
+  const restore = { kind: "move", path: backupPath, to: binding.targetPath };
+  if (backupExists) {
+    return { removed: true, restoredBackup: true, backupPath, changes: status === "missing" ? [restore] : [remove, restore] };
   }
-  return { removed, restoredBackup, backupPath: restoredBackup ? backupPath : null };
+  // An adopted file pre-dated skills-sync with identical content, so it is the user's and stays.
+  const changes = status === "missing" || binding.adopted === true ? [] : [remove];
+  return { removed: status !== "missing", restoredBackup: false, backupPath: null, changes };
 }

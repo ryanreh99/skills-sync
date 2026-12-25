@@ -7,7 +7,7 @@ import {
   pathsEqual
 } from "../../../../infra/internal/core.js";
 import { getAgentIntegrationsById } from "../../../../infra/internal/agent-integrations.js";
-import { getUnlinkedMarkerPath } from "../../../../infra/internal/bindings.js";
+import { UNLINKED_MARKER_PATH } from "../../../../infra/internal/applied-state.js";
 import { loadEffectiveTargets } from "../../../../infra/internal/config.js";
 import { validateManagedHookBindingTargetForAgent } from "../../../../infra/internal/hook-config.js";
 import { planAgentMcpServers, validateManagedMcpBindingTargetForAgent } from "../../../../infra/internal/mcp-config.js";
@@ -46,7 +46,7 @@ function getExpectedTargetRaw(binding, targets) {
 
 export async function runStateBindingsCheck(report, state) {
   if (!state) {
-    if ((await runtimePathExists("common", "bundle.json")) && !(await fs.pathExists(getUnlinkedMarkerPath()))) {
+    if ((await runtimePathExists("common", "bundle.json")) && !(await fs.pathExists(UNLINKED_MARKER_PATH))) {
       addDoctorError(report, "A profile was built, but no record of installed links exists, so agents may be missing their skills. Run sync.");
     } else {
       addDoctorWarning(report, "No active profile state found.");

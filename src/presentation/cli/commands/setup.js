@@ -2,7 +2,7 @@
 import { lazyFunctions } from "../lazy.js";
 
 const { runRestoreWorkspaceUseCase } = lazyFunctions(() => import("../../../app/use-cases/setup/restore-workspace-use-case.js"));
-const { cmdUnlink } = lazyFunctions(() => import("../../../infra/internal/bindings.js"));
+const { unlinkBindings } = lazyFunctions(() => import("../../../infra/internal/bindings.js"));
 const { cmdInit } = lazyFunctions(() => import("../../../infra/internal/init.js"));
 const { presentSetup } = lazyFunctions(() => import("../../presenters/setup-presenter.js"));
 const { confirmSetupInstall } = lazyFunctions(() => import("../prompts.js"));
@@ -71,5 +71,5 @@ export function addSetupCommands(program) {
     .description("Remove managed runtime bindings using the state file.")
     .option("--entities <entities>", "optional comma-separated entity filter: skills,mcp,commands,hooks,instructions")
     .option("--dry-run", "show what unlink would remove without mutating filesystem")
-    .action((options) => cmdUnlink({ dryRun: options.dryRun === true, entities: options.entities }));
+    .action((options) => unlinkBindings({ dryRun: options.dryRun === true, entities: options.entities }));
 }

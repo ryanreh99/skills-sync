@@ -274,6 +274,7 @@ skills-sync profile set-include ~/notes/global.md --disable
 - If your profile and an agent's config define the same MCP server, the profile decides its command, arguments, environment, address and headers. Your other settings for it, such as timeouts, tool lists and approvals, and your headers when the profile has none, stay as long as both entries start the same command or reach the same address. `unlink` puts your version back
 - A server of yours that `sync` cannot read in full is never replaced. `sync` and `agents drift` name it
 - An MCP server edited in the agent's config is put back by the next `sync`, which names it. Change it with `profile add-mcp`
+- `sync --dry-run` lists every one of these before anything happens. A `sync` that fails or is stopped halfway puts everything back
 
 ## Checking Skills
 

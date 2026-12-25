@@ -9,18 +9,16 @@ import { renderRuntimeMcpConfig } from "./mcp-config.js";
 import { projectSkillsForAgent } from "./skill-projection.js";
 
 /** Returns how each part got there, for the record in bundle.json. */
-export async function projectForAgent({ agent, runtimeInternalRoot, bundleSkillsPath, bundleMcpPath, bundleCommandsPath, bundleHooksPath }) {
+export async function projectForAgent({ agent, runtimeInternalRoot, bundle }) {
   const pathOf = (kind) => resolveAgentRuntimePath(runtimeInternalRoot, agent, kind);
-  const skillsMethod = await projectSkillsForAgent(bundleSkillsPath, pathOf("skills"), agent);
-  await fs.outputFile(pathOf("config"), renderRuntimeMcpConfig(await readJsonFile(bundleMcpPath), agent), "utf8");
+  const skillsMethod = await projectSkillsForAgent(bundle.bundleSkillsPath, pathOf("skills"), agent);
+  await fs.outputFile(pathOf("config"), renderRuntimeMcpConfig(await readJsonFile(bundle.bundleMcpPath), agent), "utf8");
   if (agent.commandKind !== "unsupported") {
-    await projectCommandsForAgent({ bundleCommandsPath, runtimeCommandsPath: pathOf("commands"), agent });
+    await projectCommandsForAgent({ bundleCommandsPath: bundle.bundleCommandsPath, runtimeCommandsPath: pathOf("commands"), agent });
   }
   if (agent.hookKind !== "unsupported") {
-    await projectHooksForAgent({ bundleHooksPath, runtimeHooksPath: pathOf("hooks"), agent });
+    await projectHooksForAgent({ bundleHooksPath: bundle.bundleHooksPath, runtimeHooksPath: pathOf("hooks"), agent });
   }
   const methodOf = (kind) => (kind === "unsupported" ? "unsupported" : "generated");
   return { skillsMethod, commandsMethod: methodOf(agent.commandKind), mcpMethod: "generated", hooksMethod: methodOf(agent.hookKind) };
 }
-
-export const importAgentProjector = async () => projectForAgent;

@@ -2,8 +2,9 @@
 // comparison serves them all. What an agent does not get by design is a warning, never drift.
 import path from "node:path";
 import { normalizeOptionalText, sortStrings } from "../../shared/text.js";
-import { collectAgentInventories, formatHookName, loadInstalledState } from "./agent-inventory.js";
+import { collectAgentInventories, formatHookName } from "./agent-inventory.js";
 import { summarizeSkillFeatureSupport } from "./agent-registry.js";
+import { readAppliedState } from "./applied-state.js";
 import { collectImportedSkillEntries, collectLocalSkillEntries } from "./bundle.js";
 import { buildCommandProjection } from "./commands.js";
 import { readDefaultProfile } from "./config.js";
@@ -24,8 +25,7 @@ const namesOf = (items) => sortStrings(items.filter((item) => item.enabled !== f
 const hasSameHash = (expected, installed) => !expected.hash || !installed.hash || expected.hash === installed.hash;
 
 /**
- * What a profile holds, one entry for each kind. A new kind needs an entry here and one, with its reader, in
- * agent-inventory.js.
+ * How to compare each kind in entity-surfaces.js. A new kind needs an entry here and a reader in agent-inventory.js.
  *
  * - `name` is the kind as in `--entities`, `key` its place in the report, `label` its title in the text.
  * - `listNames` gives what the profile holds, whichever agents get it.
@@ -376,7 +376,7 @@ async function locateSkillSources(state) {
 
 /** Tells whether the user's own file or folder stands where the profile's entry would go. */
 async function loadKeptOwnMatcher() {
-  const { keptOwn = [] } = await loadInstalledState();
+  const keptOwn = (await readAppliedState())?.keptOwn ?? [];
   return (tool, rootPath, relativePath) =>
     Boolean(rootPath) &&
     keptOwn.some(

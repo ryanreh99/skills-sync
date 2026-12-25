@@ -1,4 +1,3 @@
-import fs from "fs-extra";
 import path from "node:path";
 import { collectLocalSkillEntries } from "./bundle.js";
 import { buildCommandProjection } from "./commands.js";
@@ -24,7 +23,7 @@ import {
   warning
 } from "./terminal-ui.js";
 import { collectSourcePlanning, loadUpstreamsConfig } from "./upstreams.js";
-import { getStatePath } from "./bindings.js";
+import { readAppliedState } from "./applied-state.js";
 import { buildSkillProjectionPlan } from "./skill-projection.js";
 import { getSkillSetting } from "./skill-settings.js";
 import { maskMcpServerSecrets } from "../../shared/mask-mcp-server.js";
@@ -38,14 +37,6 @@ function formatEnvAssignment(key, value) {
 
 function inferProfileSource(profilePath) {
   return isInsidePath(LOCAL_OVERRIDES_ROOT, profilePath) ? "local" : "seed";
-}
-
-async function loadActiveState() {
-  const statePath = await getStatePath();
-  if (!(await fs.pathExists(statePath))) {
-    return null;
-  }
-  return fs.readJson(statePath).catch(() => null);
 }
 
 function mapMaterializedAgents(state, profileName) {
@@ -551,7 +542,7 @@ export async function buildProfileInventory(profileName, { detail = "concise", a
   }
 
   const effectiveState = await loadEffectiveProfileState(normalizedProfile);
-  const activeState = await loadActiveState();
+  const activeState = await readAppliedState();
   const activeAgents = mapMaterializedAgents(activeState, normalizedProfile);
   const agentRegistryById = await getAgentIntegrationsById();
   const selectedAgents = agents ? new Set(await parseAgentFilterOption(agents)) : null;

@@ -1,7 +1,7 @@
 // Puts a profile's MCP servers into each agent's config file and takes them out again. Everything in the
 // file that is not the profile's stays, and a server of the user's that is replaced comes back on unlink.
 import fs from "fs-extra";
-import { MCP_MANAGED_PREFIX, fileSha256, logWarn, sha256Text } from "./core.js";
+import { MCP_MANAGED_PREFIX, fileSha256, sha256Text } from "./core.js";
 import { sortObjectDeep } from "../../shared/text.js";
 import { writeFileAtomic } from "./atomic-file.js";
 import {
@@ -406,18 +406,6 @@ export async function applyManagedMcpConfigForAgent({
     carriedServers
   });
 
-  for (const { name, reason } of leftOut) {
-    logWarn(
-      `MCP server '${name}' was left out of ${agent.id}: ${reason}. ` +
-        `To hide this, name the agents it is for: skills-sync profile set-mcp ${name} --agents <ids>.`
-    );
-  }
-  for (const { name, reason } of keptOwn) {
-    logWarn(
-      `Kept your own MCP server '${name}' in ${targetPath}, because not every setting could be read: ${reason}. ` +
-        "Correct or rename it, then run sync, to use the profile's."
-    );
-  }
   const managedNames = managed.map(({ managedName }) => managedName);
   const managedFields = listManagedFields(managed);
   return {
@@ -426,6 +414,9 @@ export async function applyManagedMcpConfigForAgent({
     managedNames,
     shadowedServers,
     wouldWrite,
+    // For the caller to report: servers the agent cannot get, and servers of the user's that stay in place of the profile's.
+    leftOut,
+    keptOwn,
     ...(Object.keys(managedFields).length > 0 ? { managedFields } : {}),
     ...(dryRun ? {} : { managedHashes: await hashInstalledServers(kind, targetPath, managedNames, managedFields) })
   };
