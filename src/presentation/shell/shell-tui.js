@@ -1,3 +1,4 @@
+import { copyToClipboard } from "./clipboard.js";
 import blessed from "neo-blessed";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -791,8 +792,7 @@ function getTranscriptSelectionText(state) {
 }
 
 async function copyTextToClipboard(text) {
-  const { default: clipboard } = await import("clipboardy");
-  await clipboard.write(String(text ?? ""));
+  await copyToClipboard(String(text ?? ""));
 }
 
 async function copyTranscriptSelection(state, mode = "selection") {

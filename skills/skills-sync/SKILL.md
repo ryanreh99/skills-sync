@@ -42,16 +42,21 @@ skills-sync init                                   # create ~/.skills-sync/works
 skills-sync detect                                 # which agents are installed
 skills-sync profile new-skill code-review --description "Reviews a diff for bugs. Use before committing."
 skills-sync profile add-skill --source anthropics/skills --path skills/frontend-design   # or import one
-skills-sync profile add-mcp github --url https://api.githubcopilot.com/mcp/ --transport http
+skills-sync profile add-mcp github --url https://api.githubcopilot.com/mcp/ --header 'Authorization: Bearer ${GH_TOKEN}'
 skills-sync sync --dry-run                         # preview every change
 skills-sync sync                                   # project into every installed agent
 skills-sync agents drift --dry-run                 # report drift; exits 1 on missing or changed entries
 ```
 
-- Global instructions: put one file at `~/.skills-sync/workspace/packs/<profile>/instructions/AGENTS.md`, then run `skills-sync sync`. An existing instructions file that skills-sync did not write is backed up first.
+Exit code 1 means that a command found something, 2 that it failed.
+
+- An agent that is already set up by hand: `skills-sync profile import-agent claude --dry-run` lists its skills, commands and MCP servers that the profile lacks. Then name them with `--skills`, `--commands` and `--mcp`, or pass `--all`. Ask the user which ones first.
+
+- Global instructions: put them in `~/.skills-sync/workspace/packs/<profile>/instructions/AGENTS.md`, or split them over more `.md` files there, then run `skills-sync sync`. An existing instructions file that skills-sync did not write is backed up first.
 - Commands and hooks: `skills-sync profile add-command <name> --body "<prompt>"` and `skills-sync profile add-hook <name> --event beforeTool --command "<shell command>"`.
 - Profile mutations (`add-skill`, `add-mcp`, `add-command`, `add-hook` and their `remove-` forms) sync automatically unless `--no-sync` is passed.
-- New machine or backup: `skills-sync workspace export` writes the workspace config to `workspace/skills-sync.manifest.json` (deterministic, lock left out; add `--include-lock` to carry pinned revisions); on the other machine, `skills-sync workspace import --input <path> --replace` then `skills-sync sync`. `skills-sync workspace diff --input <path>` exits 1 only when config differs.
+- New machine: when the workspace folder is pushed to a git repository, `skills-sync init --from <repository>` restores it there. It lists the commands that hooks and MCP servers run. Show the user that list, and pass `--yes` only after they agree.
+- Backup file: `skills-sync workspace export` writes the workspace config to `workspace/skills-sync.manifest.json` (deterministic, lock left out; add `--include-lock` to carry pinned revisions); on the other machine, `skills-sync workspace import --input <path> --replace` then `skills-sync sync`. `skills-sync workspace diff --input <path>` exits 1 only when config differs.
 - MCP servers with a login: name an environment variable, in single quotes, such as `--header 'Authorization: Bearer ${GH_TOKEN}'` or `--env 'KEY=${KEY}'`. Never write the secret itself.
 - Choose who gets what: `skills-sync profile set-skill <name> --agents claude,codex`, `--disable`, or `--manual` (runs only when the user asks). `skills-sync profile set-mcp` takes `--agents` and `--disable`.
 - Check skills: `skills-sync doctor --skills` reports skills that will not load, or are so long that Claude Code drops their last sections.

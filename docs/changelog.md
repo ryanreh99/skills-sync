@@ -33,6 +33,7 @@ Changes
 - The lock file no longer records the last sync or the agents of one computer, so a sync that changes nothing leaves it as it is and it can be committed
 - A profile's `packPath` has to be a folder in `workspace/packs/`
 - `init` without `--profile` completes the default profile instead of adding `personal`
+- An install brings 20 other packages instead of 70
 - Agent settings are written in one step, so a running agent never reads half a file
 - An unknown option is named in the error, a mistyped command or option gets a suggestion, and an unknown upstream lists the registered ones
 - `doctor` says that `agentOverrides` in a profile has no effect. The generated runtime no longer holds a copy of a pack's `tool-overrides/` folder, which no agent read
