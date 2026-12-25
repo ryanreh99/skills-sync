@@ -4,11 +4,11 @@ import { buildSkillProjectionPlan } from "./adapters/common.js";
 import { collectLocalSkillEntries } from "./bundle.js";
 import { buildCommandProjection } from "./commands.js";
 import { getAgentRegistryById, parseAgentFilterOption, summarizeSkillFeatureSupport } from "./agent-registry.js";
-import { LOCAL_OVERRIDES_ROOT, detectOsName, expandTargetPath, isInsidePath } from "./core.js";
-import { loadAgentIntegrations } from "./agent-integrations.js";
+import { LOCAL_OVERRIDES_ROOT, isInsidePath } from "./core.js";
 import { buildHookProjection } from "./hook-config.js";
-import { listAvailableProfiles, loadEffectiveTargets, readDefaultProfile, resolveProfile } from "./config.js";
+import { listAvailableProfiles, readDefaultProfile, resolveProfile } from "./config.js";
 import { hashPathContent } from "./digest.js";
+import { buildInstructionsInventory, formatInstructionsBlock } from "./instructions-view.js";
 import { loadImportLock, listProfileImportRecords } from "./import-lock.js";
 import { loadEffectiveProfileState } from "./profile-runtime.js";
 import { scanSkillDirectory } from "./skill-capabilities.js";
@@ -388,60 +388,6 @@ function buildHookInventoryItems(hooksDocument, agentRegistryById, selectedAgent
     .sort((left, right) => left.id.localeCompare(right.id));
 }
 
-async function buildInstructionsInventory(effectiveInstructions, selectedAgents = null) {
-  const osName = detectOsName();
-  const integrations = await loadAgentIntegrations();
-  const targets = await loadEffectiveTargets(osName).catch(() => ({}));
-  const agents = integrations
-    .filter((integration) => !selectedAgents || selectedAgents.has(integration.id))
-    .map((integration) => {
-      const rawTarget = normalizeOptionalText(targets?.[integration.id]?.instructionsFile);
-      const supported = integration.instructionsKind && integration.instructionsKind !== "unsupported" && rawTarget;
-      let target = null;
-      if (supported) {
-        try {
-          target = expandTargetPath(rawTarget, osName);
-        } catch {
-          target = rawTarget;
-        }
-      }
-      return {
-        id: integration.id,
-        status: !supported ? "unsupported" : effectiveInstructions ? "managed" : "inactive",
-        target
-      };
-    });
-  return {
-    present: Boolean(effectiveInstructions),
-    source: effectiveInstructions?.sourcePath ?? null,
-    bytes: effectiveInstructions?.bytes ?? 0,
-    contentHash: effectiveInstructions?.hash ?? null,
-    agents
-  };
-}
-
-function formatInstructionsAgentStatus(agent) {
-  const tone = agent.status === "managed" ? "success" : agent.status === "inactive" ? "warning" : "muted";
-  return formatBadge(agent.status, tone, process.stdout);
-}
-
-function formatInstructionsBlock(inventory) {
-  const instructions = inventory.instructions;
-  const lines = [renderSection("Instructions", { count: instructions?.present ? 1 : 0, stream: process.stdout })];
-  if (!instructions?.present) {
-    lines.push(renderSimpleList([], { empty: "(none: add instructions/AGENTS.md to the pack)" }));
-    return lines;
-  }
-  lines.push(
-    renderTable(
-      ["Agent", "Target", "Status"],
-      instructions.agents.map((agent) => [agent.id, agent.target ?? "-", formatInstructionsAgentStatus(agent)]),
-      { stream: process.stdout }
-    )
-  );
-  return lines;
-}
-
 function formatCommandState(command) {
   const badges = [];
   badges.push(command.enabled ? success("enabled", process.stdout) : warning("disabled", process.stdout));
@@ -802,42 +748,6 @@ export async function cmdListHooks({ profile, format, detail = "concise", agents
     ? hooks.map((item) => [item.name, item.event, item.actionType, formatHookState(item)])
     : hooks.map((item) => [item.name, item.event, item.actionType]);
   process.stdout.write(`${renderTable(headers, rows, { stream: process.stdout })}\n`);
-}
-
-export async function cmdListInstructions({ profile, format, agents = null }) {
-  const explicitProfile = normalizeOptionalText(profile);
-  const resolvedProfile = explicitProfile ?? await readDefaultProfile();
-  if (!resolvedProfile) {
-    throw new Error("Profile is required. Set a default first with 'use <name>'.");
-  }
-
-  const inventory = await buildProfileInventory(resolvedProfile, { detail: "concise", agents });
-  if (format === "json") {
-    process.stdout.write(
-      `${JSON.stringify({ profile: resolvedProfile, instructions: inventory.instructions }, null, 2)}\n`
-    );
-    return;
-  }
-  if (!inventory.instructions.present) {
-    process.stdout.write("(no instructions)\n");
-    return;
-  }
-  process.stdout.write(
-    `${renderKeyValueRows(
-      [
-        { key: "Source", value: inventory.instructions.source },
-        { key: "Size", value: `${inventory.instructions.bytes} bytes` }
-      ],
-      { stream: process.stdout }
-    )}\n`
-  );
-  process.stdout.write(
-    `${renderTable(
-      ["Agent", "Target", "Status"],
-      inventory.instructions.agents.map((agent) => [agent.id, agent.target ?? "-", formatInstructionsAgentStatus(agent)]),
-      { stream: process.stdout }
-    )}\n`
-  );
 }
 
 export async function cmdListMcps({ profile, format }) {

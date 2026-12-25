@@ -56,6 +56,7 @@ export const SCHEMAS = {
   profile: path.join(ASSETS_ROOT, "contracts", "inputs", "profile.schema.json"),
   packManifest: path.join(ASSETS_ROOT, "contracts", "inputs", "pack-manifest.schema.json"),
   mcpServers: path.join(ASSETS_ROOT, "contracts", "inputs", "mcp-servers.schema.json"),
+  instructionIncludes: path.join(ASSETS_ROOT, "contracts", "inputs", "instruction-includes.schema.json"),
   skillSettings: path.join(ASSETS_ROOT, "contracts", "inputs", "skill-settings.schema.json"),
   commands: path.join(ASSETS_ROOT, "contracts", "inputs", "commands.schema.json"),
   hooks: path.join(ASSETS_ROOT, "contracts", "inputs", "hooks.schema.json"),

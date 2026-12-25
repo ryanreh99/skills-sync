@@ -4,8 +4,7 @@ import { collectImportedSkillEntries, collectLocalSkillEntries } from "../../../
 import { getCommitObjectType, getLockKey } from "../../../../infra/internal/upstreams.js";
 import { loadAgentIntegrations, resolveAgentRuntimePath } from "../../../../infra/internal/agent-integrations.js";
 import { validateProjectedHookConfigForAgent } from "../../../../infra/internal/hook-config.js";
-import { getBundleInstructionsPath } from "../../../../infra/internal/instructions.js";
-import { fileSha256 } from "../../../../infra/internal/core.js";
+import { getBundleInstructionsPath, readBundleInstructions } from "../../../../infra/internal/instructions.js";
 import { validateProjectedMcpConfigForAgent } from "../../../../infra/internal/mcp-config.js";
 import { readAgentSkillFolders } from "../../../../infra/internal/agent-skill-folders.js";
 import { planBundledSkillProjection } from "../../../../infra/internal/adapters/common.js";
@@ -156,14 +155,18 @@ async function validateRuntimeArtifacts({
 
   const bundleInstructionsPath = getBundleInstructionsPath(getRuntimeBundlePath());
   const bundleInstructionsExists = await fs.pathExists(bundleInstructionsPath);
-  if (effectiveInstructions && !bundleInstructionsExists) {
+  if (effectiveInstructions?.problems.length > 0) {
+    for (const problem of effectiveInstructions.problems) {
+      addDoctorError(report, `Global instructions: ${problem}`);
+    }
+  } else if (effectiveInstructions && !bundleInstructionsExists) {
     addDoctorError(report, `Missing canonical instructions artifact: ${bundleInstructionsPath}. Run sync.`);
   } else if (!effectiveInstructions && bundleInstructionsExists) {
-    addDoctorWarning(report, `Canonical instructions artifact is stale (pack has no instructions/AGENTS.md): ${bundleInstructionsPath}. Run sync.`);
+    addDoctorWarning(report, `Canonical instructions artifact is stale (the profile has no instructions): ${bundleInstructionsPath}. Run sync.`);
   } else if (effectiveInstructions && bundleInstructionsExists) {
-    const bundleHash = await fileSha256(bundleInstructionsPath);
-    if (bundleHash !== effectiveInstructions.hash) {
-      addDoctorError(report, `Canonical instructions differ from pack instructions/AGENTS.md at ${bundleInstructionsPath}. Run sync.`);
+    const bundled = await readBundleInstructions(getRuntimeBundlePath());
+    if (bundled?.hash !== effectiveInstructions.hash || bundled.expanded.hash !== effectiveInstructions.expanded.hash) {
+      addDoctorError(report, `Canonical instructions differ from the pack's instructions at ${bundleInstructionsPath}. Run sync.`);
     }
   }
 }

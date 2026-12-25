@@ -30,11 +30,11 @@ import {
   cmdListCommands,
   cmdListEverything,
   cmdListHooks,
-  cmdListInstructions,
   cmdListLocalSkills,
   cmdListMcps,
   cmdShowProfileInventory
 } from "../../infra/internal/inventory.js";
+import { cmdListInstructions, cmdProfileSetInclude } from "../../infra/internal/instructions-view.js";
 import { parseAgentFilterOption } from "../../infra/internal/agent-registry.js";
 import { cmdProfileExport, cmdProfileImport } from "../../infra/internal/profile-transfer.js";
 import {
@@ -231,6 +231,7 @@ function preflightUnknownCommandCheck(argv) {
     "remove-mcp",
     "set-skill",
     "set-mcp",
+    "set-include",
     "export",
     "import",
     "add-upstream",
@@ -1072,7 +1073,7 @@ function createProgram() {
     });
   listCommand
     .command("instructions")
-    .description("Show the global instructions file (instructions/AGENTS.md) and its per-agent targets.")
+    .description("Show the global instructions (the pack's instructions/*.md), the files they include, and what each agent gets.")
     .option("--profile <name>", "profile name (defaults to active/default profile)")
     .option("--format <format>", "output format: text|json", "text")
     .action((options) => {
@@ -1650,6 +1651,20 @@ function createProgram() {
       });
       await cmdProfileSetMcp({ profile: resolved.profile, name: resolved.server, changes });
       await runPostMutationSync(resolved.profile, { noSync: options.sync === false });
+    });
+  profileCommand
+    .command("set-include <path>")
+    .description("Choose what agents that do not follow an @path line to a file outside the pack get: its text or the line.")
+    .option("--enable", "send them the text of the file")
+    .option("--disable", "send them the line as it is")
+    .option("--profile <name>", "profile name (defaults to active/default profile)")
+    .option("--no-sync", "skip the automatic sync after the change")
+    .action(async (includePath, options) => {
+      if (Boolean(options.enable) === Boolean(options.disable)) {
+        throw new Error("profile set-include needs either --enable or --disable.");
+      }
+      await cmdProfileSetInclude({ profile: options.profile, includePath, enable: options.enable === true });
+      await runPostMutationSync(options.profile ?? null, { noSync: options.sync === false });
     });
   profileCommand
     .command("diff <left> <right>")
