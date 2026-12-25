@@ -16,6 +16,7 @@ import {
   pathsEqual,
   resolveLinkTarget
 } from "./core.js";
+import { hashPathContent } from "./digest.js";
 import {
   clearStagedDirectories,
   dropPreviousDirectory,
@@ -166,10 +167,18 @@ const CHANGES = {
       await fs.copy(from, `${copyPath}${HALF_COPY_ENDING}`);
       await move(`${copyPath}${HALF_COPY_ENDING}`, copyPath);
     },
-    undo: async ({ path: copyPath, folders }) => {
+    undo: async ({ from, path: copyPath, folders }) => {
       await fs.rm(`${copyPath}${HALF_COPY_ENDING}`, { recursive: true, force: true });
-      await fs.rm(copyPath, { recursive: true, force: true });
+      if (await existsOrLink(copyPath)) {
+        // Between a stopped process and this one the user can have put something of their own there.
+        const isTheCopy = (await fs.pathExists(from)) && (await hashPathContent(copyPath)) === (await hashPathContent(from));
+        if (!isTheCopy) {
+          return `${copyPath} was changed in the meantime, so it was left as it is.`;
+        }
+        await fs.rm(copyPath, { recursive: true, force: true });
+      }
       await undoFolders(folders);
+      return null;
     }
   },
   swapFolder: {

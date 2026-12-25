@@ -75,6 +75,18 @@ test("a group of changes is taken back when a later one fails or the user stops 
     await assert.rejects(runUndoable(stopped), CancelledError);
     assert.deepEqual(await describe(), before);
 
+    const replaced = async (make) => {
+      await make(changes);
+      await fs.rm(at("agent", "own"), { recursive: true });
+      await fs.mkdir(at("agent", "own"));
+      await fs.writeFile(at("agent", "own", "SKILL.md"), "made by the user meanwhile");
+      throw new Error("The next step failed.");
+    };
+    await assert.rejects(runUndoable(replaced));
+    assert.equal(await fs.readFile(at("agent", "own", "SKILL.md"), "utf8"), "made by the user meanwhile");
+    await fs.rm(at("agent"), { recursive: true });
+    assert.deepEqual(await describe(), before);
+
     await runUndoable((make) => make(changes));
     const after = Object.fromEntries(await describe());
     assert.equal("removed.md" in after, false);
