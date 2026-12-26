@@ -1,0 +1,20 @@
+{
+  "name": "skills-sync",
+  "interface": {
+    "displayName": "skills-sync"
+  },
+  "plugins": [
+    {
+      "name": "skills-sync",
+      "source": {
+        "source": "local",
+        "path": "./skills"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

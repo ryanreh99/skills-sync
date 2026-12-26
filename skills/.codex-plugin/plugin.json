@@ -1,0 +1,31 @@
+{
+  "name": "skills-sync",
+  "version": "1.5.0",
+  "description": "Teaches the agent when and how to use skills-sync, the CLI that keeps skills, MCP servers, slash commands, hooks and global instructions the same in Codex, Claude Code, Cursor, Copilot and Gemini CLI.",
+  "author": {
+    "name": "Ryan Rehman",
+    "url": "https://github.com/ryanreh99"
+  },
+  "homepage": "https://github.com/ryanreh99/skills-sync",
+  "repository": "https://github.com/ryanreh99/skills-sync",
+  "license": "MIT",
+  "keywords": ["skills", "mcp", "agents-md", "claude-code", "cursor", "gemini-cli", "copilot"],
+  "skills": "./skills-sync",
+  "interface": {
+    "displayName": "skills-sync",
+    "shortDescription": "One setup for all your agents",
+    "longDescription": "Ask Codex to copy your Claude Code skills and MCP servers here, to check whether your agents still match, or to set up a new computer from your saved setup. The plugin holds one skill that knows the skills-sync command line. The command itself is the npm package @ryanreh99/skills-sync and needs Node.js 20 or later.",
+    "developerName": "Ryan Rehman",
+    "category": "Developer Tools",
+    "capabilities": ["Interactive", "Read", "Write"],
+    "websiteURL": "https://github.com/ryanreh99/skills-sync",
+    "defaultPrompt": [
+      "Copy my Claude Code skills and MCP servers into Codex.",
+      "Check whether my coding agents still have the same setup.",
+      "Set up this computer from my saved agent setup."
+    ],
+    "brandColor": "#0F1521",
+    "composerIcon": "./.codex-plugin/icon.svg",
+    "logo": "./.codex-plugin/icon.svg"
+  }
+}

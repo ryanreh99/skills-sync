@@ -8,7 +8,9 @@
   "plugins": [
     {
       "name": "skills-sync",
-      "source": "./",
+      "source": "./skills",
+      "strict": false,
+      "skills": ["./skills-sync"],
       "description": "Teaches the agent when and how to use skills-sync to keep one agent setup in sync across Claude Code, Codex, Cursor, Copilot and Gemini CLI.",
       "category": "development",
       "tags": ["skills", "mcp", "agents-md", "codex", "cursor", "gemini-cli", "copilot"],
