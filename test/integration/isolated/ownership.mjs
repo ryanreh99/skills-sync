@@ -343,7 +343,9 @@ async function runUsageChecks() {
     assert.match(await codexPolicy("asked"), /display_name: "Asked"\npolicy:\n {2}allow_implicit_invocation: false/);
     assert.doesNotMatch(await read(path.join(pack, "skills", "asked", "agents", "openai.yaml")), /policy/, "the source must stay as it is.");
 
-    cli(["profile", "set-skill", "plain", "--agents", "claude,codex", "--manual"]);
+    const warnsAboutGemini = ({ stdout, stderr }) => /Gemini CLI cannot be told that/.test(stdout + stderr);
+    assert.ok(warnsAboutGemini(cli(["profile", "set-skill", "plain", "--manual", "--no-sync"])));
+    assert.ok(!warnsAboutGemini(cli(["profile", "set-skill", "plain", "--agents", "claude,codex", "--manual"])));
     assert.deepEqual(await Promise.all(agents.map((agent) => installed(agent, "plain"))), [true, true, false, false, false]);
     assert.match(await read(path.join(skills(".claude"), "plain", "SKILL.md")), /disable-model-invocation: true/);
     assert.match(await codexPolicy("plain"), /allow_implicit_invocation: false/);

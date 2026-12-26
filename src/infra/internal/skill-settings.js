@@ -1,6 +1,7 @@
 import fs from "fs-extra";
 import path from "node:path";
-import { SCHEMAS, assertJsonFileMatchesSchema, assertObjectMatchesSchema, logInfo, writeJsonFile } from "./core.js";
+import { SCHEMAS, assertJsonFileMatchesSchema, assertObjectMatchesSchema, logInfo, logWarn, writeJsonFile } from "./core.js";
+import { loadAgentIntegrations } from "./agent-integrations.js";
 
 // How a profile uses its skills: on or off, which agents get them, and whether an agent may start them
 // on its own. Kept in the pack's skills.json, apart from the skills, so imported skills stay untouched.
@@ -138,5 +139,14 @@ export async function saveSkillSetting({ packRoot, profileName, skillName, chang
   const next = normalizeDocument(document);
   await assertObjectMatchesSchema(next, SCHEMAS.skillSettings, settingsPath);
   await writeJsonFile(settingsPath, next);
-  logInfo(`Skill '${skillName}' in profile '${profileName}': ${describeEntrySettings(next.skills[skillName])}.`);
+  const setting = next.skills[skillName];
+  logInfo(`Skill '${skillName}' in profile '${profileName}': ${describeEntrySettings(setting)}.`);
+  if (setting?.invocation === "manual") {
+    const ignoring = (await loadAgentIntegrations())
+      .filter((agent) => agent.support.skills.manualOnly === "none" && reachesAgent(setting, agent.id))
+      .map((agent) => agent.name);
+    if (ignoring.length > 0) {
+      logWarn(`${ignoring.join(", ")} cannot be told that and may start it. Leave an agent out with --agents.`);
+    }
+  }
 }
