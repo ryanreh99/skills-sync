@@ -7,7 +7,10 @@ import { detectInstalledAgents } from "./agent-detection.js";
 import { loadAgentIntegrations, resolveAgentRuntimePath } from "./agent-integrations.js";
 import { parseAgentFilterOption } from "./agent-registry.js";
 import { STATE_PATH, UNLINKED_MARKER_PATH, formatStateDocument, readAppliedState } from "./applied-state.js";
+import { updateBackup } from "./backup.js";
 import { previewProfile, stageProfile } from "./build.js";
+import { describeSkippedCodexHooks } from "./codex-hook-trust.js";
+import { planComputerSettings, readComputerSettings } from "./computer-settings.js";
 import { readIfPresent, withConfigCopies } from "./config-copy.js";
 import { loadEffectiveTargets } from "./config.js";
 import {
@@ -34,6 +37,7 @@ import { withSyncLock } from "./sync-lock.js";
 import { createPlan, planConfigs, planFolders, planInstructions } from "./sync-plan.js";
 import { printReport } from "./sync-report.js";
 import { hasUnfinishedSync, recoverUnfinishedSync, runUndoable } from "./undo-log.js";
+import { UsageError } from "../../shared/errors.js";
 
 function listSpecs(integrations, targets, osName) {
   return integrations.flatMap((integration) =>
@@ -158,10 +162,14 @@ async function planSync(profileName, options) {
   if (!selection.agents?.size) {
     const detection = await detectInstalledAgents({ integrations, targets, osName, stateBindings });
     isReceiving = (spec) => detection.get(spec.tool)?.installed !== false;
+    const leftOut = [...detection].filter(([, result]) => result.leftOut).map(([tool]) => tool);
     for (const [tool, result] of quiet ? [] : detection) {
-      if (result.installed === false) {
+      if (result.installed === false && !result.leftOut) {
         logInfo(`Skipped ${tool}: not installed (${result.reason}). Run 'sync --agents ${tool}' to sync it anyway.`);
       }
+    }
+    if (!quiet && leftOut.length > 0) {
+      logInfo(`Left out on this computer: ${leftOut.join(", ")}. 'sync --agents <id>' brings one back.`);
     }
   }
   const specs = allSpecs.filter((spec) => isReceiving(spec) && selection.includesSurface(spec));
@@ -194,6 +202,7 @@ async function planSync(profileName, options) {
     ...complete,
     profile,
     targets,
+    broughtBack: [...(selection.agents ?? [])],
     otherBindings: stateBindings.filter((binding) => !previous.includes(binding)),
     state: {
       managedBy: MANAGED_BY,
@@ -222,11 +231,21 @@ async function changeAgents(plan, make) {
   return [...plan.otherBindings, ...plan.bindings, ...settings.bindings, ...plan.kept, ...settings.kept];
 }
 
+/** Changes which agents a sync leaves out, when `change` returns another list than it gets. */
+async function leaveOutAgents(change, make) {
+  const settings = await readComputerSettings();
+  const leftOutAgents = change(settings.leftOutAgents);
+  if (leftOutAgents.length !== settings.leftOutAgents.length) {
+    await make([planComputerSettings({ ...settings, leftOutAgents })]);
+  }
+}
+
 async function installPlan(plan, make) {
   const bindings = await changeAgents(plan, make);
   await restoreOwnAgentFiles(plan.targets, make);
   const content = formatStateDocument({ ...plan.state, appliedAt: new Date().toISOString(), bindings });
   await make([{ kind: "write", path: STATE_PATH, content }]);
+  await leaveOutAgents((agents) => agents.filter((agent) => !plan.broughtBack.includes(agent)), make);
   if (await fs.pathExists(UNLINKED_MARKER_PATH)) {
     await make([{ kind: "removeFile", path: UNLINKED_MARKER_PATH }]);
   }
@@ -241,8 +260,12 @@ function printMessages(plan, quiet = false) {
   (quiet ? [] : plan.notes).forEach((message) => logInfo(message));
 }
 
-function printSynced(plan, quiet) {
+async function printSynced(plan, quiet) {
   printMessages(plan, quiet);
+  const skippedHooks = await describeSkippedCodexHooks((await readAppliedState())?.bindings);
+  if (skippedHooks) {
+    logWarn(skippedHooks);
+  }
   if (!quiet) {
     logInfo(`Synced profile '${plan.profile}'.`);
     logInfo(`Target OS: ${plan.state.os}`);
@@ -276,7 +299,7 @@ export async function syncProfile(profileName, options = {}) {
   if (dryRun) {
     return previewProfile(profileName, (contentRoot, backup) => previewSync(profileName, options, contentRoot, backup));
   }
-  return withSyncLock(async () => {
+  const result = await withSyncLock(async () => {
     await recoverUnfinishedSync();
     const stage = await stageProfile(profileName, { quiet, suggestNextStep: false });
     try {
@@ -287,12 +310,14 @@ export async function syncProfile(profileName, options = {}) {
         await stage.saveLock(make);
       });
       await stage.announce();
-      printSynced(plan, quiet);
+      await printSynced(plan, quiet);
       return { dryRun: false, profile: plan.profile };
     } finally {
       await stage.discard();
     }
   });
+  await updateBackup(); // Other commands do not have to wait for a push.
+  return result;
 }
 
 /** Installs the runtime that is already built. */
@@ -304,7 +329,7 @@ export async function applyBindings(profileName, options = {}) {
     await recoverUnfinishedSync();
     const plan = await planSync(profileName, options);
     await runUndoable((make) => installPlan(plan, make));
-    printSynced(plan, options.quiet);
+    await printSynced(plan, options.quiet);
     return { dryRun: false, profile: plan.profile };
   });
 }
@@ -351,12 +376,30 @@ async function removePlanned(plan, make) {
   return bindings;
 }
 
+/** With `agents`, only those are unlinked, and later syncs leave them out until `sync --agents` names them. */
 export async function unlinkBindings(options = {}) {
-  const { dryRun = false } = options;
+  const { dryRun = false, agents = null, entities = null } = options;
+  if (agents && entities) {
+    throw new UsageError("--agents removes an agent completely, so it cannot be combined with --entities.");
+  }
+  if (agents !== null && !/\w/.test(agents)) {
+    throw new UsageError("Name the agents to remove, as in 'unlink --agents cursor'.");
+  }
+  const leaving = agents ? await parseAgentFilterOption(agents) : [];
+  const leave = (make) => leaveOutAgents((leftOut) => [...new Set([...leftOut, ...leaving])], make);
+  const noteLeaving = () => {
+    if (leaving.length > 0) {
+      logInfo(`Syncs on this computer leave out ${leaving.join(", ")} from now on. 'sync --agents ${leaving.join(",")}' brings ${leaving.length > 1 ? "them" : "it"} back.`);
+    }
+  };
   const work = async () => {
     const plan = await planUnlink(options);
     if (!plan) {
       logInfo("No active bindings to unlink.");
+      if (!dryRun && leaving.length > 0) {
+        await runUndoable(leave);
+        noteLeaving();
+      }
       return;
     }
     const { removed, skipped } = plan;
@@ -366,15 +409,20 @@ export async function unlinkBindings(options = {}) {
       printReport([...plan.report, ...plan.settings.report]);
       return;
     }
-    const remaining = await runUndoable((make) => removePlanned(plan, make));
+    const remaining = await runUndoable(async (make) => {
+      const bindings = await removePlanned(plan, make);
+      await leave(make);
+      return bindings;
+    });
     printMessages(plan);
     logInfo(`Unlink complete. Removed ${removed} binding(s), skipped ${skipped} binding(s).`);
-    if (remaining.length > 0) {
+    noteLeaving();
+    if (remaining.length > plan.otherBindings.length) {
       logWarn("State file still contains unresolved bindings. Run doctor for remediation steps.");
     }
   };
   // Without anything to unlink or to put back, there is no reason to make a lock in a home that may not have one.
-  const hasWork = (await fs.pathExists(STATE_PATH)) || (await hasUnfinishedSync());
+  const hasWork = leaving.length > 0 || (await fs.pathExists(STATE_PATH)) || (await hasUnfinishedSync());
   if (dryRun || !hasWork) {
     return work();
   }

@@ -1,5 +1,6 @@
 import fs from "fs-extra";
 import path from "node:path";
+import { readComputerSettings } from "./computer-settings.js";
 import { expandTargetPath } from "./core.js";
 
 // An agent counts as installed when skills-sync already manages it, or when the agent's own home
@@ -7,6 +8,8 @@ import { expandTargetPath } from "./core.js";
 // not count: links it created, *.skills-sync-backup-* copies, and the empty config shells that
 // `unlink` leaves (a 0-byte config.toml, `{ "mcpServers": {} }`). Otherwise every agent that
 // skills-sync ever touched would look installed forever.
+//
+// An agent that was removed with `unlink --agents` counts as not installed, whatever its folder holds.
 
 const MAX_SCAN_DEPTH = 3;
 const MAX_SCAN_ENTRIES = 400;
@@ -118,22 +121,24 @@ async function detectAgentInstall({ homeDirRaw, osName, managed = false }) {
 }
 
 /**
- * @returns {Promise<Map<string, { installed: boolean, reason: string, homeDir: string | null }>>}
+ * @returns {Promise<Map<string, { installed: boolean, leftOut: boolean, reason: string, homeDir: string | null }>>}
  */
 export async function detectInstalledAgents({ integrations, targets, osName, stateBindings = [] }) {
   const managedTools = new Set(
     (Array.isArray(stateBindings) ? stateBindings : []).map((binding) => binding?.tool).filter(Boolean)
   );
+  const { leftOutAgents } = await readComputerSettings();
   const results = new Map();
   for (const integration of Array.isArray(integrations) ? integrations : []) {
-    results.set(
-      integration.id,
-      await detectAgentInstall({
-        homeDirRaw: targets?.[integration.id]?.homeDir ?? null,
-        osName,
-        managed: managedTools.has(integration.id)
-      })
-    );
+    const leftOut = leftOutAgents.includes(integration.id);
+    const install = leftOut
+      ? { installed: false, reason: "left out on this computer", homeDir: null }
+      : await detectAgentInstall({
+          homeDirRaw: targets?.[integration.id]?.homeDir ?? null,
+          osName,
+          managed: managedTools.has(integration.id)
+        });
+    results.set(integration.id, { ...install, leftOut });
   }
   return results;
 }

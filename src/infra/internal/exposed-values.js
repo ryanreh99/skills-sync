@@ -16,11 +16,16 @@ function listServersWithSecrets(mcpServers) {
     .map(([name]) => name);
 }
 
-/** `packs` maps a profile's name to its MCP servers document, and `place` names the file or folder that holds them. */
-export function warnAboutPlainSecrets(packs, place) {
-  const found = Object.entries(packs).flatMap(([profileName, mcpServers]) =>
+/** Names the servers with a plain secret. `packs` maps a profile's name to its MCP servers document. */
+export function listPlainSecrets(packs) {
+  return Object.entries(packs).flatMap(([profileName, mcpServers]) =>
     listServersWithSecrets(mcpServers).map((server) => `${printable(server)} (${printable(profileName)})`)
   );
+}
+
+/** `place` names the file or folder that holds the packs. */
+export function warnAboutPlainSecrets(packs, place) {
+  const found = listPlainSecrets(packs);
   if (found.length > 0) {
     logWarn(
       `${place} has what looks like a plain secret from these MCP servers: ${found.join(", ")}. ` +

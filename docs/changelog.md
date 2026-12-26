@@ -18,6 +18,9 @@ Features
 - With `--format json`, a failure prints `{"error": {"code", "message"}}` on stdout, and `doctor` prints JSON
 - The interactive shell completes every command and option, and its Explorer offers commands, hooks, `set-skill` and `set-mcp`
 - `profile new-skill --description`
+- `workspace backup` keeps a file with the whole setup up to date after every sync, and with `--push` commits and pushes it
+- `unlink --agents` removes one agent and leaves it out of later syncs on this computer. `unlink` removed all agents or none
+- `sync` and `doctor` name the hooks that Codex skips because they are not trusted, changed after they were trusted, or are turned off
 - A plugin for Codex, beside the one for Claude Code. The [README](../README.md#let-your-agent-do-it) has the commands
 
 Changes
@@ -72,6 +75,7 @@ Fixes
 - A skill inside another skill was reported as unexpected, and `set-skill` for the outer one did not apply to it
 - `doctor --memory` did not notice stale paths on macOS and Linux
 - A source path starting with `~` failed when neither `HOME` nor `USERPROFILE` was set
+- Run by a git hook, skills-sync used the repository of that hook for its own git commands
 - The Claude Code plugin brought the whole repository and 92 MB of npm packages along. It is one skill of a few KB
 
 Docs

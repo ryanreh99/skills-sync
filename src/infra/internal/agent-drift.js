@@ -341,6 +341,7 @@ async function compareAgent(context, entities) {
     name: agent.name,
     managedSurface: agent.managedSurface,
     installed: agent.installed,
+    leftOut: agent.leftOut,
     parseErrors: agent.parseErrors,
     featureWarnings,
     classes: sortIssues(issues),

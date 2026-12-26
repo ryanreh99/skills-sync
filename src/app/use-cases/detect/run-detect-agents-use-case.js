@@ -17,6 +17,7 @@ export async function runDetectAgentsUseCase() {
     hasSkills: agent.exists.skills,
     hasMcp: agent.exists.mcp,
     installed: agent.installed,
+    leftOut: agent.leftOut,
     parseErrors: toPublicParseErrors(agent.parseErrors)
   }));
 

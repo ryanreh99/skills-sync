@@ -25,7 +25,7 @@ function isInSync({ summary, classes }) {
 // "drifted" is what makes the command exit 1. An agent with warnings alone reads as "ok", so real drift stands out.
 function formatStatus(agent) {
   if (!agent.installed) {
-    return muted("not installed");
+    return muted(agent.leftOut ? "left out" : "not installed");
   }
   if (isInSync(agent)) {
     return success("in sync");

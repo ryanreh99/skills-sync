@@ -22,7 +22,7 @@ function renderDetectText(result, stream = process.stdout) {
       ["Agent", "Status", "Surface", "Skills", "MCP", "Parse Errors", "Non-MCP Config"],
       result.tools.map((row) => [
         accent(row.tool, stream),
-        row.installed ? success("detected", stream) : warning("not detected", stream),
+        row.installed ? success("detected", stream) : row.leftOut ? muted("left out", stream) : warning("not detected", stream),
         row.managedSurface,
         row.hasSkills ? success("yes", stream) : muted("no", stream),
         row.hasMcp ? success("yes", stream) : muted("no", stream),

@@ -251,18 +251,25 @@ function addMissing(existing, incoming, keyOf) {
   return [...existing, ...incoming.filter((item) => !known.has(keyOf(item)))];
 }
 
-export async function cmdWorkspaceExport({ output, includeLock = false } = {}) {
+export async function buildCheckedManifest({ includeLock }) {
   const manifest = await buildWorkspaceManifest({ includeLock });
   await validateManifest(manifest, "The exported workspace");
+  return manifest;
+}
+
+/** Each profile's name with its MCP servers document. */
+export function listManifestServers(manifest) {
+  return Object.fromEntries(manifest.workspace.profiles.map(({ profile, pack }) => [profile.name, pack.mcpServers]));
+}
+
+export async function cmdWorkspaceExport({ output, includeLock = false } = {}) {
+  const manifest = await buildCheckedManifest({ includeLock });
   const outputPath = normalizeOptionalText(output) ? path.resolve(output) : WORKSPACE_MANIFEST_PATH;
   await writeJsonFile(outputPath, manifest);
   logInfo(
     `Exported workspace manifest to '${outputPath}' (${includeLock ? "config and lock pins" : "config only; pass --include-lock to pin revisions"}).`
   );
-  warnAboutPlainSecrets(
-    Object.fromEntries(manifest.workspace.profiles.map(({ profile, pack }) => [profile.name, pack.mcpServers])),
-    `'${outputPath}'`
-  );
+  warnAboutPlainSecrets(listManifestServers(manifest), `'${outputPath}'`);
 }
 
 /** With `replace`, the manifest wins over what is here. Without it, an import only adds. */

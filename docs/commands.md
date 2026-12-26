@@ -14,6 +14,7 @@ Every command and option. For how to do a task, see the [User guide](user-guide.
 - `init --from <repository> [--yes] [--dry-run] [--profile <name>]`: restore a workspace from git and sync it. See [Restore from git](#restore-from-git)
 - `sync [--profile <name>] [--entities <comma-list>] [--agents <comma-list>] [--dry-run]`: write the profile into the agents. See [How sync behaves](#how-sync-behaves)
 - `unlink [--entities <comma-list>] [--dry-run]`: take out what `sync` installed
+- `unlink --agents <ids> [--dry-run]`: take it out of the named agents only, and leave them out of later syncs on this computer. `sync --agents` brings one back
 - `doctor [--profile <name>] [--format text|json]`: check the workspace, the last sync and the agents' files
 - `doctor --skills [--format text|json]`: check the synced skills: descriptions, size, and settings an agent ignores. Read-only
 - `doctor --memory [--format text|json]`: compare Claude Code's and Codex's memories with your instructions. Read-only
@@ -157,13 +158,18 @@ So `agents drift --dry-run` can gate a script or a pre-commit hook.
 ## Workspace files
 
 - `workspace export [--output <path>] [--include-lock]`: write the whole workspace to one file
+- `workspace backup [--output <file>] [--push] [--off]`: keep such a file up to date after every sync. Without options, it says what is kept
 - `workspace import [--input <path>] [--replace]`: read it back
 - `workspace diff [--input <path>] [--format text|json]`: compare the file with the workspace
 - `workspace sync [--input <path>] [--dry-run]`: make the workspace like the file
 
-Without a path, they use `workspace/skills-sync.manifest.json`.
+Without a path, all but `workspace backup` use `workspace/skills-sync.manifest.json`.
 
 **Export.** The file holds config only (default profile, upstreams, profiles and packs) with sorted keys and identity-sorted lists, so the same config always exports to the same bytes. `--include-lock` adds lock pins (`upstream`, `ref`, `resolvedRevision`, `sourceIdentity`, `sourceDescriptor`); import records, timestamps and content hashes are never exported. The export names the MCP servers whose values look like plain secrets, because the file holds them as they are. So does `profile export`, which also records the time and has no lock pins.
+
+**Backup.** The file is what `workspace export --include-lock` writes, and it changes only when the setup does. With `--push` it has to be in a git repository. Then only that file is committed, also when others are changed or staged there, and the branch is pushed, together with commits of yours that were waiting. Nothing is written or pushed while an MCP server holds what looks like a plain secret. A backup that fails is a warning, the sync itself is done by then, and the next sync tries again.
+
+The setting belongs to this computer. It is in `workspace/state/computer.json`, with the agents that `unlink --agents` left out.
 
 **Import.** `workspace import` and `profile import` check the whole file before they change anything. Without `--replace` they only add: an existing profile, pack folder or source with another address is named and nothing is imported, and the default profile stays. With `--replace`, each pack becomes exactly what the file has.
 
@@ -196,6 +202,7 @@ An unknown command or option fails with the closest one that exists: `Unknown co
 - `sync`, `detect`, `list agents`, `agents inventory` and `agents drift` cover every agent. `sync --agents` picks some
 - `sync` skips agents that are not installed and says so. An agent counts as installed when skills-sync already manages it, or when its home directory (`~/.codex`, `~/.claude`, `~/.cursor`, `~/.copilot`, `~/.gemini`) holds a file the agent wrote. Empty folders, `*.skills-sync-backup-*` files and the empty config shells `unlink` leaves behind do not count
 - `sync --agents <id>` syncs an agent regardless; after that it is managed and keeps syncing until you run `unlink`
+- An agent removed with `unlink --agents` stays left out, whatever is in its folder, until `sync --agents` names it
 - What an agent cannot take, or takes only in part, is a warning in `agents inventory` and `agents drift`. It never stops an import or a sync. `sync` itself mentions only MCP servers it leaves out
 
 **All or nothing**
@@ -207,6 +214,7 @@ An unknown command or option fails with the closest one that exists: `Unknown co
 
 **What it tells you**
 
+- `sync` and `doctor` name the hooks of the profile that Codex skips, because they are not trusted yet, changed after you trusted them or are turned off there
 - `sync` names the imported skills it changed, and skills that a local source folder gained since the profile first used it but that the profile does not have
 
 **What it records**

@@ -34,6 +34,12 @@ export async function readCodexServers(text, filePath) {
   return isRecord(servers) ? servers : {};
 }
 
+/** What Codex remembers about each hook, by the hook's place: whether it is on, and the hash that was trusted. */
+export async function readCodexHookStates(text, filePath) {
+  const states = text.trim().length === 0 ? null : (await parseConfig(text, filePath)).hooks?.state;
+  return isRecord(states) ? states : {};
+}
+
 /** Throws unless the text is a config Codex can load. Called on every edited text before it is written. */
 export async function assertCodexConfig(text, filePath) {
   try {

@@ -115,7 +115,7 @@ async function readAgent(agent, { bindings, installation }) {
       parseErrors.push({ kind: name, path: entityPath, message: error.message });
     }
   }
-  return { ...agent, exists, installed: installation.installed, installReason: installation.reason, inventory, parseErrors };
+  return { ...agent, exists, installed: installation.installed, leftOut: installation.leftOut, installReason: installation.reason, inventory, parseErrors };
 }
 
 export async function collectAgentInventories() {

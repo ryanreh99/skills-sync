@@ -79,7 +79,7 @@ skills-sync profile add-skill --source ryanreh99/skills-sync --path skills/skill
 | Hooks | ✅ ¹ | ✅ | – | – | ✅ |
 | Global instructions | ✅ | ✅ | – ² | ✅ | ✅ |
 
-¹ Codex runs a new or changed hook only after you trust it with `/hooks`. ² Cursor keeps global rules in its settings screen, not in a file.
+¹ Codex runs a new or changed hook only after you trust it with `/hooks`; `sync` tells you which. ² Cursor keeps global rules in its settings screen, not in a file.
 
 Where an agent cannot take something, skills-sync leaves it out instead of writing a file the agent would ignore. `skills-sync agents drift --dry-run` lists what each agent did not get.
 
@@ -94,6 +94,8 @@ Where an agent cannot take something, skills-sync leaves it out instead of writi
 | Give every agent the same rules | Write `instructions/AGENTS.md` in your profile ([guide](https://github.com/ryanreh99/skills-sync/blob/main/docs/user-guide.md#global-instructions)) |
 | Write a command or hook once | `skills-sync profile add-command`, `skills-sync profile add-hook` ([guide](https://github.com/ryanreh99/skills-sync/blob/main/docs/user-guide.md#commands-and-hooks)) |
 | Set up another computer | `skills-sync init --from <you>/agent-setup`, instead of plain `init` ([guide](https://github.com/ryanreh99/skills-sync/blob/main/docs/user-guide.md#move-your-setup-to-another-computer)) |
+| Keep a backup up to date by itself | `skills-sync workspace backup --output <file> --push` ([guide](https://github.com/ryanreh99/skills-sync/blob/main/docs/user-guide.md#back-up-a-workspace)) |
+| Stop syncing an agent you no longer use | `skills-sync unlink --agents cursor` ([guide](https://github.com/ryanreh99/skills-sync/blob/main/docs/user-guide.md#start)) |
 | See whether an agent has drifted | `skills-sync agents drift --dry-run` ([guide](https://github.com/ryanreh99/skills-sync/blob/main/docs/user-guide.md#keep-agents-in-line)) |
 | Find skills that will not load, or are too long | `skills-sync doctor --skills` ([guide](https://github.com/ryanreh99/skills-sync/blob/main/docs/user-guide.md#check-your-skills)) |
 | Keep separate setups for work and home | `skills-sync new work`, `skills-sync use work`, then `skills-sync sync` ([guide](https://github.com/ryanreh99/skills-sync/blob/main/docs/user-guide.md#profiles)) |

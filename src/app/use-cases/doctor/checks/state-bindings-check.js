@@ -8,6 +8,7 @@ import {
 } from "../../../../infra/internal/core.js";
 import { getAgentIntegrationsById } from "../../../../infra/internal/agent-integrations.js";
 import { UNLINKED_MARKER_PATH } from "../../../../infra/internal/applied-state.js";
+import { describeSkippedCodexHooks } from "../../../../infra/internal/codex-hook-trust.js";
 import { loadEffectiveTargets } from "../../../../infra/internal/config.js";
 import { validateManagedHookBindingTargetForAgent } from "../../../../infra/internal/hook-config.js";
 import { planAgentMcpServers, validateManagedMcpBindingTargetForAgent } from "../../../../infra/internal/mcp-config.js";
@@ -82,6 +83,11 @@ export async function runStateBindingsCheck(report, state) {
 
   const bundleMcpPath = getRuntimeBundlePath("common", "mcp.json");
   const canonicalMcp = (await runtimePathExists("common", "mcp.json")) ? await fs.readJson(bundleMcpPath) : null;
+
+  const skippedHooks = await describeSkippedCodexHooks(state.bindings);
+  if (skippedHooks) {
+    addDoctorWarning(report, skippedHooks);
+  }
 
   for (const item of Array.isArray(state.keptOwn) ? state.keptOwn : []) {
     if (await existsOrLink(item.targetPath)) {

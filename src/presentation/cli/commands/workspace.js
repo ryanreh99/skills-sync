@@ -6,6 +6,8 @@ const { cmdWorkspaceDiff, cmdWorkspaceExport, cmdWorkspaceImport, cmdWorkspaceSy
   () => import("../../../infra/internal/workspace-manifest.js")
 );
 
+const { cmdWorkspaceBackup } = lazyFunctions(() => import("../../../infra/internal/backup.js"));
+
 export function addWorkspaceCommands(program) {
   const workspaceCommand = program.command("workspace").description("Manage full workspace manifests.");
   workspaceCommand
@@ -23,6 +25,18 @@ export function addWorkspaceCommands(program) {
       cmdWorkspaceExport({
         output: options.output,
         includeLock: options.includeLock === true
+      }));
+  workspaceCommand
+    .command("backup")
+    .description("Keep one file up to date with the whole workspace, after every sync. Without options, show what is kept.")
+    .option("--output <file>", "the file to keep up to date")
+    .option("--push", "the file is in a git repository: commit it and push the branch whenever it changes")
+    .option("--off", "stop updating the file")
+    .action((options) =>
+      cmdWorkspaceBackup({
+        output: options.output ?? null,
+        push: options.push === true,
+        off: options.off === true
       }));
   workspaceCommand
     .command("import")

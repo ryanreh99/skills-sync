@@ -61,6 +61,9 @@ Exit code 1 means that a command found something, 2 that it failed.
 - Choose who gets what: `skills-sync profile set-skill <name> --agents claude,codex`, `--disable`, or `--manual` (runs only when the user asks). `skills-sync profile set-mcp` takes `--agents` and `--disable`.
 - Check skills: `skills-sync doctor --skills` reports skills that will not load, or are so long that Claude Code drops their last sections.
 - Edit a skill in the pack or its source, never in an agent's folder: the next sync replaces it there and saves the edit under `workspace/backups/`.
+- Keep a backup by itself: `skills-sync workspace backup --output <file> --push` updates one file after every sync, and commits and pushes it when it is in a git repository. Ask the user before turning on `--push`.
+- An agent the user no longer uses: `skills-sync unlink --agents <id>` removes the profile from it and leaves it out of later syncs. `skills-sync sync --agents <id>` brings it back.
+- When `sync` or `doctor` says that Codex does not run a hook, tell the user. Only they can trust it, with `/hooks` in the Codex CLI.
 - Undo: `skills-sync unlink` removes everything skills-sync installed and restores instruction files it replaced.
 
 Run `skills-sync help` or see the command reference at https://github.com/ryanreh99/skills-sync/blob/main/docs/commands.md for every flag.

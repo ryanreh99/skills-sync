@@ -8,6 +8,7 @@ import { checkSkill } from "../../domain/doctor/skill-health.js";
 import { UsageError } from "../../shared/errors.js";
 import { normalizeOptionalText } from "../../shared/text.js";
 import { detectInstalledAgents } from "./agent-detection.js";
+import { readComputerSettings } from "./computer-settings.js";
 import { loadAgentIntegrations } from "./agent-integrations.js";
 import { ITEM_KINDS, findOwnItems, groupByKind, loadManagedBindings } from "./agent-own-items.js";
 import { parseAgentFilterOption } from "./agent-registry.js";
@@ -408,6 +409,10 @@ export async function cmdProfileImportAgent({
     throw new UsageError(`Name one agent to import from. Valid values: ${agentIds.join(", ")}.`);
   }
   const [agentId] = agentIds;
+  if ((await readComputerSettings()).leftOutAgents.includes(agentId)) {
+    // Its originals would move into the profile, and no sync would give it the profile's version back.
+    throw new UsageError(`Syncs on this computer leave out ${agentId}. Run 'sync --agents ${agentId}' first, then import from it.`);
+  }
   const packRoot = await resolveImportTarget(profile);
   const [found] = await findOwnItems({ profileName: profile, agentIds });
   found.problems.forEach((problem) => logWarn(problem));

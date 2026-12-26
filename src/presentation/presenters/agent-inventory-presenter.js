@@ -50,7 +50,7 @@ function renderAgent(agent) {
   const lists = LISTS.map(({ title, names }) => ({ title, names: names(agent.inventory) }));
   const countOf = (title) => String(lists.find((list) => list.title === title).names.length);
   const rows = [
-    ["Status", agent.installed ? success("detected") : warning("not detected")],
+    ["Status", agent.installed ? success("detected") : agent.leftOut ? muted("left out") : warning("not detected")],
     ["Surface", agent.managedSurface],
     ["Skills", countOf("Skills")],
     ["Commands", countOf("Commands")],
@@ -79,6 +79,7 @@ function toPublicAgent(agent) {
     hasNonMcpConfig: agent.hasNonMcpConfig,
     hasNonHookConfig: agent.hasNonHookConfig,
     installed: agent.installed,
+    leftOut: agent.leftOut,
     installReason: agent.installReason,
     hasSkillsPath: agent.exists.skills,
     hasCommandsPath: agent.exists.commands,

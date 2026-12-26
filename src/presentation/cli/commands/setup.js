@@ -70,6 +70,8 @@ export function addSetupCommands(program) {
     .command("unlink")
     .description("Remove managed runtime bindings using the state file.")
     .option("--entities <entities>", "optional comma-separated entity filter: skills,mcp,commands,hooks,instructions")
+    .option("--agents <ids>", "comma-separated agents to remove, and to leave out of later syncs on this computer")
     .option("--dry-run", "show what unlink would remove without mutating filesystem")
-    .action((options) => unlinkBindings({ dryRun: options.dryRun === true, entities: options.entities }));
+    .action((options) =>
+      unlinkBindings({ dryRun: options.dryRun === true, entities: options.entities, agents: options.agents ?? null }));
 }

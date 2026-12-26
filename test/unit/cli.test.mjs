@@ -166,7 +166,7 @@ test("the Explorer offers every command except those it leaves out on purpose", 
   }
   const offered = new Set(actions.map(({ label }) => nameOf(program, label.split(" "))));
   const left = listCommands(program).map(({ name }) => name).filter((name) => !offered.has(name));
-  assert.deepEqual(left, ["workspace export", "workspace import", "workspace diff", "workspace sync", "shell"]);
+  assert.deepEqual(left, ["workspace export", "workspace backup", "workspace import", "workspace diff", "workspace sync", "shell"]);
 
   const [more] = placeRemainingCommands(listCommands(program), createShellExplorerTree().filter((node) => node.id !== "mcps"));
   assert.equal(more.label, "More commands");
