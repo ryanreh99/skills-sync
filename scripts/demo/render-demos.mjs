@@ -83,22 +83,32 @@ const cliExpecting = (expectedStatus, ...args) => ({ kind: "cli", args, expected
 const shell = (text, action) => ({ kind: "shell", text, action });
 const comment = (text) => ({ kind: "comment", text });
 
+/** A Claude Code home with two skills and an MCP server that somebody added by hand. */
+function writeClaudeSetup({ home }) {
+  const skills = {
+    "code-review": "Reviews a diff for bugs. Use before committing.",
+    "release-notes": "Writes release notes from merged pull requests. Use when a version is tagged."
+  };
+  for (const [name, description] of Object.entries(skills)) {
+    const dir = path.join(home, ".claude", "skills", name);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "SKILL.md"), `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n`);
+  }
+  const mcpServers = { github: { type: "http", url: "https://api.githubcopilot.com/mcp/" } };
+  fs.writeFileSync(path.join(home, ".claude.json"), `${JSON.stringify({ mcpServers }, null, 2)}\n`);
+}
+
 const SCENARIOS = {
   "sync-everywhere": {
-    title: "skills-sync: one profile, every agent",
+    title: "skills-sync: from one agent to all of them",
     cols: 92,
     rows: 22,
+    setup: [writeClaudeSetup],
     steps: [
-      comment("# Author skills, MCP servers, commands and instructions once"),
+      comment("# Claude Code is set up by hand. The other agents have nothing yet"),
       cli("init"),
-      cli("profile", "new-skill", "code-review"),
-      cli("profile", "add-mcp", "github", "--url", "https://api.githubcopilot.com/mcp/", "--transport", "http", "--no-sync"),
-      cli("profile", "add-command", "review-pr", "--body", "Review the staged diff and flag risky changes.", "--no-sync"),
-      shell('echo "Run the tests before calling work done." > ~/.skills-sync/workspace/packs/personal/instructions/AGENTS.md', (sandbox) => {
-        fs.writeFileSync(path.join(sandbox.pack, "instructions", "AGENTS.md"), "Run the tests before calling work done.\n");
-      }),
-      comment("# Project it into Codex, Claude Code, Cursor, Copilot and Gemini"),
-      cli("sync"),
+      cli("profile", "import-agent", "claude", "--all"),
+      comment("# Every agent now has the same setup, in its own format"),
       cli("agents", "drift", "--dry-run")
     ]
   },
@@ -172,7 +182,7 @@ function recordScenario(name, scenario, { print }) {
       return;
     }
 
-    const timeline = buildTimeline(timelineSteps);
+    const timeline = buildTimeline(timelineSteps, { cols: scenario.cols });
     const svg = renderSvg(timeline, scenario);
     const target = path.join(outputDir, `${name}.svg`);
     fs.writeFileSync(target, svg);

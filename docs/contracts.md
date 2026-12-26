@@ -1,5 +1,7 @@
 # Contracts
 
+The format of the files in a workspace, for writing them by hand or from a script. The commands write the same files, and every file is checked against its schema when it is read.
+
 ## Inputs
 
 ### Profile
@@ -7,26 +9,30 @@ Path:
 - `workspace/profiles/<name>.json`
 
 Schema:
-- `internal/contracts/inputs/profile.schema.json`
+- `src/assets/contracts/inputs/profile.schema.json`
 
 Shape:
 ```json
-{ "name": "personal", "packPath": "workspace/packs/personal" }
+{ "schemaVersion": 2, "name": "work", "packPath": "workspace/packs/work", "extends": "personal" }
 ```
+
+Notes:
+- `extends` is optional. The profile then has everything the named one has, and its own entries win where both have one.
+- `packPath` has to be a folder in `workspace/packs/`.
 
 ### Pack Manifest
 Path:
 - `<pack>/pack.json`
 
 Schema:
-- `internal/contracts/inputs/pack-manifest.schema.json`
+- `src/assets/contracts/inputs/pack-manifest.schema.json`
 
 ### Pack Sources
 Path:
 - `<pack>/sources.json`
 
 Schema:
-- `internal/contracts/inputs/pack-sources.schema.json`
+- `src/assets/contracts/inputs/pack-sources.schema.json`
 
 Shape:
 ```json
@@ -87,7 +93,7 @@ Shape:
 
 Notes:
 - Hooks are local profile-owned content in v1. They do not participate in upstream import or lockfile import rows.
-- Unsupported or partial hook translations are surfaced in sync, inventory, and drift instead of being silently dropped.
+- Unsupported or partial hook translations are listed by `agents inventory` and `agents drift`.
 - Hook projections are global profile intent. Agent capability metadata decides whether an agent gets a real projection, a lossy projection warning, or an unsupported skip.
 - An optional `targets` array of agent ids limits a hook to those agents (for example a script that only understands one agent's hook payload). Agents outside `targets` receive nothing and report no diagnostic.
 - An optional `onFailure` (`"block"` or `"continue"`) says whether the triggering action goes ahead when the hook itself fails. It reaches Claude Code command and http hooks; `"block"` anywhere else is reported as a lossy translation.
@@ -98,7 +104,7 @@ Path:
 - `<pack>/mcp/servers.json`
 
 Schema:
-- `internal/contracts/inputs/mcp-servers.schema.json`
+- `src/assets/contracts/inputs/mcp-servers.schema.json`
 
 Shape:
 ```json

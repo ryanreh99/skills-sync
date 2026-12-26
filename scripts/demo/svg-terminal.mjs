@@ -140,6 +140,30 @@ function lineText(runs) {
   return runs.map((run) => run.text).join("");
 }
 
+/** Breaks a line that is wider than the terminal at the last space that fits. */
+function wrapRuns(runs, cols) {
+  const text = lineText(runs).trimEnd();
+  if (text.length <= cols) {
+    return [runs];
+  }
+  const space = text.lastIndexOf(" ", cols);
+  const cut = space > 0 ? space + 1 : cols;
+  const head = [];
+  const tail = [];
+  let column = 0;
+  for (const run of runs) {
+    const at = Math.max(0, cut - column);
+    if (at > 0) {
+      head.push({ ...run, text: run.text.slice(0, at) });
+    }
+    if (at < run.text.length) {
+      tail.push({ ...run, text: run.text.slice(at) });
+    }
+    column += run.text.length;
+  }
+  return [head, ...wrapRuns(tail, cols)];
+}
+
 function escapeXml(text) {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
@@ -205,7 +229,7 @@ export function buildTimeline(steps, options = {}) {
     typing.push({ lineIndex, start: time + 250, end: time + 250 + typingMs, chars: step.text.length });
     time += 250 + typingMs + 350;
 
-    const outputLines = parseAnsiLines(step.output ?? "");
+    const outputLines = parseAnsiLines(step.output ?? "").flatMap((runs) => wrapRuns(runs, options.cols ?? Infinity));
     for (const runs of outputLines) {
       lines.push({ runs, at: time });
       time += lineMs;

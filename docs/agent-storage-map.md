@@ -1,12 +1,10 @@
-# Agent Storage Map (Validated)
+# Agent storage map
 
-This document records the current source-of-truth findings for runtime storage and config behavior for:
-- Codex CLI (OpenAI)
-- Claude Code (Anthropic)
-- Cursor
-- Gemini CLI
+Where each agent keeps its settings, skills, instructions and memory, with links to the documentation that says so.
 
-If a field is not clearly documented in official docs, it is marked **UNVERIFIED** and `skills-sync` uses a conservative default.
+[Codex CLI](#codex-cli-openai) · [Claude Code](#claude-code-anthropic) · [Cursor](#cursor) · [GitHub Copilot](#github-copilot) · [Gemini CLI](#gemini-cli-google)
+
+What an agent's documentation does not say clearly is marked **UNVERIFIED**, and `skills-sync` uses a careful default there.
 
 ## Codex CLI (OpenAI)
 

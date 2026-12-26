@@ -1,4 +1,4 @@
-# Agent Integrations
+# Agent integrations
 
 One JSON file per agent, `src/assets/integrations/agents/<id>.json`, describes where the agent keeps its files, in which formats, and what it supports. One projector, `src/infra/internal/agent-projector.js`, works from these files for every agent.
 
@@ -16,7 +16,7 @@ Every key is required and nothing fills in a missing one, so a file says all the
 | Claude Code | yes | yes | Commands render as markdown files with frontmatter. Hooks merge into the `hooks` key of `~/.claude/settings.json`. The only agent with `onFailure`, which lets a guard fail closed. |
 | Cursor | yes | no | Commands render as markdown files. Cursor documents `~/.cursor/hooks.json`, but its event model differs from the normalized one and user-level loading is unreliable in the Cursor CLI, so hooks stay unsupported for now. |
 | Gemini CLI | yes | yes | Commands render as TOML files. Hooks merge into the shared JSON settings file. |
-| GitHub Copilot | no | no | Repo-scoped custom instructions and hooks are out of scope for v1 user-scope sync. |
+| GitHub Copilot | no | no | Its custom instructions and hooks for one repository are not part of a personal setup. |
 
 Unsupported or partial cases stay visible in `agents inventory`, `agents drift`, and sync diagnostics instead of being silently flattened away.
 
@@ -88,9 +88,7 @@ The `kind` fields choose how a file is written and read. The support maps only s
 ## What To Check
 
 - `sync` writes runtime projections to `~/.skills-sync/internal/.<agent>/`.
-- `apply` links skills into the expected target directory.
-- `apply` also links or copies commands into the expected target directory when supported.
-- `apply` merges managed hook config into the expected target file when supported.
+- `sync` links skills one by one into the agent's skills folder, puts commands in its commands folder and merges hooks into its hook config, where supported.
 - MCP config is written in the agent's native shape.
 - `agents inventory` detects the installed skills, commands, hooks, and MCP servers cleanly.
 - `agents drift --dry-run` only reports real drift, skipped unsupported surfaces, and honest lossy translations.

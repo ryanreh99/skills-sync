@@ -7,7 +7,7 @@ Features
 - `init` writes a `.gitignore` for the workspace, and `init`, `sync` and exports name MCP servers whose values look like plain secrets before those leave the computer
 - MCP servers can have headers: `profile add-mcp --header`. Headers, `env` values, arguments and addresses can name an environment variable as `${NAME}`, which each agent gets in its own form. A server is left out of an agent that cannot read it, and `sync`, `doctor` and `agents drift` say why
 - `profile import-agent <agent>` copies the skills, commands and MCP servers you already have in one agent into the profile, so every agent gets them. `init` says when there is something to import
-- `profile set-skill` turns a skill on or off, limits it to some agents, or makes it run only when you ask. `profile set-mcp` does the first two for MCP servers
+- `profile set-skill` turns a skill on or off, limits it to some agents, or makes it run only when you ask, and names an agent that cannot be told so. `profile set-mcp` does the first two for MCP servers
 - A skill marked `disable-model-invocation: true` runs only when asked in Codex too: its copy gets the matching `agents/openai.yaml` policy
 - `doctor --skills` reports skills that will not load, descriptions that are missing, too long or misread as YAML, skills so long that Claude Code drops their last sections after summarizing a chat, and settings some agents ignore. `sync` prints the serious ones
 - Global instructions can be split over several `.md` files in the pack's `instructions/` folder, and a line `@style.md` is replaced by that file for every agent. A child profile replaces its parent's instructions file by file
@@ -18,6 +18,7 @@ Features
 - With `--format json`, a failure prints `{"error": {"code", "message"}}` on stdout, and `doctor` prints JSON
 - The interactive shell completes every command and option, and its Explorer offers commands, hooks, `set-skill` and `set-mcp`
 - `profile new-skill --description`
+- A plugin for Codex, beside the one for Claude Code. The [README](../README.md#let-your-agent-do-it) has the commands
 
 Changes
 - `sync` changes only what differs. It used to remove and make again every link, command file and MCP entry
@@ -71,6 +72,10 @@ Fixes
 - A skill inside another skill was reported as unexpected, and `set-skill` for the outer one did not apply to it
 - `doctor --memory` did not notice stale paths on macOS and Linux
 - A source path starting with `~` failed when neither `HOME` nor `USERPROFILE` was set
+- The Claude Code plugin brought the whole repository and 92 MB of npm packages along. It is one skill of a few KB
+
+Docs
+- The README starts with the two ways to begin, and the user guide has one section per task. Details moved from the README to the guide, and `docs/README.md` lists every page
 
 ## 1.4.2
 
