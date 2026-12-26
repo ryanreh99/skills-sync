@@ -82,15 +82,28 @@ async function fetchSingleRefAndResolveCommit(repoPath, ref) {
 // Windows limits a path to 260 characters unless git is told otherwise, and stops a checkout halfway.
 const GIT_OPTIONS = process.platform === "win32" ? ["-c", "core.longpaths=true"] : [];
 
+// Git tells its hooks which repository they run for, through variables such as GIT_DIR. They would point every
+// command here at that repository too, when a git hook runs skills-sync.
+const REPOSITORY_VARIABLES = new Set(
+  (
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_DIR GIT_GRAFT_FILE GIT_IMPLICIT_WORK_TREE GIT_INDEX_FILE " +
+    "GIT_NO_REPLACE_OBJECTS GIT_OBJECT_DIRECTORY GIT_PREFIX GIT_REPLACE_REF_BASE GIT_SHALLOW_FILE GIT_WORK_TREE"
+  ).split(" ")
+);
+
+const listOwnEnvironment = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => !REPOSITORY_VARIABLES.has(name)));
+
 /**
  * Repositories and refs come from files that may be somebody else's. Every command that takes one puts it
  * after `--`, because git would obey a name like `--upload-pack=<command>` as an option.
  */
 export async function runGit(args, options = {}) {
-  const { cwd = process.cwd(), allowFailure = false } = options;
+  const { cwd = process.cwd(), allowFailure = false, env = {}, timeout = 0 } = options;
   try {
     const { stdout } = await execFileAsync("git", [...GIT_OPTIONS, ...args], {
       cwd,
+      env: { ...listOwnEnvironment(), ...env },
+      timeout,
       encoding: "utf8",
       maxBuffer: 1024 * 1024 * 16
     });
