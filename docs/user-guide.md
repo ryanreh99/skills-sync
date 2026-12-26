@@ -126,7 +126,7 @@ skills-sync profile add-skill --upstream team --path skills/release-notes
 [ -n "$SKILLS_SYNC_BACKUP" ] || skills-sync sync
 ```
 
-The first part skips the commits that `workspace backup --push` makes.
+The first part skips the commits that `workspace backup --push` makes. On Windows, also add the line `/.githooks/* text eol=lf` to the repository's `.gitattributes`, because a hook with Windows line endings does not run.
 
 ## Update imported skills
 
