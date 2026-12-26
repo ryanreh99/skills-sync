@@ -34,7 +34,7 @@ Hooks and `CLAUDE.md` are not taken over. Add them as [hooks](https://github.com
 
 ```bash
 skills-sync profile add-mcp aws-docs --url https://knowledge-mcp.global.api.aws --no-sync
-skills-sync profile new-skill code-review --description "Reviews a diff for bugs. Use before committing."
+skills-sync profile new-skill code-review --description "Finds bugs in a diff. Use before committing."
 skills-sync sync --dry-run
 skills-sync sync
 ```
