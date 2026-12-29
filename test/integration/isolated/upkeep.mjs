@@ -25,6 +25,15 @@ function git(cwd, ...args) {
   return execFileSync("git", [...identity, ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
 
+/** The git commands that `work` starts, each without the options in front of its name. Git itself writes them down. */
+async function listGitCommands(home, work) {
+  const trace = path.join(home, "git-trace.jsonl");
+  await fs.rm(trace, { force: true });
+  work({ GIT_TRACE2_EVENT: trace });
+  const events = (await read(trace)).trim().split("\n").map((line) => JSON.parse(line));
+  return events.filter((event) => event.event === "start").map(({ argv }) => argv.slice(argv[1] === "-c" ? 3 : 1).join(" "));
+}
+
 async function withHome(label, fn) {
   // git prints real paths, and the temporary folder of macOS is a link.
   const home = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), `skills-sync-upkeep-${label}-`)));
@@ -132,6 +141,41 @@ async function runHookTrustChecks() {
   });
 }
 
+async function runRepeatedSyncChecks() {
+  await withHome("repeat", async ({ home, run }) => {
+    const source = path.join(home, "source");
+    for (const name of ["one", "two"]) {
+      await write(path.join(source, "skills", name, "SKILL.md"), skillText(name));
+    }
+    git(source, "init", "--quiet", "--initial-branch=main");
+    git(source, "add", "--all");
+    git(source, "commit", "--quiet", "--message=fixture");
+    run(["upstream", "add", "source", "--source", source, "--provider", "git", "--default-ref", "main"]);
+    run(["profile", "add-skill", "--upstream", "source", "--path", "skills/one", "--path", "skills/two"]);
+    const sync = () => listGitCommands(home, (extraEnv) => run(["sync"], { extraEnv }));
+    const clone = path.join(home, ".skills-sync", "upstreams_cache", "source");
+    const installed = path.join(home, ".claude", "skills", "vendor__source__one", "SKILL.md");
+    assert.equal(await read(installed), skillText("one"));
+    const lock = path.join(home, ".skills-sync", "workspace", "skills-sync.lock.json");
+    const lockBefore = await read(lock);
+    assert.deepEqual(await sync(), ["--version"], "the cache answers everything else.");
+    assert.equal(await read(lock), lockBefore);
+
+    // Without the note that every file is there, git writes them again.
+    await fs.rm(path.join(clone, ".git", "skills-sync-checkout"));
+    await fs.rm(path.join(clone, "skills", "one", "SKILL.md"));
+    assert.equal((await sync()).some((command) => command.startsWith("checkout --force")), true);
+    assert.equal(await read(installed), skillText("one"));
+
+    // A clone of another repository is replaced, whatever its note says.
+    git(clone, "config", "remote.origin.url", path.join(home, "elsewhere"));
+    await write(path.join(clone, "skills", "one", "SKILL.md"), "from elsewhere\n");
+    assert.equal((await sync()).some((command) => command.startsWith("clone ")), true);
+    assert.equal(await read(installed), skillText("one"));
+    assert.equal(await read(lock), lockBefore);
+  });
+}
+
 async function runBackupFileChecks() {
   await withHome("file", async ({ home, run, workspace }) => {
     const folder = path.join(home, "backups");
@@ -180,7 +224,8 @@ async function runPushedBackupChecks() {
     assert.match(run(["workspace", "backup"]), /commits and pushes it/);
     assert.match(run(["profile", "remove-mcp", "docs"]), /Backup updated and pushed/);
     assert.equal(commits(remote), 2);
-    assert.doesNotMatch(run(["sync"]), /Backup/);
+    const commands = await listGitCommands(home, (extraEnv) => assert.doesNotMatch(run(["sync"], { extraEnv }), /Backup/));
+    assert.deepEqual(commands.map((command) => command.split(" ")[0]), ["status"], "one look is enough for a backup that is pushed.");
 
     // A checkout with Windows line endings is the same backup.
     await write(file, (await read(file)).replaceAll("\n", "\r\n"));
@@ -238,4 +283,11 @@ async function runInsideGitHookChecks() {
   });
 }
 
-export const scenarios = [runLeftOutAgentChecks, runHookTrustChecks, runPushedBackupChecks, runBackupFileChecks, runInsideGitHookChecks];
+export const scenarios = [
+  runLeftOutAgentChecks,
+  runHookTrustChecks,
+  runPushedBackupChecks,
+  runBackupFileChecks,
+  runInsideGitHookChecks,
+  runRepeatedSyncChecks
+];

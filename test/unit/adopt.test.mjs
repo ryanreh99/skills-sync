@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { getAgentIntegrationsById } from "../../src/infra/internal/agent-integrations.js";
 import { readCommandFile } from "../../src/infra/internal/command-files.js";
-import { extractSkillSummary, parseSimpleFrontmatter } from "../../src/infra/internal/core.js";
+import { extractSkillSummaryFromMarkdown, parseSimpleFrontmatter } from "../../src/infra/internal/core.js";
 import { fetchRefAndResolveCommit } from "../../src/infra/internal/git-runtime.js";
 import { normalizeSourceInput, suggestLongerRef } from "../../src/infra/internal/source-normalization.js";
 import { shouldHandoffShellCommand } from "../../src/presentation/shell/index.js";
@@ -162,15 +162,9 @@ test("a skill header is read with its folded, literal and quoted values", async 
   });
 });
 
-test("a summary stays on one line, so a list can print it in a cell", async () => {
-  const folder = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-summary-"));
-  try {
-    const skillPath = path.join(folder, "SKILL.md");
-    await fs.writeFile(skillPath, "---\nname: x\ndescription: |\n  First line.\n  Second line.\n---\n");
-    assert.equal(await extractSkillSummary(skillPath), "First line. Second line.");
-  } finally {
-    await fs.rm(folder, { recursive: true, force: true });
-  }
+test("a summary stays on one line, so a list can print it in a cell", () => {
+  const markdown = "---\nname: x\ndescription: |\n  First line.\n  Second line.\n---\n";
+  assert.equal(extractSkillSummaryFromMarkdown(markdown), "First line. Second line.");
 });
 
 test("a command file is read back only when writing it again gives the same command", async () => {

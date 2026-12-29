@@ -31,15 +31,20 @@ export async function resolveWrittenPath(filePath) {
   return linkTarget === null ? filePath : resolveWrittenPath(path.resolve(path.dirname(filePath), linkTarget));
 }
 
+const nullIfMissing = (error) => {
+  if (error.code === "ENOENT") {
+    return null;
+  }
+  throw error;
+};
+
 /** Returns true when the file was written, false when it already held this content. */
 export async function writeFileAtomic(filePath, content, { mode } = {}) {
-  const targetPath = await resolveWrittenPath(filePath);
-  const current = await fs.stat(targetPath).catch((error) => {
-    if (error.code === "ENOENT") {
-      return null;
-    }
-    throw error;
-  });
+  // Only a link has to be followed. A folder above it that is one leads the new file to the same place as the old.
+  const found = await fs.lstat(filePath).catch(nullIfMissing);
+  const isLink = found?.isSymbolicLink() === true;
+  const targetPath = isLink ? await resolveWrittenPath(filePath) : filePath;
+  const current = isLink ? await fs.stat(targetPath).catch(nullIfMissing) : found;
   if (current && Buffer.from(content).equals(await fs.readFile(targetPath))) {
     return false;
   }

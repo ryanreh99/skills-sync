@@ -80,9 +80,6 @@ export const UPSTREAMS_CONFIG_PATHS = {
 
 export const LOCKFILE_PATH = path.join(LOCAL_OVERRIDES_ROOT, "skills-sync.lock.json");
 
-let ajv = null;
-const validatorCache = new Map();
-
 export function logInfo(message) {
   process.stdout.write(`${formatSkillsSyncTag(process.stdout)} ${message}\n`);
 }
@@ -190,13 +187,8 @@ export function extractSkillTitleFromMarkdown(markdown, fallbackTitle) {
   return fallbackTitle;
 }
 
-export async function extractSkillSummary(skillFilePath) {
-  if (!(await fs.pathExists(skillFilePath))) {
-    return "No summary provided.";
-  }
-
-  const raw = await fs.readFile(skillFilePath, "utf8");
-  const { frontmatter, bodyLines } = parseSimpleFrontmatter(raw);
+export function extractSkillSummaryFromMarkdown(markdown) {
+  const { frontmatter, bodyLines } = parseSimpleFrontmatter(markdown);
   const frontmatterSummary = frontmatter.summary ?? frontmatter.description;
   if (typeof frontmatterSummary === "string" && frontmatterSummary.trim().length > 0) {
     // Lists print it in a table cell, where a line break would split the row.
@@ -247,20 +239,6 @@ export async function writeJsonFileIfMissing(filePath, value) {
   return true;
 }
 
-async function getValidator(schemaPath) {
-  if (validatorCache.has(schemaPath)) {
-    return validatorCache.get(schemaPath);
-  }
-  const schema = await readJsonFile(schemaPath);
-  if (!ajv) {
-    const { default: Ajv } = await import("ajv");
-    ajv = new Ajv({ allErrors: true, strict: false });
-  }
-  const validate = ajv.compile(schema);
-  validatorCache.set(schemaPath, validate);
-  return validate;
-}
-
 function formatAjvErrors(errors = []) {
   return errors
     .map((item) => {
@@ -281,13 +259,14 @@ function isFromNewerVersion(value, schema) {
 }
 
 export async function assertObjectMatchesSchema(value, schemaPath, label) {
-  const validate = await getValidator(schemaPath);
-  const valid = validate(value);
-  if (!valid) {
-    if (isFromNewerVersion(value, validate.schema)) {
+  const { loadValidator } = await import("./validators.js"); // Not every command checks a document.
+  const validate = await loadValidator(schemaPath);
+  if (!validate(value)) {
+    const { errors } = validate;
+    if (isFromNewerVersion(value, await readJsonFile(schemaPath))) {
       throw createNewerVersionError(label);
     }
-    throw new Error(`Schema validation failed for ${label}: ${formatAjvErrors(validate.errors)}`);
+    throw new Error(`Schema validation failed for ${label}: ${formatAjvErrors(errors)}`);
   }
 }
 
@@ -331,7 +310,12 @@ export async function resolveLinkTarget(targetPath) {
     return null;
   }
 
-  let linkTarget = await fs.readlink(targetPath);
+  return readLinkTarget(targetPath);
+}
+
+/** The absolute path that a link leads to. The path given has to be a link. */
+export async function readLinkTarget(linkPath) {
+  let linkTarget = await fs.readlink(linkPath);
   if (process.platform === "win32") {
     if (linkTarget.startsWith("\\\\?\\")) {
       linkTarget = linkTarget.slice(4);
@@ -341,7 +325,7 @@ export async function resolveLinkTarget(targetPath) {
     }
   }
   if (!path.isAbsolute(linkTarget)) {
-    linkTarget = path.resolve(path.dirname(targetPath), linkTarget);
+    linkTarget = path.resolve(path.dirname(linkPath), linkTarget);
   }
   return path.resolve(linkTarget);
 }

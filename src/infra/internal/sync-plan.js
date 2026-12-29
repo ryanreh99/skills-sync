@@ -6,7 +6,7 @@ import fs from "fs-extra";
 import path from "node:path";
 import { readAgentSkillFolders } from "./agent-skill-folders.js";
 import { removeManagedEntries } from "./config-copy.js";
-import { MANAGED_BY, bindingMatches, normalizePathForCompare, pathsEqual, resolveLinkTarget, stableJsonStringify } from "./core.js";
+import { MANAGED_BY, bindingMatches, normalizePathForCompare, pathsEqual, readLinkTarget, stableJsonStringify } from "./core.js";
 import { bindingSurfaceForKind } from "./entity-surfaces.js";
 import { applyManagedHookConfigForAgent, readInstalledHooksForAgent } from "./hook-config.js";
 import {
@@ -17,6 +17,7 @@ import {
   selectInstructionsForAgent
 } from "./instructions.js";
 import { applyManagedMcpConfigForAgent, readInstalledMcpServersForAgent } from "./mcp-config.js";
+import { mapTogether } from "../../shared/map-together.js";
 
 const sha256 = (content) => crypto.createHash("sha256").update(content).digest("hex");
 
@@ -48,6 +49,15 @@ export function createPlan() {
 function createFolderView() {
   const removed = new Set();
   const made = new Map();
+  const onDisk = new Map();
+  /** What is at a path now. A plan changes nothing, so one look at each path is enough for all of its decisions. */
+  const readOnce = (filePath) => {
+    const key = normalizePathForCompare(filePath);
+    if (!onDisk.has(key)) {
+      onDisk.set(key, readEntry(filePath));
+    }
+    return onDisk.get(key);
+  };
   const isRemoved = (filePath) => {
     for (let current = path.resolve(filePath); removed.size > 0; current = path.dirname(current)) {
       if (removed.has(normalizePathForCompare(current))) {
@@ -61,11 +71,12 @@ function createFolderView() {
   };
   return {
     isRemoved,
+    readOnce,
     remove: (filePath) => removed.add(normalizePathForCompare(filePath)),
     add: (filePath, entry) => made.set(normalizePathForCompare(filePath), entry),
     /** Returns null, or `{ type: "link", target } | { type: "folder" } | { type: "file" }`. */
     async at(filePath) {
-      return made.get(normalizePathForCompare(filePath)) ?? (isRemoved(filePath) ? null : readEntry(filePath));
+      return made.get(normalizePathForCompare(filePath)) ?? (isRemoved(filePath) ? null : readOnce(filePath));
     }
   };
 }
@@ -82,7 +93,7 @@ async function readEntry(filePath) {
     throw error;
   }
   if (stats.isSymbolicLink()) {
-    return { type: "link", target: await resolveLinkTarget(filePath) };
+    return { type: "link", target: await readLinkTarget(filePath) };
   }
   return { type: stats.isDirectory() ? "folder" : "file" };
 }
@@ -145,7 +156,7 @@ async function haveSameFiles(leftRoot, rightRoot) {
 async function findEmptiedFolders(directories, view) {
   const emptied = [];
   for (const directory of [...directories].sort((left, right) => right.length - left.length)) {
-    if (view.isRemoved(directory) || (await readEntry(directory))?.type !== "folder") {
+    if (view.isRemoved(directory) || (await view.readOnce(directory))?.type !== "folder") {
       continue;
     }
     const isGone = (name) => {
@@ -174,7 +185,7 @@ async function planPreviousEntries(plan, view, previous, wantedAt) {
     path: binding.targetPath
   });
   for (const binding of previous) {
-    const entry = view.isRemoved(binding.targetPath) ? null : await readEntry(binding.targetPath);
+    const entry = view.isRemoved(binding.targetPath) ? null : await view.readOnce(binding.targetPath);
     if (!entry) {
       continue;
     }
@@ -229,6 +240,8 @@ export async function planFolders(plan, { previous, specs, createdDirectories, s
   }
   // Two agents can share a folder. The first one decides, or each sync would replace the other's entry.
   const wantedAt = new Map([...wanted].reverse().map((entry) => [normalizePathForCompare(entry.targetPath), entry]));
+  // Looks at all of them at the same time. One that cannot be read is an error only for a decision that needs it.
+  await mapTogether([...previous, ...wanted], ({ targetPath }) => view.readOnce(targetPath).catch(() => null));
   const { installedFiles, replaced } = await planPreviousEntries(plan, view, previous, wantedAt);
   // Agents share the copy of a skill, so it is compared once.
   const comparisons = new Map();

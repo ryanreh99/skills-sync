@@ -8,10 +8,10 @@ import { projectHooksForAgent } from "./hook-config.js";
 import { renderRuntimeMcpConfig } from "./mcp-config.js";
 import { projectSkillsForAgent } from "./skill-projection.js";
 
-/** Returns how each part got there, for the record in bundle.json. */
-export async function projectForAgent({ agent, runtimeInternalRoot, bundle }) {
+/** Returns how each part got there, for the record in bundle.json. `skillPaths` are the folders of the bundle's skills. */
+export async function projectForAgent({ agent, runtimeInternalRoot, bundle, skillPaths }) {
   const pathOf = (kind) => resolveAgentRuntimePath(runtimeInternalRoot, agent, kind);
-  const skillsMethod = await projectSkillsForAgent(bundle.bundleSkillsPath, pathOf("skills"), agent);
+  const skillsMethod = await projectSkillsForAgent(bundle.bundleSkillsPath, pathOf("skills"), agent, skillPaths);
   await fs.outputFile(pathOf("config"), renderRuntimeMcpConfig(await readJsonFile(bundle.bundleMcpPath), agent), "utf8");
   if (agent.commandKind !== "unsupported") {
     await projectCommandsForAgent({ bundleCommandsPath: bundle.bundleCommandsPath, runtimeCommandsPath: pathOf("commands"), agent });

@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { writeCompiledValidators } from "./build-validators.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -35,6 +36,7 @@ async function copyDirectorySorted(sourceDir, targetDir, isTopLevel = false) {
 
 await fs.rm(distRoot, { recursive: true, force: true });
 await copyDirectorySorted(srcRoot, distRoot, true);
+await writeCompiledValidators(distRoot);
 
 const executablePath = path.join(distRoot, "index.js");
 const cliContents = await fs.readFile(executablePath, "utf8");

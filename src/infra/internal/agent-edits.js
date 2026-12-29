@@ -14,13 +14,13 @@ import {
   writeJsonFile
 } from "./core.js";
 import { planBundledSkillProjection } from "./skill-projection.js";
+import { mapTogether } from "../../shared/map-together.js";
 
 // Agents reach the generated runtime through links, so a skill edited or created inside an agent's
 // folder is written into the runtime, which every build replaces. This module notices those files
 // before the old runtime goes away and keeps them.
 
 const MANIFEST_RELATIVE_PATH = path.join("common", "agent-files.json");
-const HASH_CONCURRENCY = 16;
 // Stands for every agent that links to the one shared copy of a skill.
 const ALL_AGENTS = "all-agents";
 // Files that tools write on their own; losing them loses nothing.
@@ -38,40 +38,24 @@ function fromPosix(value) {
   return value.split("/").join(path.sep);
 }
 
-async function mapConcurrently(items, worker) {
-  const results = new Array(items.length);
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(HASH_CONCURRENCY, items.length) }, async () => {
-      while (next < items.length) {
-        const index = next;
-        next += 1;
-        results[index] = await worker(items[index]);
-      }
-    })
-  );
-  return results;
-}
-
-async function listFiles(rootPath, relative = "", found = []) {
+async function listFiles(rootPath, relative = "") {
   const entries = await fs.readdir(path.join(rootPath, relative), { withFileTypes: true }).catch(() => []);
-  for (const entry of entries) {
+  const found = await mapTogether(entries, (entry) => {
     if (IGNORED_NAMES.has(entry.name.toLowerCase()) || entry.name.endsWith(".pyc") || entry.isSymbolicLink()) {
-      continue;
+      return [];
     }
     const next = path.join(relative, entry.name);
     if (entry.isDirectory()) {
-      await listFiles(rootPath, next, found);
-    } else if (entry.isFile()) {
-      found.push(toPosix(next));
+      return listFiles(rootPath, next);
     }
-  }
-  return found;
+    return entry.isFile() ? [toPosix(next)] : [];
+  });
+  return found.flat();
 }
 
 async function describeFiles(rootPath, describe) {
   const files = (await listFiles(rootPath)).sort((left, right) => left.localeCompare(right));
-  const values = await mapConcurrently(files, (file) => describe(path.join(rootPath, fromPosix(file))));
+  const values = await mapTogether(files, (file) => describe(path.join(rootPath, fromPosix(file))));
   return Object.fromEntries(files.map((file, index) => [file, values[index]]));
 }
 

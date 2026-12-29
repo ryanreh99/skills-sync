@@ -1,3 +1,9 @@
+## Unreleased
+
+Changes
+- A `sync` that finds nothing to change takes about half the time. The schema checks are compiled when the package is built, skills are read, copied and compared side by side, and a source that is already in the cache needs no git process of its own
+- A backup that is already pushed takes one git process after a sync. It used to take five
+
 ## 1.5.0
 
 Set up a new computer from git, keep keys out of your files, and trust a sync: it does all of its work or none, and leaves what is yours alone.

@@ -44,6 +44,8 @@ Each layer imports only from itself and from the layers below it. ESLint refuses
   - `entity-surfaces.js` has the one table of the kinds of things that agents get: skills, MCP servers, commands, hooks and instructions. `agent-drift.js` compares the two inventories with one table entry for each kind. A new kind needs an entry in both, a reader in `agent-inventory.js` and a writer in `agent-projector.js`.
   - `skill-projection.js` decides which agents can share the bundle's copy of a skill and writes the others. `folder-scan.js` finds skills below a folder. `mcp-adoption.js` copies an agent's MCP server into the profile.
   - `sync-plan.js` works out what a sync or an unlink will do; a real run and a dry run share it. `undo-log.js` has the table of changes a sync can make, each with what is noted before it and how it is taken back. `sync-lock.js` lets one command at a time do that. `applied-state.js` reads and writes the state.
+  - `validators.js` checks a document against its schema. The build replaces it in `dist/` with the compiled checks (`src/scripts/build-validators.mjs`), because compiling them on each run took longer than most of a sync.
+  - `git-runtime.js` runs git. A new process is slow on Windows, so a sync takes a pinned commit from the cache without one when two files in the clone say that it is the right repository with that commit checked out. `doctor` and `agents drift` always ask git.
   - `computer-settings.js` keeps what was chosen for this computer only: the agents that sync leaves out, and the backup file. `backup.js` writes that file after a sync, when the lock is free again, and never fails the sync. `codex-hook-trust.js` works out by Codex's own rule which hooks it skips; if Codex changes the hash, a unit test with a hash from Codex 0.179 still passes, so compare with a new version now and then.
   - `mcp-agent-format.js` knows how each agent writes an MCP server, its headers and its environment references. `codex-toml.js` is the one reader and writer of the servers in Codex's `config.toml`.
   - `pack-files.js` has the one table of what a pack holds. New packs, loading, exports and imports are driven from it, so a part added there works everywhere.
@@ -51,7 +53,7 @@ Each layer imports only from itself and from the layers below it. ESLint refuses
   - `agent-own-items.js` finds what one agent has and the profile lacks. `agent-import.js` (`profile import-agent`) copies it into the pack, moves the originals to the backups, and undoes all of it if a step or the sync fails.
   - `workspace-restore.js` (`init --from`) fetches a setup beside the workspace, checks and describes it, and puts it in place only once it is accepted.
   - Nothing here asks the user. A command that has to ask, or to show something halfway, passes the function in.
-- `src/domain/`: checks that need no files. `src/shared/`: text helpers, the error classes, and `foreign-input.js`, the rules for names, paths and text that somebody else may have written.
+- `src/domain/`: checks that need no files. `src/shared/`: text helpers, the error classes, `map-together.js`, which runs file work side by side, and `foreign-input.js`, the rules for names, paths and text that somebody else may have written.
 - `src/assets/integrations/agents/<id>.json` describes an agent: its folders, its formats and what it supports. It is complete, and nothing in the code repeats or completes it.
 
 ## Rules that keep it reliable

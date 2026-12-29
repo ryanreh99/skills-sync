@@ -14,6 +14,7 @@ import {
 import { resolvePack, resolveProfile } from "./config.js";
 import {
   collectSourcePlanning,
+  ensureGitAvailable,
   loadLockfile,
   loadUpstreamsConfig,
   resolveReferences,
@@ -26,12 +27,14 @@ import { materializeBundleInstructions } from "./instructions.js";
 import { loadEffectiveProfileState } from "./profile-runtime.js";
 import { loadAgentIntegrations } from "./agent-integrations.js";
 import { projectForAgent } from "./agent-projector.js";
+import { listSkillFolders } from "./folder-scan.js";
 import { getNormalizedSourceDescriptor } from "./source-normalization.js";
 import { announceNewSourceSkills } from "./source-skills-notice.js";
 import { planAgentEditsBackup, warnAboutSavedEdits, writeAgentFilesManifest } from "./agent-edits.js";
 import { discardStagedDirectory, prepareStagedDirectory } from "./runtime-swap.js";
 import { withSyncLock } from "./sync-lock.js";
 import { recoverUnfinishedSync, runUndoable } from "./undo-log.js";
+import { mapTogether } from "../../shared/map-together.js";
 
 export { collectImportedSkillEntries, collectLocalSkillEntries } from "./bundle.js";
 
@@ -134,6 +137,7 @@ async function buildStagedProfile(profileName, options) {
           references,
           upstreamById: upstreams.byId,
           lockState,
+          fromCache: true,
           ...lockConfig
         })
       : new Map();
@@ -164,6 +168,10 @@ async function buildStagedProfile(profileName, options) {
     runtimeInternalRoot
   );
 
+  if (references.length > 0) {
+    await ensureGitAvailable(); // Asked when the references were resolved. Its answer comes while the files are copied.
+  }
+
   const buildTimestamp = new Date().toISOString();
   const previousImports = new Map(
     (Array.isArray(lockState.lock.imports) ? lockState.lock.imports : [])
@@ -174,17 +182,14 @@ async function buildStagedProfile(profileName, options) {
       ])
   );
 
-  const projectionContracts = {};
-  for (const agent of await loadAgentIntegrations()) {
-    projectionContracts[agent.id] = {
-      contractVersion: agent.projectionVersion,
-      ...(await projectForAgent({ agent, runtimeInternalRoot, bundle }))
-    };
-  }
+  const skillPaths = await listSkillFolders(bundle.bundleSkillsPath);
+  const contracts = await mapTogether(await loadAgentIntegrations(), async (agent) => [
+    agent.id,
+    { contractVersion: agent.projectionVersion, ...(await projectForAgent({ agent, runtimeInternalRoot, bundle, skillPaths })) }
+  ]);
+  const projectionContracts = Object.fromEntries(contracts);
 
-  const bundleDoc = await fs.readJson(bundle.bundleMetadataPath);
-  bundleDoc.projectionContracts = projectionContracts;
-  await writeJsonFile(bundle.bundleMetadataPath, bundleDoc);
+  await writeJsonFile(bundle.bundleMetadataPath, { ...bundle.bundleDocument, projectionContracts });
 
   if (previewRoot) {
     return null;

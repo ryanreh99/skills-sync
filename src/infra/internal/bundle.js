@@ -10,6 +10,10 @@ import {
 import { isGitMetadata } from "./digest.js";
 import { getNormalizedSourceDescriptor } from "./source-normalization.js";
 import { resolveImportedMaterialization } from "./upstreams.js";
+import { mapTogether } from "../../shared/map-together.js";
+
+// Each skill is read into memory in batches of files, to hash it. A profile can hold hundreds of megabytes.
+const SKILLS_READ_TOGETHER = 4;
 
 /** Skill folders under a pack. A folder without a SKILL.md groups the skills inside it. */
 async function listLocalSkills(skillsRoot, group = "") {
@@ -53,15 +57,32 @@ export async function collectLocalSkillEntries(packRoots) {
   return collected;
 }
 
-export async function collectImportedSkillEntries(skillImports, upstreamById, resolvedReferences) {
-  const entries = [];
+/**
+ * Splits the imports, in their order, into runs that can be read at the same time. A clone has the files of one commit at a
+ * time, so a run never holds two refs of one upstream.
+ */
+function groupByCheckout(skillImports) {
+  const runs = [];
   for (const item of skillImports) {
+    const current = runs.at(-1);
+    if (!current || (current.refs.has(item.upstreamId) && current.refs.get(item.upstreamId) !== item.ref)) {
+      runs.push({ refs: new Map([[item.upstreamId, item.ref]]), items: [item] });
+    } else {
+      current.refs.set(item.upstreamId, item.ref);
+      current.items.push(item);
+    }
+  }
+  return runs.map((run) => run.items);
+}
+
+export async function collectImportedSkillEntries(skillImports, upstreamById, resolvedReferences) {
+  const readEntry = async (item) => {
     const upstream = upstreamById.get(item.upstreamId);
     if (!upstream) {
       throw new Error(`Unknown upstream '${item.upstreamId}'.`);
     }
     const materialized = await resolveImportedMaterialization(upstream, item, resolvedReferences);
-    entries.push({
+    return {
       sourceType: item.sourceType,
       provider: upstream.provider,
       upstreamId: item.upstreamId,
@@ -79,7 +100,11 @@ export async function collectImportedSkillEntries(skillImports, upstreamById, re
       capabilities: materialized.capabilities,
       title: materialized.title,
       summary: materialized.summary
-    });
+    };
+  };
+  const entries = [];
+  for (const items of groupByCheckout(skillImports)) {
+    entries.push(...(await mapTogether(items, readEntry, SKILLS_READ_TOGETHER)));
   }
   return entries;
 }
@@ -105,9 +130,7 @@ async function copySkill(sourcePath, destination) {
 
 async function materializeBundleSkills(entries, destinationRoot) {
   const sortedEntries = [...entries].sort((left, right) => left.destRelative.localeCompare(right.destRelative));
-
-  await fs.ensureDir(destinationRoot);
-  for (const entry of sortedEntries) {
+  const materialize = async (entry) => {
     const destination = path.join(destinationRoot, toFileSystemRelativePath(entry.destRelative));
     if (await fs.pathExists(destination)) {
       throw new Error(`Destination already exists while materializing skills: ${destination}`);
@@ -116,7 +139,7 @@ async function materializeBundleSkills(entries, destinationRoot) {
 
     if (entry.sourceType === "local") {
       await copySkill(entry.sourcePath, destination);
-      continue;
+      return;
     }
 
     const stats = await fs.stat(entry.sourcePath).catch(() => null);
@@ -126,6 +149,18 @@ async function materializeBundleSkills(entries, destinationRoot) {
       );
     }
     await copySkill(entry.sourcePath, destination);
+  };
+
+  await fs.ensureDir(destinationRoot);
+  // A skill that goes inside another one waits until that one is there.
+  const keys = new Set(sortedEntries.map((entry) => collisionKey(entry.destRelative)));
+  const isNested = (entry) => {
+    const parts = collisionKey(entry.destRelative).split("/");
+    return parts.some((_, index) => index > 0 && keys.has(parts.slice(0, index).join("/")));
+  };
+  await mapTogether(sortedEntries.filter((entry) => !isNested(entry)), materialize);
+  for (const entry of sortedEntries.filter(isNested)) {
+    await materialize(entry);
   }
 }
 
@@ -197,9 +232,9 @@ export async function buildBundle({
     }
   };
   await assertObjectMatchesSchema(bundleDocument, SCHEMAS.bundle, "bundle metadata");
-  await writeJsonFile(bundleMetadataPath, bundleDocument);
 
   return {
+    bundleDocument,
     bundleRoot,
     bundleSkillsPath,
     bundleMcpPath,

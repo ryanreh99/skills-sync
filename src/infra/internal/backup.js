@@ -43,11 +43,24 @@ async function writeBackup({ path: filePath, push }) {
   return true;
 }
 
+/**
+ * Whether git has the file as it is and has pushed it: on a branch with a remote one, with nothing ahead and nothing to say
+ * about the file. That takes one process. Every other answer is a no, and pushBackup then finds out what is the matter.
+ */
+async function isPushed(git, file) {
+  const status = await git(["status", "--porcelain=v2", "--branch", "--ignored", "--", file], { allowFailure: true });
+  const lines = (status ?? "").split(/\r?\n/);
+  return lines.every((line) => line.startsWith("# ")) && lines.some((line) => /^# branch\.ab \+0 -\d+$/.test(line));
+}
+
 /** Commits only the backup file, whatever else is changed or staged there, and pushes the branch when that commit is not pushed yet. */
 async function pushBackup(filePath) {
   const cwd = path.dirname(filePath);
   const file = path.basename(filePath);
   const git = (args, options = {}) => runGit(args, { cwd, env: HOOK_ENV, ...options });
+  if (await isPushed(git, file)) {
+    return false;
+  }
   if ((await git(["symbolic-ref", "-q", "HEAD"], { allowFailure: true })) === null) {
     throw new Error("its repository is not on a branch right now, for example because of a rebase. The next sync tries again");
   }

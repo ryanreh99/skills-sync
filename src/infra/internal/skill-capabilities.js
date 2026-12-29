@@ -1,6 +1,6 @@
 import fs from "fs-extra";
 import path from "node:path";
-import { extractSkillSummary, extractSkillTitleFromMarkdown, isInsidePath, parseSimpleFrontmatter } from "./core.js";
+import { extractSkillSummaryFromMarkdown, extractSkillTitleFromMarkdown, isInsidePath, parseSimpleFrontmatter } from "./core.js";
 import { isGitMetadata } from "./digest.js";
 import { isManualOnlyMarkdown } from "./skill-invocation.js";
 import { uniqueSorted } from "../../shared/text.js";
@@ -94,8 +94,7 @@ export async function assertSkillSource(skillRoot, { upstreamId, selectionPath, 
 }
 
 export async function scanSkillDirectory(skillRoot) {
-  const skillMdPath = path.join(skillRoot, "SKILL.md");
-  const raw = await fs.readFile(skillMdPath, "utf8");
+  const raw = await fs.readFile(path.join(skillRoot, "SKILL.md"), "utf8");
   const { frontmatter } = parseSimpleFrontmatter(raw);
   const entries = await listTopLevelEntries(skillRoot);
   const capabilities = detectCapabilitiesFromEntries(entries);
@@ -108,7 +107,7 @@ export async function scanSkillDirectory(skillRoot) {
 
   return {
     title: extractSkillTitleFromMarkdown(raw, path.basename(skillRoot)),
-    summary: await extractSkillSummary(skillMdPath),
+    summary: extractSkillSummaryFromMarkdown(raw),
     frontmatter,
     capabilities: uniqueSorted(capabilities),
     optionalEntries: entries

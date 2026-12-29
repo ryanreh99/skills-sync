@@ -11,7 +11,7 @@ const execFileAsync = promisify(execFile);
 // Files as they are in the repository, so a skill has the same bytes and the same hash on every system.
 export const CLONE_SETTINGS = ["--config", "core.autocrlf=false"];
 
-let checkedGitAvailability = false;
+let gitCheck = null;
 
 function normalizeGitRef(value) {
   if (typeof value !== "string") {
@@ -117,12 +117,15 @@ export async function runGit(args, options = {}) {
   }
 }
 
-export async function ensureGitAvailable() {
-  if (checkedGitAvailability) {
-    return;
+/** Throws when git does not run. It is asked once, and callers can start this early and wait for the answer later. */
+export function ensureGitAvailable() {
+  if (!gitCheck) {
+    gitCheck = runGit(["--version"]);
+    gitCheck.catch(() => {
+      gitCheck = null; // A shell session can go on until git is installed.
+    });
   }
-  await runGit(["--version"]);
-  checkedGitAvailability = true;
+  return gitCheck;
 }
 
 // Per-process memo of upstream cache state. Nothing in this process writes to
@@ -130,12 +133,12 @@ export async function ensureGitAvailable() {
 // disappears once present, so both are safe to reuse until the clone is
 // recreated (see ensureUpstreamClone). Without this, a sync re-ran
 // `git checkout --force` and `git cat-file -e` once per selected skill.
-const checkedOutCommitByRepo = new Map();
+const checkouts = new Map(); // The path of a clone -> the commit asked for last, and the promise of its files.
 const availableCommits = new Set();
 const verifiedCloneSources = new Map();
 
 function forgetRepoState(repoPath) {
-  checkedOutCommitByRepo.delete(repoPath);
+  checkouts.delete(repoPath);
   for (const key of availableCommits) {
     if (key.startsWith(`${repoPath}\0`)) {
       availableCommits.delete(key);
@@ -157,13 +160,13 @@ export function getUpstreamRepoPath(upstreamId) {
  * given to another repository, so a clone made from a different one is replaced.
  */
 export async function ensureUpstreamClone(upstream) {
-  await ensureGitAvailable();
   const repoPath = getUpstreamRepoPath(upstream.id);
   const hasClone = await fs.pathExists(path.join(repoPath, ".git"));
   if (hasClone && verifiedCloneSources.get(repoPath) === upstream.repo) {
     return repoPath;
   }
 
+  await ensureGitAvailable();
   const clonedFrom = hasClone
     ? await runGit(["config", "--local", "--get", "remote.origin.url"], { cwd: repoPath, allowFailure: true })
     : null;
@@ -177,6 +180,30 @@ export async function ensureUpstreamClone(upstream) {
   }
   verifiedCloneSources.set(repoPath, upstream.repo);
   return repoPath;
+}
+
+/** Whether a clone's own config names this address, once and in the plain form that git writes. Anything else is a no. */
+function namesOrigin(config, repo) {
+  const sections = (config ?? "").split(/^\s*(?=\[)/m).filter((section) => /^\[\s*(?:remote\b.*\borigin\b|include)/i.test(section));
+  const addresses = sections.length === 1 ? [...sections[0].matchAll(/^\s*url\s*=\s*(.*?)\s*$/gim)] : [];
+  return addresses.length === 1 && !/["#;]/.test(repo) && addresses[0][1] === repo.replaceAll("\\", "\\\\");
+}
+
+/**
+ * Whether the cache holds a clone of this upstream with the files of `commit` checked out. It reads two small files, where
+ * git would need a process for each question. Whatever it does not recognize is a no, and then git is asked.
+ */
+export async function hasCheckedOutClone(upstream, commit) {
+  const repoPath = getUpstreamRepoPath(upstream.id);
+  const [config, checkedOut] = await Promise.all(
+    [path.join(repoPath, ".git", "config"), getCheckoutNotePath(repoPath)].map((file) => fs.readFile(file, "utf8").catch(() => null))
+  );
+  if (checkedOut !== commit || !namesOrigin(config, upstream.repo)) {
+    return false;
+  }
+  verifiedCloneSources.set(repoPath, upstream.repo);
+  availableCommits.add(`${repoPath}\0${commit}`);
+  return true;
 }
 
 export async function fetchRefAndResolveCommit(repoPath, ref, options = {}) {
@@ -301,21 +328,34 @@ async function readTextIfExists(filePath) {
   }
 }
 
-export async function checkoutCommit(repoPath, commit, checkoutTracker = checkedOutCommitByRepo) {
-  const existing = checkoutTracker.get(repoPath);
-  if (existing && existing === commit) {
-    return;
+const getCheckoutNotePath = (repoPath) => path.join(repoPath, ".git", "skills-sync-checkout");
+
+/** Callers that want the same commit share one checkout, and one for another commit waits, as git allows one at a time. */
+export function checkoutCommit(repoPath, commit, checkoutTracker = checkouts) {
+  const latest = checkoutTracker.get(repoPath);
+  if (latest?.commit === commit) {
+    return latest.done;
   }
+  const checkout = { commit, done: (latest?.done ?? Promise.resolve()).catch(() => {}).then(() => writeCheckout(repoPath, commit)) };
+  checkoutTracker.set(repoPath, checkout);
+  checkout.done.catch(() => {
+    if (checkoutTracker.get(repoPath) === checkout) {
+      checkoutTracker.delete(repoPath);
+    }
+  });
+  return checkout.done;
+}
+
+async function writeCheckout(repoPath, commit) {
   // git can move HEAD and still fail to write every file, so HEAD does not prove that they are there.
   // Only this note does: it is removed before a checkout and written after one that succeeded. With it, a
   // command needs no git process, nor the index walk of a large upstream.
-  const notePath = path.join(repoPath, ".git", "skills-sync-checkout");
+  const notePath = getCheckoutNotePath(repoPath);
   if ((await readTextIfExists(notePath)) !== commit) {
     await fs.rm(notePath, { force: true });
     await runGit(["checkout", "--force", commit], { cwd: repoPath });
     await fs.writeFile(notePath, commit, "utf8");
   }
-  checkoutTracker.set(repoPath, commit);
 }
 
 export async function detectDefaultRefFromRepo(repo, options = {}) {

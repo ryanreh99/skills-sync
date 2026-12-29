@@ -17,6 +17,7 @@ import {
   fetchRefAndResolveCommit,
   getCommitObjectType,
   getUpstreamRepoPath,
+  hasCheckedOutClone,
   isAssumedDefaultRef,
   runGit,
   ensureGitAvailable
@@ -710,6 +711,10 @@ export async function cmdListUpstreamContent({
   }
 }
 
+/**
+ * Finds the commit and the clone for each reference. With fromCache, a pinned commit that the cache has checked out is
+ * taken without a git process, and the caller awaits ensureGitAvailable at a time that suits it.
+ */
 export async function resolveReferences({
   references,
   upstreamById,
@@ -717,9 +722,14 @@ export async function resolveReferences({
   preferPinned,
   requirePinned,
   updatePins,
-  allowLockUpdate
+  allowLockUpdate,
+  fromCache = false
 }) {
   const resolved = new Map();
+  if (references.some((reference) => upstreamById.get(reference.upstreamId)?.provider === "git")) {
+    const gitCheck = ensureGitAvailable();
+    await (fromCache ? null : gitCheck);
+  }
 
   for (const reference of references) {
     const key = getLockKey(reference.upstreamId, reference.ref);
@@ -731,13 +741,15 @@ export async function resolveReferences({
       continue;
     }
 
-    const repoPath = await ensureUpstreamClone(upstream);
     const pin = findPin(lockState.lock, reference.upstreamId, reference.ref);
+    const pinned = preferPinned && pin ? (pin.resolvedRevision ?? pin.commit) : null;
+    const isReady = fromCache && pinned !== null && (await hasCheckedOutClone(upstream, pinned));
+    const repoPath = isReady ? getUpstreamRepoPath(upstream.id) : await ensureUpstreamClone(upstream);
     let commit = null;
     let resolvedRef = reference.ref;
 
-    if (preferPinned && pin) {
-      commit = pin.resolvedRevision ?? pin.commit;
+    if (pinned !== null) {
+      commit = pinned;
       await ensureCommitAvailable(repoPath, commit);
     } else if (requirePinned) {
       throw new Error(

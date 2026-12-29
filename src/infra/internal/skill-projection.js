@@ -133,12 +133,12 @@ function groupByOutermostSkill(projectionPlan) {
 /**
  * Prepares one agent's skills and notes, for each folder the agent gets, where its files are: the bundle
  * when the agent takes the skill as it is, or a rewritten copy under runtimeSkillsPath. Returns "shared"
- * when nothing had to be rewritten.
+ * when nothing had to be rewritten. The bundle's skill folders are looked up when the caller does not pass them.
  */
-export async function projectSkillsForAgent(bundleSkillsPath, runtimeSkillsPath, agent) {
+export async function projectSkillsForAgent(bundleSkillsPath, runtimeSkillsPath, agent, skillPaths = null) {
   const support = agent.support.skills;
   const settings = await readJsonFile(path.join(path.dirname(bundleSkillsPath), "skill-settings.json"));
-  const plan = await planBundledSkillProjection(bundleSkillsPath, agent);
+  const plan = buildSkillProjectionPlan(skillPaths ?? (await listSkillFolders(bundleSkillsPath)), support.nestedDiscovery);
   const sentSkills = [...plan].filter(([skillPath]) => isSkillSentToAgent(settings, skillPath, agent.id));
 
   await fs.remove(runtimeSkillsPath);
