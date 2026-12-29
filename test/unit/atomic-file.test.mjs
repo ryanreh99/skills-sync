@@ -36,3 +36,32 @@ test("writeFileAtomic never shows a reader a partial file, and leaves an unchang
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+test("writeFileAtomic writes through a link to a file, and leaves the link", { skip: process.platform === "win32" }, async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-sync-atomic-link-"));
+  try {
+    const at = (...parts) => path.join(root, ...parts);
+    await fs.mkdir(at("dotfiles"));
+    await fs.mkdir(at("home"));
+    await fs.writeFile(at("dotfiles", "settings.json"), "old", { mode: 0o600 });
+    await fs.symlink(at("dotfiles", "settings.json"), at("dotfiles", "again.json"));
+    await fs.symlink("../dotfiles/again.json", at("home", "settings.json"));
+    await fs.symlink("../dotfiles/later.json", at("home", "later.json"));
+    await fs.symlink(at("dotfiles"), at("home", "folder"));
+
+    assert.equal(await writeFileAtomic(at("home", "settings.json"), "new"), true);
+    assert.equal(await writeFileAtomic(at("home", "settings.json"), "new"), false);
+    assert.equal(await fs.readFile(at("dotfiles", "settings.json"), "utf8"), "new");
+    assert.equal((await fs.stat(at("dotfiles", "settings.json"))).mode & 0o777, 0o600);
+    await writeFileAtomic(at("home", "later.json"), "made");
+    assert.equal(await fs.readFile(at("dotfiles", "later.json"), "utf8"), "made", "a link can come before its file.");
+    await writeFileAtomic(at("home", "folder", "inside.json"), "inside");
+    assert.equal(await fs.readFile(at("dotfiles", "inside.json"), "utf8"), "inside");
+    for (const link of [at("home", "settings.json"), at("home", "later.json"), at("home", "folder"), at("dotfiles", "again.json")]) {
+      assert.equal((await fs.lstat(link)).isSymbolicLink(), true, `${link} should still be a link.`);
+    }
+    assert.deepEqual((await fs.readdir(at("dotfiles"))).sort(), ["again.json", "inside.json", "later.json", "settings.json"], "no temporary file stays.");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
